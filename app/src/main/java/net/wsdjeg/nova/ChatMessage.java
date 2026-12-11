@@ -4,10 +4,11 @@ import java.util.List;
 
 /**
  * 聊天消息数据模型
- * 包含 role、content、error、notice、created、tool_calls 和 tool_call_state 字段
+ * 包含 role、content、reasoning_content、error、notice、created、tool_calls 和 tool_call_state 字段
  * 
  * 消息类型：
  * - 正常消息：有 role 和 content
+ * - 思考消息：有 role=assistant 和 reasoning_content（thinking 模型）
  * - 错误消息：有 error 字段（无 role 或 role 为空）
  * - 通知消息：有 notice 字段（UI-only，无 role，如 API key 轮换提示）
  * - 工具调用消息：有 tool_calls（role=assistant）
@@ -17,6 +18,7 @@ import java.util.List;
 public class ChatMessage {
     public String role;
     public String content;
+    public String reasoningContent;  // 思考过程（thinking 模型，reasoning_content）
     public String error;    // 错误消息字段
     public String notice;   // UI-only 通知字段（无 role，不发送给模型）
     public long created;
@@ -30,6 +32,7 @@ public class ChatMessage {
     public ChatMessage(String role, String content, long created) {
         this.role = role;
         this.content = content;
+        this.reasoningContent = null;
         this.error = null;
         this.notice = null;
         this.created = created;
@@ -46,6 +49,7 @@ public class ChatMessage {
     public ChatMessage(String error, long created) {
         this.role = null;
         this.content = null;
+        this.reasoningContent = null;
         this.error = error;
         this.notice = null;
         this.created = created;
@@ -62,6 +66,7 @@ public class ChatMessage {
     public ChatMessage(String role, String content, long created, List<ToolCall> toolCalls) {
         this.role = role;
         this.content = content;
+        this.reasoningContent = null;
         this.error = null;
         this.notice = null;
         this.created = created;
@@ -154,10 +159,20 @@ public class ChatMessage {
     }
     
     /**
-     * 是否有可显示的内容（content、error 或 notice）
+     * 是否有思考过程内容（thinking 模型的 reasoning_content）
+     */
+    public boolean hasReasoningContent() {
+        return reasoningContent != null && !reasoningContent.isEmpty();
+    }
+    
+    /**
+     * 是否有可显示的内容（content、reasoning_content、error 或 notice）
      */
     public boolean hasDisplayableContent() {
-        return (content != null && !content.isEmpty()) || isError() || hasNotice();
+        return (content != null && !content.isEmpty())
+            || hasReasoningContent()
+            || isError()
+            || hasNotice();
     }
 }
 

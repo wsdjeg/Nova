@@ -51,6 +51,8 @@ public class MessageApi {
         String notice = msg.optString("notice", "");
         long created = msg.optLong("created", System.currentTimeMillis() / 1000);
         String toolCallId = msg.optString("tool_call_id", "");
+        // thinking 模型的思考过程（服务端在 assistant 消息上给出的 reasoning_content）
+        String reasoning = msg.optString("reasoning_content", "");
 
         // 解析消息级 usage（provider 原始形状，含缓存字段归一化）
         MessageUsage usage = MessageUsage.fromJson(msg.optJSONObject("usage"));
@@ -115,21 +117,27 @@ public class MessageApi {
             Log.d(TAG, "parseMessage: creating ChatMessage with toolCalls, role=" + role + ", content=" + (content.isEmpty() ? "(empty)" : content.substring(0, Math.min(50, content.length()))));
             ChatMessage cm = new ChatMessage(role, content, created, toolCalls);
             cm.usage = usage;
+            cm.reasoningContent = reasoning.isEmpty() ? null : reasoning;
             return cm;
         }
 
         // 否则创建正常消息
-        if (!content.isEmpty()) {
+        // 注意：thinking 模型在"纯思考"阶段 content 为空、只有 reasoning_content，
+        // 这类消息必须保留，否则思考过程完全不可见。
+        if (!content.isEmpty() || !reasoning.isEmpty()) {
             ChatMessage cm = new ChatMessage(role, content, created);
             if (!toolCallId.isEmpty()) {
                 cm.toolCallId = toolCallId;
             }
             cm.usage = usage;
+            cm.reasoningContent = reasoning.isEmpty() ? null : reasoning;
             return cm;
         }
 
         // 无可显示内容，返回 null
-        Log.d(TAG, "parseMessage: returning null for role=" + role + ", content empty=" + content.isEmpty() + ", toolCalls=" + (toolCalls == null ? "null" : toolCalls.size()));
+        Log.d(TAG, "parseMessage: returning null for role=" + role + ", content empty=" + content.isEmpty()
+                + ", reasoning empty=" + reasoning.isEmpty()
+                + ", toolCalls=" + (toolCalls == null ? "null" : toolCalls.size()));
         return null;
     }
 

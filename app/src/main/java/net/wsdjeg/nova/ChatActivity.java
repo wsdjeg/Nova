@@ -685,7 +685,9 @@ public class ChatActivity extends AppCompatActivity {
         } else {
             message = new Message(msg.content, msg.role, msg.created);
             message.setUsage(msg.usage);
-            
+            // thinking 模型的思考过程（reasoning_content），与正文分开显示
+            message.setReasoningContent(msg.reasoningContent);
+
             if (msg.toolCalls != null && !msg.toolCalls.isEmpty()) {
                 message.setToolCalls(msg.toolCalls);
                 Log.d(TAG, "createMessageFromChatMessage: set toolCalls=" + msg.toolCalls.size() + " for role=" + msg.role);
@@ -1701,7 +1703,12 @@ public class ChatActivity extends AppCompatActivity {
                             latestSvrIdx = sinceIndex + msg.rawIndex;
                             break;
                         }
-                        if (msg.content != null && !msg.content.isEmpty() && !"tool".equals(msg.role)) {
+                        // thinking 模型在纯思考阶段 content 为空、只有 reasoning_content，
+                        // 必须同时接受 reasoning，否则思考过程不会有任何流式刷新
+                        if ("tool".equals(msg.role)) continue;
+                        boolean hasContent = msg.content != null && !msg.content.isEmpty();
+                        boolean hasReasoning = msg.reasoningContent != null && !msg.reasoningContent.isEmpty();
+                        if (hasContent || hasReasoning) {
                             latestFiltered = msg;
                             latestSvrIdx = sinceIndex + msg.rawIndex;
                             break;
@@ -1711,14 +1718,36 @@ public class ChatActivity extends AppCompatActivity {
                     if (latestFiltered == null) return;
                     
                     if (messages.size() > 0) {
-                        int lastIdx = messages.size() - 1;
-                        Message lastMsg = messages.get(lastIdx);
-                        
                         String newContent = latestFiltered.error != null ? latestFiltered.error : latestFiltered.content;
-                        String oldContent = lastMsg.isError() ? lastMsg.getError() : lastMsg.getContent();
+                        String newReasoning = latestFiltered.reasoningContent;
                         
-                        if (newContent != null && !newContent.equals(oldContent)) {
-                            messages.set(lastIdx, createMessageFromChatMessage(latestFiltered, latestSvrIdx));
+                        // 按服务端索引精确定位目标消息，而不是假定它就是列表最后一条：
+                        // thinking 模型的思考过程与正文写在同一条 assistant 消息里，
+                        // 只有索引相同才允许原地替换，否则会把另一条消息
+                        // （连同它已显示的思考卡片）顶掉。
+                        int targetIdx = -1;
+                        for (int i = messages.size() - 1; i >= 0; i--) {
+                            if (messages.get(i).getServerIndex() == latestSvrIdx) {
+                                targetIdx = i;
+                                break;
+                            }
+                        }
+                        
+                        if (targetIdx < 0) {
+                            // 兜底：索引不一致时保留原有"更新最后一条"行为，
+                            // 避免漏掉服务端原地改写但索引未对齐的场景
+                            targetIdx = messages.size() - 1;
+                        }
+                        
+                        Message targetMsg = messages.get(targetIdx);
+                        String oldContent = targetMsg.isError() ? targetMsg.getError() : targetMsg.getContent();
+                        String oldReasoning = targetMsg.getReasoningContent();
+                        
+                        boolean contentChanged = newContent != null && !newContent.equals(oldContent);
+                        boolean reasoningChanged = newReasoning != null && !newReasoning.equals(oldReasoning);
+                        
+                        if (contentChanged || reasoningChanged) {
+                            messages.set(targetIdx, createMessageFromChatMessage(latestFiltered, latestSvrIdx));
                             messageFingerprints.add(getMessageFingerprint(latestFiltered));
                             adapter.notifyDataSetChangedWithUpdate();
                             scrollToBottomSmooth();
@@ -2489,7 +2518,7 @@ public class ChatActivity extends AppCompatActivity {
     
     /**
      * 滚动到服务端 1-based 下标对应的消息
-     * 目标消息不可见（如仅含 reasoning_content 被过滤）时定位到最接近的可见项
+     * 目标消息不可见（如空消息）时定位到最接近的可见项
      */
     private void scrollToSearchTarget(int targetIndex) {
         if (adapter == null || rvMessages == null) return;
