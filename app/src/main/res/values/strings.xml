@@ -171,6 +171,9 @@
     <string name="expand">展开 ▼</string>
     <string name="collapse">收起 ▲</string>
 
+    <!-- Reasoning (thinking models) -->
+    <string name="reasoning_title">🧠 思考过程</string>
+
     <!-- Voice input -->
     <string name="listening">正在聆听...</string>
     <string name="speak">说话...</string>

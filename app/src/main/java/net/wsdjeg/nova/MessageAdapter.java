@@ -50,6 +50,8 @@ import java.util.Set;
  * - TYPE_TIME_SEPARATOR: 时间轴节点（独立分隔项，不属于任何消息）
  * - TYPE_ROUND_USAGE: 单次 LLM 请求 token 用量徽标（assistant 消息带 tool_calls 时，
  *   显示在该消息 tool_call 列表之后，保证每一轮请求的 ↑输入 ↓输出 ⚡缓存命中率都可见）
+ * - TYPE_REASONING: 思考过程卡片（thinking 模型的 reasoning_content，
+ *   作为独立可见项排在正文之前，默认折叠 2 行，点击标题行切换展开/收起）
  *
  * 时间轴规则：
  * - 时间是消息流中的独立节点，不在每条消息下方显示时间
@@ -73,6 +75,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private static final String TAG = "MessageAdapter";
     private static final int COLLAPSED_LINES = 1;   // 折叠时显示行数
     private static final int EXPANDED_LINES = 10;   // 展开时显示行数
+    private static final int COLLAPSED_REASONING_LINES = 2;  // 思考过程折叠时显示行数
     private static final float BASE_LINE_HEIGHT_SP = 18f;   // 基础每行高度(sp)：11sp文字+行距+内边距
     private static final float HEIGHT_SCALE_FACTOR = 1.0f; // 固定高度放大系数（不放大，每行按基础高度计算）
 
@@ -80,7 +83,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private static final long TIME_SEPARATOR_GAP_MS = 5L * 60 * 1000;
 
     private List<Message> messages;
-    private List<Object> visibleItems;  // 可以是 Message / ToolCallItem / TimeSeparatorItem / RoundUsageItem
+    private List<Object> visibleItems;  // 可以是 Message / ToolCallItem / TimeSeparatorItem / RoundUsageItem / ReasoningItem
     private List<String> visibleKeys;   // 与 visibleItems 一一对应的 stableKey
     private Map<String, Integer> keyToPosition;  // O(1) 查找位置
     private Markwon markwon;
@@ -95,6 +98,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     // 记录展开状态的项 - 改用 stableKey 避免 position 变化时状态错乱
     private Set<String> expandedToolCalls = new HashSet<>();
     private Set<String> expandedToolResults = new HashSet<>();
+    private Set<String> expandedReasoning = new HashSet<>();
 
     private static final int TYPE_USER = 1;
     private static final int TYPE_BOT = 2;
@@ -104,6 +108,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private static final int TYPE_TIME_SEPARATOR = 6;
     private static final int TYPE_NOTICE = 7;
     private static final int TYPE_ROUND_USAGE = 8;
+    private static final int TYPE_REASONING = 9;
 
     /**
      * 时间轴节点
@@ -166,6 +171,34 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
         public String getArguments() {
             return toolCall.function.arguments;
+        }
+    }
+
+    /**
+     * 思考过程显示项（thinking 模型的 reasoning_content）
+     *
+     * 与 tool_call / usage 徽标同构：assistant 消息的思考过程被拆分为
+     * 独立可见项，排在正文 content 之前，默认折叠若干行，
+     * 点击标题行或展开提示可切换折叠状态。
+     *
+     * 之所以拆成独立项而不塞进消息气泡：
+     * - 复用现有 stableKey / DiffUtil / 滚动锚点机制，无额外适配成本
+     * - 正文流式增长时不会让思考区块高度反复抖动
+     * - 会话内搜索命中思考内容时能精确定位到该区块
+     */
+    public static class ReasoningItem {
+        public final Message parentMessage;
+
+        public ReasoningItem(Message parentMessage) {
+            this.parentMessage = parentMessage;
+        }
+
+        public String getReasoning() {
+            return parentMessage.getReasoningContent();
+        }
+
+        public long getCreated() {
+            return parentMessage.getCreated();
         }
     }
 
@@ -284,6 +317,17 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             return "usage:" + parent.getCreated() + ":" + hash;
         }
 
+        if (item instanceof ReasoningItem) {
+            Message parent = ((ReasoningItem) item).parentMessage;
+            if (parent.getServerIndex() > 0) {
+                return "msg:" + parent.getServerIndex() + ":reasoning";
+            }
+            // 兜底：服务端索引缺失时用 created + 内容 hash
+            int hash = parent.getReasoningContent() != null
+                ? parent.getReasoningContent().hashCode() : 0;
+            return "reasoning:" + parent.getCreated() + ":" + hash;
+        }
+
         if (item instanceof ToolCallItem) {
             ToolCallItem tc = (ToolCallItem) item;
             String tcId = tc.toolCall != null ? tc.toolCall.id : null;
@@ -337,6 +381,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         if (item instanceof RoundUsageItem) {
             return ((RoundUsageItem) item).parentMessage.getTimestamp();
         }
+        if (item instanceof ReasoningItem) {
+            return ((ReasoningItem) item).parentMessage.getTimestamp();
+        }
         if (item instanceof ToolCallItem) {
             return ((ToolCallItem) item).getCreated() * 1000;
         }
@@ -372,6 +419,14 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
                 continue;
             }
 
+            // assistant 消息：思考过程（reasoning_content）作为独立可见项，
+            // 排在正文之前；与正文共享时间戳，不会额外插入时间节点
+            if (msg.isAssistant() && msg.hasReasoning()) {
+                lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
+                    msg.getTimestamp(), lastItemTs);
+                addItemWithKey(outItems, outKeys, usedKeys, new ReasoningItem(msg));
+            }
+
             // assistant 消息：检查是否有 tool_calls
             if (msg.isAssistant() && msg.hasToolCalls()) {
                 if (msg.getContent() != null && !msg.getContent().trim().isEmpty()) {
@@ -393,6 +448,13 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
                         msg.getTimestamp(), lastItemTs);
                     addItemWithKey(outItems, outKeys, usedKeys, new RoundUsageItem(msg));
                 }
+                continue;
+            }
+
+            // assistant 消息正文为空时（纯思考阶段只有 reasoning_content），
+            // 不生成空气泡；思考内容已由上面的 ReasoningItem 显示
+            if (msg.isAssistant()
+                    && (msg.getContent() == null || msg.getContent().trim().isEmpty())) {
                 continue;
             }
 
@@ -465,6 +527,12 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             return ua == null ? ub == null : ua.sameAs(ub);
         }
 
+        if (a instanceof ReasoningItem) {
+            ReasoningItem ra = (ReasoningItem) a;
+            ReasoningItem rb = (ReasoningItem) b;
+            return safeEq(ra.getReasoning(), rb.getReasoning());
+        }
+
         if (a instanceof ToolCallItem) {
             ToolCallItem ta = (ToolCallItem) a;
             ToolCallItem tb = (ToolCallItem) b;
@@ -519,6 +587,10 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             return TYPE_ROUND_USAGE;
         }
 
+        if (item instanceof ReasoningItem) {
+            return TYPE_REASONING;
+        }
+
         if (item instanceof ToolCallItem) {
             return TYPE_TOOL_CALL;
         }
@@ -565,6 +637,11 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
                     .inflate(R.layout.item_round_usage, parent, false);
                 return new RoundUsageViewHolder(view);
 
+            case TYPE_REASONING:
+                view = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_reasoning, parent, false);
+                return new ReasoningViewHolder(view);
+
             case TYPE_ERROR:
                 view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.item_message_error, parent, false);
@@ -606,6 +683,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             bindTimeSeparatorViewHolder((TimeSeparatorViewHolder) holder, (TimeSeparatorItem) item);
         } else if (holder instanceof RoundUsageViewHolder) {
             bindRoundUsageViewHolder((RoundUsageViewHolder) holder, (RoundUsageItem) item);
+        } else if (holder instanceof ReasoningViewHolder) {
+            bindReasoningViewHolder((ReasoningViewHolder) holder, (ReasoningItem) item, key);
         } else if (holder instanceof ToolCallViewHolder) {
             ToolCallItem toolCallItem = (ToolCallItem) item;
             bindToolCallViewHolder((ToolCallViewHolder) holder, toolCallItem, key);
@@ -635,6 +714,46 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         if (usage != null) {
             holder.usageText.setText(formatUsageBadge(usage));
         }
+    }
+
+    /**
+     * 绑定思考过程卡片（thinking 模型的 reasoning_content）
+     *
+     * 折叠策略：用 TextView 的 maxLines 切换，而不是复用工具卡片的
+     * "固定高度 + 内部滚动"方案。理由：
+     * - 思考内容是自然语言，不需要横向滚动
+     * - maxLines 切换无需 post() 等待布局完成，首帧即可正确折叠
+     * - 不引入嵌套滚动，RecyclerView 惯性滑动完全不受影响
+     *
+     * 折叠状态以 stableKey 为键保存在 expandedReasoning，
+     * 流式刷新（notifyDataSetChangedWithUpdate）后不会丢失用户的展开操作。
+     */
+    private void bindReasoningViewHolder(ReasoningViewHolder holder, ReasoningItem item, String stableKey) {
+        final String reasoning = item.getReasoning() == null ? "" : item.getReasoning();
+        final boolean expanded = expandedReasoning.contains(stableKey);
+
+        // 纯文本渲染：思考过程按原样展示，不走 Markdown（避免模型输出的
+        // 未闭合 Markdown 在流式过程中反复重排）
+        holder.reasoningText.setText(reasoning);
+        holder.reasoningText.setMaxLines(expanded ? Integer.MAX_VALUE : COLLAPSED_REASONING_LINES);
+        holder.reasoningText.setEllipsize(expanded ? null : android.text.TextUtils.TruncateAt.END);
+        holder.expandHint.setText(expanded ? context.getString(R.string.collapse)
+                                           : context.getString(R.string.expand));
+
+        View.OnClickListener toggleListener = v -> {
+            if (expandedReasoning.contains(stableKey)) {
+                expandedReasoning.remove(stableKey);
+            } else {
+                expandedReasoning.add(stableKey);
+            }
+            bindReasoningViewHolder(holder, item, stableKey);
+        };
+        holder.expandHint.setOnClickListener(toggleListener);
+        // 整行可点，别只让几个字宽度的提示文字成为点击热区
+        holder.headerRow.setOnClickListener(toggleListener);
+
+        final String copyText = reasoning;
+        setupLongPressMenu(holder.itemView, copyText, item.parentMessage, holder.reasoningText);
     }
 
     /**
@@ -1051,8 +1170,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
      * 按服务端 1-based 消息索引查找可见项位置
      *
      * 优先精确匹配该消息派生的 visibleItem（assistant 消息可能拆分为
-     * content / 多个 tool_call / usage 徽标项，均能通过父消息索引命中）；
-     * 目标消息不可见（如仅含 reasoning_content 被过滤的消息）时，
+     * reasoning / content / 多个 tool_call / usage 徽标项，均能通过父消息索引命中）；
+     * 目标消息不可见（如空消息）时，
      * 回退到服务端索引最接近的可见项。
      *
      * 用于会话内搜索跳转定位。
@@ -1093,6 +1212,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         }
         if (item instanceof RoundUsageItem) {
             return ((RoundUsageItem) item).parentMessage.getServerIndex();
+        }
+        if (item instanceof ReasoningItem) {
+            return ((ReasoningItem) item).parentMessage.getServerIndex();
         }
         return -1;
     }
@@ -1260,6 +1382,27 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         RoundUsageViewHolder(View itemView) {
             super(itemView);
             usageText = itemView.findViewById(R.id.usageText);
+        }
+    }
+
+    /**
+     * 思考过程卡片 ViewHolder
+     *
+     * 用 maxLines 切换折叠/展开，不套 ScrollView：
+     * 思考内容是自然语言，无需横向滚动，也不做展开后限高内部滚动。
+     */
+    static class ReasoningViewHolder extends RecyclerView.ViewHolder {
+        View headerRow;
+        TextView reasoningTitle;
+        TextView reasoningText;
+        TextView expandHint;
+
+        ReasoningViewHolder(View itemView) {
+            super(itemView);
+            headerRow = itemView.findViewById(R.id.headerRow);
+            reasoningTitle = itemView.findViewById(R.id.reasoningTitle);
+            reasoningText = itemView.findViewById(R.id.reasoningText);
+            expandHint = itemView.findViewById(R.id.expandHint);
         }
     }
 
