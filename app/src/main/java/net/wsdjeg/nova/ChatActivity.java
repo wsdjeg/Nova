@@ -102,7 +102,12 @@ public class ChatActivity extends AppCompatActivity {
     static final int STATE_NORMAL = 0;
     static final int STATE_SENDING = 1;
     static final int STATE_LISTENING = 2;
-    private static final int BOTTOM_THRESHOLD = 3;
+    // 自动跟随底部的像素容差：用户在该范围内视为仍停在底部
+    private static final int AUTO_FOLLOW_SLOP_DP = 16;
+    // 流式输出期间贴底跟随时效（毫秒）：覆盖 Markwon 重新测量的若干帧
+    private static final long STREAM_BOTTOM_FOLLOW_MS = 400L;
+    // 最后一项尚未布局时，“贴底定位”的最大重试次数
+    private static final int MAX_BOTTOM_PIN_RETRY = 3;
     private static final int REQUEST_SESSION_SETTINGS = 1001;
     private static final int REQUEST_VOICE_INPUT = 1002;
     private static final int REQUEST_RECORD_AUDIO_PERMISSION = 1003;
@@ -172,8 +177,7 @@ public class ChatActivity extends AppCompatActivity {
     // SSE 是否永久不可用（503 服务端关闭流式 / 超出订阅上限等），
     // 一旦置位就不再重连，继续依赖 3 秒轮询
     private boolean streamUnavailable = false;
-    // 流式文本追加时自动贴底的节流时间戳（避免每个分片都触发一次滚动）
-    private long lastStreamScrollTime = 0;
+    // 流式贴底改为"增量补偿"（见 pinBottomNow），不再按时间节流
     // SSE 是否正在推送未完成内容
     // 为 true 时不再让轮询去拉取"最后一条消息"的中间态，
     // 避免同一份未完成文本被 SSE 与轮询重复渲染
@@ -205,6 +209,12 @@ public class ChatActivity extends AppCompatActivity {
     private boolean isUserScrolling = false;
     private ViewTreeObserver.OnGlobalLayoutListener bottomAlignWatcher = null;
     private long bottomAlignDeadline = 0L;
+    // 同一帧内的多次“贴底”请求合并成一次
+    private boolean bottomPinScheduled = false;
+    // 贴底时“最后一项尚未布局”的重试计数
+    private int bottomPinRetry = 0;
+    // 兜底卸载监听器的定时任务（复用同一个实例，避免流式期间堆积）
+    private Runnable bottomAlignUninstallRunnable = null;
     // 键盘状态追踪
     private int lastKeyboardHeight = 0;
     private boolean isKeyboardVisible = false;
@@ -779,10 +789,12 @@ public class ChatActivity extends AppCompatActivity {
                 if (lm == null) return;
                 
                 int firstVisible = lm.findFirstVisibleItemPosition();
-                int lastVisible = lm.findLastVisibleItemPosition();
                 int total = adapter.getItemCount();
                 
-                boolean isAtBottom = (total == 0) || (lastVisible >= total - BOTTOM_THRESHOLD);
+                // 按像素判定是否停在底部：最后一条消息高于屏幕时，
+                // “最后一项可见”并不代表用户停在末尾（可能正停在消息开头看历史），
+                // 用索引判定会误开启自动跟随，把用户反复拽回底部
+                boolean isAtBottom = isAtBottomByPixels();
 
                 fabScrollBottom.setVisibility(isAtBottom ? View.GONE : View.VISIBLE);
                 
@@ -1161,7 +1173,8 @@ public class ChatActivity extends AppCompatActivity {
      *
      * 内容作为列表尾部临时项渲染（MessageAdapter#setStreamingMessage），
      * 不进入 messages 列表，因此服务端索引、消息计数与分页逻辑均不受影响。
-     * 用户停在底部时自动跟随滚动，并以 250ms 节流避免每个分片都滚动一次。
+     * 用户停在底部时自动跟随滚动；贴底采用幂等的“增量补偿”
+     * （见 {@link #pinBottomNow(boolean)}），因此不需要按时间节流。
      *
      * @param message 最新未完成内容快照；null 表示清空
      */
@@ -1172,12 +1185,13 @@ public class ChatActivity extends AppCompatActivity {
         adapter.setStreamingMessage(message);
         adapter.notifyDataSetChangedWithUpdate();
 
+        // 流式跟随必须用“增量补偿”，不能整项重新锚定：
+        // scrollToPositionWithOffset(lastPos, offset) 会把最后一项的顶部钉死在
+        // 固定偏移上，内容继续长高时视口留在原处、反复露出已经看过的文字，
+        // 这正是滚动位置“回跳”的主因。这里只补“最后一项超出视口底部的高度”，
+        // 每增长多少就滚动多少，视口始终贴着最新内容。
         if (message != null && userAtBottom && !isUserScrolling) {
-            long now = System.currentTimeMillis();
-            if (now - lastStreamScrollTime >= 250) {
-                lastStreamScrollTime = now;
-                scrollToBottomSmooth();
-            }
+            scheduleBottomPin(STREAM_BOTTOM_FOLLOW_MS);
         }
     }
 
@@ -1977,31 +1991,118 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
     
+    /**
+     * 显式“回到底部”（FAB 点击 / 发送消息 / 首次加载完成）
+     *
+     * 与流式跟随共用 {@link #pinBottomNow(boolean)}：它只滚动“最后一项超出视口
+     * 底部的高度”，不把最后一项的顶部钉在固定偏移上，因此内容继续长高时
+     * 视口不会回跳。
+     */
     private void scrollToBottomSmooth() {
+        if (rvMessages == null || adapter == null) return;
+        if (adapter.getItemCount() == 0) return;
+
+        bottomPinRetry = 0;
+        pinBottomNow(true);
+        installBottomAlignWatcher(600L);
+    }
+
+    /**
+     * 是否停在底部（按像素判定）
+     *
+     * 不能用“最后一个可见项下标 >= 总数 - N”判定：当最后一条消息本身比屏幕还高时，
+     * 视口完全落在该消息内部，用户可能正停在消息开头看历史，
+     * 索引判定却认为“在底部”，自动跟随就会反复把画面拽到末尾。
+     */
+    private boolean isAtBottomByPixels() {
+        if (rvMessages == null || adapter == null) return true;
+        int itemCount = adapter.getItemCount();
+        if (itemCount == 0) return true;
+        // 已经无法继续下滑（内容不满一屏 / 已在末尾）即为底部
+        if (!rvMessages.canScrollVertically(1)) return true;
+        LinearLayoutManager lm = (LinearLayoutManager) rvMessages.getLayoutManager();
+        if (lm == null) return true;
+        View lastChild = lm.findViewByPosition(itemCount - 1);
+        if (lastChild == null) {
+            // 最后一项还没布局出来：说明视口停留在更上方
+            return false;
+        }
+        int recyclerBottom = rvMessages.getHeight() - rvMessages.getPaddingBottom();
+        return (recyclerBottom - lastChild.getBottom()) <= autoFollowSlopPx();
+    }
+
+    /**
+     * 底部判定的像素容差（宽松值，避免误差导致跟随被误关掉）
+     */
+    private int autoFollowSlopPx() {
+        return (int) (AUTO_FOLLOW_SLOP_DP * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * 请求一次贴底，并顺带延长兜底监听时效（流式期间由它覆盖 Markwon 重新测量）
+     */
+    private void scheduleBottomPin(long followMs) {
+        installBottomAlignWatcher(followMs);
+        scheduleBottomPin();
+    }
+
+    /**
+     * 合并同一帧内的多次贴底请求（同帧只做一次，避免滚动堆叠）
+     */
+    private void scheduleBottomPin() {
+        if (bottomPinScheduled) return;
+        if (rvMessages == null) return;
+        bottomPinScheduled = true;
+        rvMessages.post(() -> {
+            bottomPinScheduled = false;
+            pinBottomNow(false);
+        });
+    }
+
+    /**
+     * 贴底（幂等，可重复调用）
+     *
+     * 核心原则：只把“最后一项超出视口底部的那部分”滚进来，
+     * 绝不把最后一项的顶部钉到某个固定偏移。
+     * 整项重锚（scrollToPositionWithOffset(lastPos, offset)）在 Markwon 重新测量、
+     * 内容继续长高之后会让视口停在旧位置，表现为滚动位置跳动 / 回退到已看过的内容。
+     *
+     * @param force true 时无视 userAtBottom / 滚动状态，用于显式的“回到底部”
+     */
+    private void pinBottomNow(boolean force) {
         if (rvMessages == null || adapter == null) return;
         int itemCount = adapter.getItemCount();
         if (itemCount == 0) return;
+        if (!force && (!userAtBottom || isUserScrolling || isRestoringPosition)) return;
 
         LinearLayoutManager lm = (LinearLayoutManager) rvMessages.getLayoutManager();
         if (lm == null) return;
 
-        int lastPosition = itemCount - 1;
-
-        // 关键：最后一条消息高于屏幕时，scrollToPositionWithOffset(pos, 0) 只会把
-        // 消息“顶部”贴到视口顶部，露出的是消息开头而不是结尾。
-        // - 若最后一项已经布局出来：直接一步算出精确偏移量对齐到底部；
-        // - 否则先跳到最后一项，等布局完成后再由 post / watcher 完成对齐。
+        final int lastPosition = itemCount - 1;
         View lastChild = lm.findViewByPosition(lastPosition);
-        if (lastChild != null) {
-            if (!isLastItemFullyAtBottom()) {
-                alignLastItemToBottom();
+        if (lastChild == null) {
+            // 最后一项尚未布局（数据刚切换 / 尺寸未测量）：
+            // 先跳到它但不钉偏移，布局完成后再精确贴底
+            if (bottomPinRetry >= MAX_BOTTOM_PIN_RETRY) {
+                bottomPinRetry = 0;
+                return;
             }
-        } else {
-            lm.scrollToPositionWithOffset(lastPosition, 0);
-            rvMessages.post(this::alignLastItemToBottom);
+            bottomPinRetry++;
+            lm.scrollToPosition(lastPosition);
+            rvMessages.post(() -> pinBottomNow(force));
+            return;
         }
 
-        installBottomAlignWatcher(600L);
+        bottomPinRetry = 0;
+
+        int recyclerBottom = rvMessages.getHeight() - rvMessages.getPaddingBottom();
+        int overflow = lastChild.getBottom() - recyclerBottom;
+        if (overflow <= 0) return;
+
+        // 内容长高多少就滚动多少：画面连续向下推进，不会跳变。
+        // 已到末尾时 scrollBy 会被 RecyclerView 自动钳制为无操作，
+        // 不会产生滚动事件，因此不存在 onGlobalLayout 自激循环。
+        rvMessages.scrollBy(0, overflow);
     }
 
     private void installBottomAlignWatcher(long durationMs) {
@@ -2032,62 +2133,34 @@ public class ChatActivity extends AppCompatActivity {
                         uninstallBottomAlignWatcher();
                         return;
                     }
-                    if (!isLastItemFullyAtBottom()) {
-                        alignLastItemToBottom();
-                    }
+                    // 只补“超出视口底部的高度”，不做整项重锚：
+                    // 整项重锚会把它钉在旧偏移上，Markwon 重新测量后画面回退
+                    pinBottomNow(false);
                 }
             };
             rvMessages.getViewTreeObserver().addOnGlobalLayoutListener(bottomAlignWatcher);
         }
 
-        // 每次调用都重置兜底卸载计时，与截止时间保持一致
-        rvMessages.postDelayed(this::uninstallBottomAlignWatcher, durationMs + 50);
+        // 每次调用都重置兜底卸载计时，与截止时间保持一致。
+        // 必须复用同一个 Runnable 并先移除旧任务：流式期间每 ~80ms 刷新一次，
+        // 若每次都 postDelayed 一个新任务，延时任务会无限堆积。
+        if (bottomAlignUninstallRunnable != null) {
+            rvMessages.removeCallbacks(bottomAlignUninstallRunnable);
+        }
+        bottomAlignUninstallRunnable = this::uninstallBottomAlignWatcher;
+        rvMessages.postDelayed(bottomAlignUninstallRunnable, durationMs + 50);
     }
 
     private void uninstallBottomAlignWatcher() {
+        if (rvMessages != null && bottomAlignUninstallRunnable != null) {
+            rvMessages.removeCallbacks(bottomAlignUninstallRunnable);
+        }
+        bottomAlignUninstallRunnable = null;
         if (bottomAlignWatcher != null && rvMessages != null) {
             rvMessages.getViewTreeObserver().removeOnGlobalLayoutListener(bottomAlignWatcher);
         }
         bottomAlignWatcher = null;
-    }
-
-    private boolean isLastItemFullyAtBottom() {
-        if (rvMessages == null || adapter == null) return true;
-        int itemCount = adapter.getItemCount();
-        if (itemCount == 0) return true;
-        LinearLayoutManager lm = (LinearLayoutManager) rvMessages.getLayoutManager();
-        if (lm == null) return true;
-        int pos = itemCount - 1;
-        View lastChild = lm.findViewByPosition(pos);
-        if (lastChild == null) return false;
-        int recyclerBottom = rvMessages.getHeight() - rvMessages.getPaddingBottom();
-        return Math.abs(lastChild.getBottom() - recyclerBottom) <= 1;
-    }
-
-    private void alignLastItemToBottom() {
-        if (rvMessages == null || adapter == null) return;
-        int itemCount = adapter.getItemCount();
-        if (itemCount == 0) return;
-
-        LinearLayoutManager lm = (LinearLayoutManager) rvMessages.getLayoutManager();
-        if (lm == null) return;
-
-        int pos = itemCount - 1;
-        View lastChild = lm.findViewByPosition(pos);
-
-        if (lastChild != null) {
-            int recyclerHeight = rvMessages.getHeight() - rvMessages.getPaddingTop() - rvMessages.getPaddingBottom();
-            int itemHeight = lastChild.getHeight();
-            // 最后一条消息高于屏幕时 offset 为负数：负偏移把消息顶部推到
-            // 视口上方，正好露出消息结尾（底对齐）
-            int offset = recyclerHeight - itemHeight;
-            lm.scrollToPositionWithOffset(pos, offset);
-        } else {
-            // 最后一项尚未布局（首次加载数据刚切换）：先跳到最后一项，
-            // 布局完成后再做精确对齐（watcher 也会兜底）
-            lm.scrollToPositionWithOffset(pos, 0);
-            rvMessages.post(this::alignLastItemToBottom);
-        }
+        bottomAlignDeadline = 0L;
     }
 
     private void refreshSessionStatus() {
@@ -2815,6 +2888,9 @@ public class ChatActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        // 释放底对齐监听器与延时任务，避免回调打到已销毁的视图上
+        uninstallBottomAlignWatcher();
+        bottomPinScheduled = false;
         // 先停止 SSE 订阅，避免回调在页面销毁后仍然触发
         stopStreamSubscription();
         if (streamHelper != null) {
