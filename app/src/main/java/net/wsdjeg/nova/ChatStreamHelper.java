@@ -2,7 +2,6 @@ package net.wsdjeg.nova;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,12 +29,18 @@ import net.wsdjeg.nova.api.StreamSubscription;
  * - 高频 delta 以 PUBLISH_THROTTLE_MS 合并，避免每个分片都重算 diff
  * - SSE 与 3 秒轮询并存：SSE 失败（503 / 401 / 断线）时静默退回轮询，
  *   不会影响既有的消息刷新链路
+ *
+ * 日志：
+ * - 统一写入 NovaLog（tag = "SSE"），可在 App 内日志查看器按 "SSE" 过滤，
+ *   验证订阅是否建立、事件是否到达、本轮是否正常落库
  */
 public class ChatStreamHelper {
-    private static final String TAG = "ChatStreamHelper";
+    private static final String TAG = "SSE";
 
     /** 流式 UI 更新合并间隔（毫秒） */
     private static final long PUBLISH_THROTTLE_MS = 80L;
+    /** 每累计这么多 delta 记录一次进度（避免高频帧刷满日志缓冲） */
+    private static final int DELTA_LOG_INTERVAL = 50;
 
     /**
      * 流式状态回调，均在主线程触发
@@ -79,6 +84,11 @@ public class ChatStreamHelper {
     private long createdAt = System.currentTimeMillis() / 1000;
     private boolean hasBuffer;
 
+    // 诊断计数（仅主线程访问）
+    private int eventCount;
+    private int deltaCount;
+    private int publishCount;
+
     private final Runnable publishRunnable = () -> {
         publishScheduled = false;
         publish();
@@ -98,15 +108,20 @@ public class ChatStreamHelper {
             return;
         }
         if (apiClient == null || sessionId == null || sessionId.isEmpty()) {
+            NovaLog.w(TAG, "cannot start: session or api client unavailable");
             callback.onStreamUnavailable("session or api client unavailable");
             return;
         }
         running = true;
+        eventCount = 0;
+        deltaCount = 0;
+        publishCount = 0;
         clearLocalBuffer();
+        NovaLog.i(TAG, "start streaming, session=" + sessionId);
         subscription = apiClient.createStreamSubscription(sessionId, new StreamSubscription.Listener() {
             @Override
             public void onOpen() {
-                Log.d(TAG, "SSE connected: " + sessionId);
+                NovaLog.i(TAG, "connected, waiting for events, session=" + sessionId);
             }
 
             @Override
@@ -114,12 +129,16 @@ public class ChatStreamHelper {
                 if (!running) {
                     return;
                 }
+                eventCount++;
+                if (eventCount == 1) {
+                    NovaLog.i(TAG, "first event arrived: " + event.type);
+                }
                 handleEvent(event);
             }
 
             @Override
             public void onError(int httpCode, String error) {
-                Log.d(TAG, "SSE error " + httpCode + ": " + error);
+                NovaLog.w(TAG, "error " + httpCode + ": " + error);
                 if (httpCode == 400 || httpCode == 401 || httpCode == 403
                         || httpCode == 404 || httpCode == 503) {
                     markUnavailable(error);
@@ -133,6 +152,10 @@ public class ChatStreamHelper {
      * 停止订阅并清空未完成内容（页面不可见 / 销毁时调用）
      */
     public void stop() {
+        if (running) {
+            NovaLog.d(TAG, "stop streaming, session=" + sessionId
+                    + " (events=" + eventCount + ", publishes=" + publishCount + ")");
+        }
         running = false;
         if (subscription != null) {
             subscription.stop();
@@ -170,7 +193,7 @@ public class ChatStreamHelper {
                 break;
             case StreamEvent.TYPE_PARTIAL:
                 // 被 max_tokens 截断后自动续写：保留缓冲，后续 delta 继续追加
-                Log.d(TAG, "partial response, keep buffer, length=" + event.contentLength
+                NovaLog.i(TAG, "partial response, keep buffer, length=" + event.contentLength
                     + ", reason=" + event.finishReason);
                 break;
             case StreamEvent.TYPE_DONE:
@@ -188,6 +211,7 @@ public class ChatStreamHelper {
         if (event.snapshots == null || event.snapshots.isEmpty()) {
             // 订阅时刻没有任何未完成内容：说明上一轮已结束（落库或被中止），
             // 断线重连拿到的这份空快照就是权威状态，必须清掉本地残留缓冲
+            NovaLog.d(TAG, "empty snapshot, clear buffer");
             clearBuffer();
             return;
         }
@@ -200,6 +224,7 @@ public class ChatStreamHelper {
             }
         }
         if (snapshot == null) {
+            NovaLog.d(TAG, "snapshot without matching session, ignored");
             return;
         }
 
@@ -214,6 +239,10 @@ public class ChatStreamHelper {
 
         boolean empty = content.length() == 0 && reasoning.length() == 0;
         hasBuffer = !empty;
+
+        NovaLog.i(TAG, "snapshot applied: inProgress=" + snapshot.inProgress
+                + ", contentLen=" + content.length()
+                + ", reasoningLen=" + reasoning.length());
 
         if (!snapshot.inProgress && empty) {
             // 会话已不在生成中且没有任何未完成文本：清空尾部项
@@ -236,6 +265,14 @@ public class ChatStreamHelper {
         } else {
             return;
         }
+        deltaCount++;
+        if (deltaCount == 1) {
+            NovaLog.d(TAG, "first delta appended, contentLen=" + content.length());
+        } else if (deltaCount % DELTA_LOG_INTERVAL == 0) {
+            NovaLog.v(TAG, "delta progress: count=" + deltaCount
+                    + ", contentLen=" + content.length()
+                    + ", reasoningLen=" + reasoning.length());
+        }
         schedulePublish();
     }
 
@@ -246,6 +283,7 @@ public class ChatStreamHelper {
         int index = event.index;
         if (event.name != null && !event.name.isEmpty()) {
             toolNames.put(index, event.name);
+            NovaLog.d(TAG, "tool_call started: index=" + index + ", name=" + event.name);
         }
         if (event.argumentsDelta != null) {
             StringBuilder args = toolArgs.get(index);
@@ -269,8 +307,10 @@ public class ChatStreamHelper {
      */
     private void finishRound(StreamEvent event) {
         boolean persisted = event.complete && !event.aborted;
-        Log.d(TAG, "SSE done: persisted=" + persisted + ", finish=" + event.finishReason
-            + ", toolCalls=" + event.toolCalls);
+        NovaLog.i(TAG, "done: persisted=" + persisted + ", complete=" + event.complete
+            + ", aborted=" + event.aborted + ", finish=" + event.finishReason
+            + ", toolCalls=" + event.toolCalls + ", events=" + eventCount
+            + ", publishes=" + publishCount);
         clearLocalBuffer();
         if (callback != null) {
             callback.onStreamingMessage(null);
@@ -282,6 +322,7 @@ public class ChatStreamHelper {
      * SSE 永久不可用：停止订阅，交由上层继续轮询
      */
     private void markUnavailable(String reason) {
+        NovaLog.w(TAG, "unavailable, fallback to polling: " + reason);
         running = false;
         if (subscription != null) {
             subscription.stop();
@@ -310,6 +351,12 @@ public class ChatStreamHelper {
             return;
         }
         Message message = buildMessage();
+        if (message != null) {
+            publishCount++;
+            if (publishCount == 1) {
+                NovaLog.d(TAG, "first streaming render, contentLen=" + content.length());
+            }
+        }
         if (callback != null) {
             callback.onStreamingMessage(message);
         }

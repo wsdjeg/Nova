@@ -2,7 +2,6 @@ package net.wsdjeg.nova.api;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,6 +9,7 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import net.wsdjeg.nova.NovaLog;
 import net.wsdjeg.nova.StreamEvent;
 import org.json.JSONObject;
 
@@ -30,12 +30,18 @@ import org.json.JSONObject;
  * - 401 / 403 / 404 / 503 属于"重试无意义"的错误（密钥错误、会话不存在、
  *   服务端关闭 SSE 或订阅数已满），直接结束循环，由调用方回退到轮询
  * - 其他错误按退避间隔重试（默认 3s，上限 30s）
+ *
+ * 日志：
+ * - 统一写入 NovaLog（tag = "SSE"），同时透传 logcat；
+ *   因此可在 App 内日志查看器按关键字 "SSE" 过滤，验证流式链路是否生效
  */
 public class StreamSubscription {
-    private static final String TAG = "StreamSubscription";
+    private static final String TAG = "SSE";
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int DEFAULT_RETRY_MS = 3000;
     private static final int MAX_RETRY_MS = 30000;
+    /** 每收到这么多帧记录一次进度（避免 delta 高频帧刷满日志缓冲） */
+    private static final int EVENT_LOG_INTERVAL = 50;
 
     /** 网络异常（无 HTTP 状态码） */
     public static final int HTTP_NETWORK_ERROR = -1;
@@ -67,6 +73,8 @@ public class StreamSubscription {
     private volatile HttpURLConnection connection;
     private Thread worker;
     private int retryMs = DEFAULT_RETRY_MS;
+    /** 本次订阅累计派发的事件数（仅 worker 线程访问） */
+    private int dispatchedCount;
 
     public StreamSubscription(String baseUrl, String apiKey, String sessionId, Listener listener) {
         this.baseUrl = baseUrl;
@@ -82,6 +90,7 @@ public class StreamSubscription {
         if (worker != null) {
             return;
         }
+        NovaLog.i(TAG, "subscribe start, session=" + sessionId);
         worker = new Thread(this::runLoop, "nova-sse-stream");
         worker.setDaemon(true);
         worker.start();
@@ -91,7 +100,12 @@ public class StreamSubscription {
      * 关闭订阅：停止重连并断开当前连接（阻塞中的 readLine 会立即抛异常返回）
      */
     public void stop() {
+        if (stopped) {
+            return;
+        }
         stopped = true;
+        NovaLog.d(TAG, "stop subscription, session=" + sessionId
+                + ", events=" + dispatchedCount);
         HttpURLConnection conn;
         synchronized (connectionLock) {
             conn = connection;
@@ -119,9 +133,10 @@ public class StreamSubscription {
                 code = connectAndRead();
             } catch (Exception e) {
                 if (stopped) {
+                    NovaLog.d(TAG, "stream interrupted by stop()");
                     return;
                 }
-                Log.d(TAG, "stream interrupted: " + e.getMessage());
+                NovaLog.w(TAG, "stream interrupted: " + e.getMessage());
                 postError(HTTP_NETWORK_ERROR, "Network error: " + e.getMessage());
                 code = HTTP_NETWORK_ERROR;
             }
@@ -130,10 +145,12 @@ public class StreamSubscription {
                 return;
             }
             if (code == 400 || code == 401 || code == 403 || code == 404 || code == 503) {
-                Log.d(TAG, "stream stopped permanently, http=" + code);
+                NovaLog.w(TAG, "stream permanently stopped, http=" + code
+                        + " (fallback to polling)");
                 return;
             }
 
+            NovaLog.d(TAG, "reconnect in " + retryMs + "ms, last http=" + code);
             try {
                 Thread.sleep(retryMs);
             } catch (InterruptedException e) {
@@ -156,6 +173,7 @@ public class StreamSubscription {
      */
     private int connectAndRead() throws IOException {
         if (baseUrl == null || baseUrl.isEmpty() || apiKey == null || apiKey.isEmpty()) {
+            NovaLog.w(TAG, "missing api config (baseUrl or apiKey empty)");
             postError(HTTP_NOT_CONFIGURED, "Please configure API settings");
             return HTTP_NOT_CONFIGURED;
         }
@@ -164,6 +182,7 @@ public class StreamSubscription {
             ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         String url = base + "/sessions/" + sessionId + "/stream";
 
+        NovaLog.i(TAG, "connecting " + url);
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setRequestMethod("GET");
         conn.setRequestProperty("X-API-Key", apiKey);
@@ -186,14 +205,21 @@ public class StreamSubscription {
         }
 
         try {
+            long startedAt = System.currentTimeMillis();
             int code = conn.getResponseCode();
+            long costMs = System.currentTimeMillis() - startedAt;
             if (code != 200) {
-                postError(code, describeHttpError(code));
+                String detail = describeHttpError(code);
+                NovaLog.w(TAG, "connect failed: HTTP " + code + " (" + costMs + "ms) " + detail);
+                postError(code, detail);
                 return code;
             }
 
+            NovaLog.i(TAG, "stream opened: HTTP 200 (" + costMs + "ms, type="
+                    + conn.getContentType() + ", events=" + dispatchedCount + ")");
             postOpen();
             readEventStream(conn);
+            NovaLog.d(TAG, "stream closed by server, session=" + sessionId);
             return 200;
         } finally {
             synchronized (connectionLock) {
@@ -219,6 +245,7 @@ public class StreamSubscription {
 
         String eventName = null;
         StringBuilder dataBuffer = new StringBuilder();
+        int frames = 0;
         String line;
 
         while (!stopped && (line = reader.readLine()) != null) {
@@ -230,6 +257,7 @@ public class StreamSubscription {
             if (line.isEmpty()) {
                 if (dataBuffer.length() > 0) {
                     dispatch(eventName, dataBuffer.toString());
+                    frames++;
                 }
                 eventName = null;
                 dataBuffer.setLength(0);
@@ -273,20 +301,29 @@ public class StreamSubscription {
         // 连接结束但缓冲区里还有未以空行收尾的帧
         if (dataBuffer.length() > 0) {
             dispatch(eventName, dataBuffer.toString());
+            frames++;
         }
+        NovaLog.d(TAG, "read loop ended, frames=" + frames);
     }
 
     private void dispatch(String eventName, String data) {
         String type = (eventName == null || eventName.isEmpty()) ? "message" : eventName;
         if (!StreamEvent.isKnownType(type)) {
-            Log.d(TAG, "ignore SSE event: " + type);
+            NovaLog.d(TAG, "ignore unknown event: " + type);
             return;
         }
         try {
             JSONObject json = new JSONObject(data);
             final StreamEvent event = StreamEvent.fromJson(type, json);
             if (event == null) {
+                NovaLog.d(TAG, "event dropped (fromJson returned null): " + type);
                 return;
+            }
+            dispatchedCount++;
+            if (dispatchedCount == 1) {
+                NovaLog.i(TAG, "first event received: " + type);
+            } else if (dispatchedCount % EVENT_LOG_INTERVAL == 0) {
+                NovaLog.v(TAG, "events dispatched: " + dispatchedCount + ", last=" + type);
             }
             mainHandler.post(() -> {
                 if (!stopped && listener != null) {
@@ -294,7 +331,7 @@ public class StreamSubscription {
                 }
             });
         } catch (Exception e) {
-            Log.w(TAG, "failed to parse SSE data: " + e.getMessage());
+            NovaLog.w(TAG, "failed to parse SSE data (" + type + "): " + e.getMessage());
         }
     }
 
