@@ -1,0 +1,334 @@
+package net.wsdjeg.nova.api;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import net.wsdjeg.nova.StreamEvent;
+import org.json.JSONObject;
+
+/**
+ * 单个 SSE 订阅连接（GET /sessions/{id}/stream）
+ *
+ * 行为约定（见 chat.nvim HTTP API 文档）：
+ * - 响应类型 text/event-stream，HTTP/1.1 chunked，连接长时间保持
+ * - 首个帧为 `retry: 3000`（重连间隔毫秒）
+ * - 之后为 event/data 帧；`: keep-alive` 注释用于探活
+ * - 断线后自动重连，重连时服务端会重新推送 snapshot（可补齐订阅前已产出的文本）
+ *
+ * 线程模型：
+ * - 连接与读取在独立 daemon 线程，回调统一 post 到主线程
+ * - {@link #stop()} 可从任意线程调用：先置停止标记，再断开当前连接打断阻塞读
+ *
+ * 终止条件：
+ * - 401 / 403 / 404 / 503 属于"重试无意义"的错误（密钥错误、会话不存在、
+ *   服务端关闭 SSE 或订阅数已满），直接结束循环，由调用方回退到轮询
+ * - 其他错误按退避间隔重试（默认 3s，上限 30s）
+ */
+public class StreamSubscription {
+    private static final String TAG = "StreamSubscription";
+    private static final int CONNECT_TIMEOUT_MS = 15000;
+    private static final int DEFAULT_RETRY_MS = 3000;
+    private static final int MAX_RETRY_MS = 30000;
+
+    /** 网络异常（无 HTTP 状态码） */
+    public static final int HTTP_NETWORK_ERROR = -1;
+    /** 本地配置缺失（无 baseUrl / apiKey） */
+    public static final int HTTP_NOT_CONFIGURED = 400;
+
+    /**
+     * SSE 监听器，所有回调均在主线程触发
+     */
+    public interface Listener {
+        /** 连接建立（每次重连成功都会回调） */
+        void onOpen();
+
+        /** 收到一条已解析的事件 */
+        void onEvent(StreamEvent event);
+
+        /** 连接失败 / 断开；httpCode 为 HTTP 状态码或本类常量 */
+        void onError(int httpCode, String error);
+    }
+
+    private final String baseUrl;
+    private final String apiKey;
+    private final String sessionId;
+    private final Listener listener;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object connectionLock = new Object();
+
+    private volatile boolean stopped;
+    private volatile HttpURLConnection connection;
+    private Thread worker;
+    private int retryMs = DEFAULT_RETRY_MS;
+
+    public StreamSubscription(String baseUrl, String apiKey, String sessionId, Listener listener) {
+        this.baseUrl = baseUrl;
+        this.apiKey = apiKey;
+        this.sessionId = sessionId;
+        this.listener = listener;
+    }
+
+    /**
+     * 启动订阅（幂等：重复调用不会创建第二个线程）
+     */
+    public void start() {
+        if (worker != null) {
+            return;
+        }
+        worker = new Thread(this::runLoop, "nova-sse-stream");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /**
+     * 关闭订阅：停止重连并断开当前连接（阻塞中的 readLine 会立即抛异常返回）
+     */
+    public void stop() {
+        stopped = true;
+        HttpURLConnection conn;
+        synchronized (connectionLock) {
+            conn = connection;
+            connection = null;
+        }
+        if (conn != null) {
+            try {
+                conn.disconnect();
+            } catch (Exception ignored) {
+            }
+        }
+        if (worker != null) {
+            worker.interrupt();
+        }
+    }
+
+    public boolean isStopped() {
+        return stopped;
+    }
+
+    private void runLoop() {
+        while (!stopped) {
+            int code;
+            try {
+                code = connectAndRead();
+            } catch (Exception e) {
+                if (stopped) {
+                    return;
+                }
+                Log.d(TAG, "stream interrupted: " + e.getMessage());
+                postError(HTTP_NETWORK_ERROR, "Network error: " + e.getMessage());
+                code = HTTP_NETWORK_ERROR;
+            }
+
+            if (stopped) {
+                return;
+            }
+            if (code == 400 || code == 401 || code == 403 || code == 404 || code == 503) {
+                Log.d(TAG, "stream stopped permanently, http=" + code);
+                return;
+            }
+
+            try {
+                Thread.sleep(retryMs);
+            } catch (InterruptedException e) {
+                return;
+            }
+
+            if (code == 200) {
+                // 服务端正常关闭连接：按默认间隔立即重连（重连会收到新的 snapshot）
+                retryMs = DEFAULT_RETRY_MS;
+            } else {
+                retryMs = Math.min(MAX_RETRY_MS, Math.max(DEFAULT_RETRY_MS, retryMs * 2));
+            }
+        }
+    }
+
+    /**
+     * 建立一次连接并读取到连接结束
+     *
+     * @return HTTP 状态码；200 表示流正常建立（读取结束不代表错误）
+     */
+    private int connectAndRead() throws IOException {
+        if (baseUrl == null || baseUrl.isEmpty() || apiKey == null || apiKey.isEmpty()) {
+            postError(HTTP_NOT_CONFIGURED, "Please configure API settings");
+            return HTTP_NOT_CONFIGURED;
+        }
+
+        String base = baseUrl.endsWith("/")
+            ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        String url = base + "/sessions/" + sessionId + "/stream";
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("X-API-Key", apiKey);
+        conn.setRequestProperty("Accept", "text/event-stream");
+        // SSE 必须是纯文本分块；显式禁用压缩，避免中间层把帧合并成一次性响应
+        conn.setRequestProperty("Accept-Encoding", "identity");
+        conn.setRequestProperty("Cache-Control", "no-cache");
+        conn.setRequestProperty("Connection", "keep-alive");
+        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        // 长连接：不设读超时，断线由 keep-alive 帧或调用方 stop() 检测
+        conn.setReadTimeout(0);
+        conn.setUseCaches(false);
+
+        synchronized (connectionLock) {
+            if (stopped) {
+                conn.disconnect();
+                return 401;
+            }
+            connection = conn;
+        }
+
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                postError(code, describeHttpError(code));
+                return code;
+            }
+
+            postOpen();
+            readEventStream(conn);
+            return 200;
+        } finally {
+            synchronized (connectionLock) {
+                if (connection == conn) {
+                    connection = null;
+                }
+            }
+            try {
+                conn.disconnect();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * 解析 SSE 帧并派发
+     * 帧格式：可选 `event: name` + 若干 `data: line`，空行结束一帧
+     */
+    private void readEventStream(HttpURLConnection conn) throws IOException {
+        InputStream in = conn.getInputStream();
+        BufferedReader reader = new BufferedReader(
+            new InputStreamReader(in, StandardCharsets.UTF_8));
+
+        String eventName = null;
+        StringBuilder dataBuffer = new StringBuilder();
+        String line;
+
+        while (!stopped && (line = reader.readLine()) != null) {
+            // 兼容 CRLF：BufferedReader 只按 \n 切分，残留的 \r 需要去掉
+            if (line.endsWith("\r")) {
+                line = line.substring(0, line.length() - 1);
+            }
+
+            if (line.isEmpty()) {
+                if (dataBuffer.length() > 0) {
+                    dispatch(eventName, dataBuffer.toString());
+                }
+                eventName = null;
+                dataBuffer.setLength(0);
+                continue;
+            }
+
+            // 以冒号开头的行是注释（`: keep-alive`），忽略
+            if (line.startsWith(":")) {
+                continue;
+            }
+
+            int colon = line.indexOf(':');
+            String field;
+            String value;
+            if (colon < 0) {
+                field = line;
+                value = "";
+            } else {
+                field = line.substring(0, colon);
+                value = line.substring(colon + 1);
+                if (value.startsWith(" ")) {
+                    value = value.substring(1);
+                }
+            }
+
+            if ("event".equals(field)) {
+                eventName = value;
+            } else if ("data".equals(field)) {
+                if (dataBuffer.length() > 0) {
+                    dataBuffer.append('\n');
+                }
+                dataBuffer.append(value);
+            } else if ("retry".equals(field)) {
+                try {
+                    retryMs = Math.max(1000, Integer.parseInt(value.trim()));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+
+        // 连接结束但缓冲区里还有未以空行收尾的帧
+        if (dataBuffer.length() > 0) {
+            dispatch(eventName, dataBuffer.toString());
+        }
+    }
+
+    private void dispatch(String eventName, String data) {
+        String type = (eventName == null || eventName.isEmpty()) ? "message" : eventName;
+        if (!StreamEvent.isKnownType(type)) {
+            Log.d(TAG, "ignore SSE event: " + type);
+            return;
+        }
+        try {
+            JSONObject json = new JSONObject(data);
+            final StreamEvent event = StreamEvent.fromJson(type, json);
+            if (event == null) {
+                return;
+            }
+            mainHandler.post(() -> {
+                if (!stopped && listener != null) {
+                    listener.onEvent(event);
+                }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "failed to parse SSE data: " + e.getMessage());
+        }
+    }
+
+    private void postOpen() {
+        mainHandler.post(() -> {
+            if (!stopped && listener != null) {
+                listener.onOpen();
+            }
+        });
+    }
+
+    private void postError(int httpCode, String error) {
+        mainHandler.post(() -> {
+            if (!stopped && listener != null) {
+                listener.onError(httpCode, error);
+            }
+        });
+    }
+
+    private static String describeHttpError(int code) {
+        switch (code) {
+            case 400:
+                return "Bad Request";
+            case 401:
+                return "Unauthorized: Invalid API Key";
+            case 403:
+                return "Forbidden";
+            case 404:
+                return "Not Found: session not found";
+            case 503:
+                return "Service Unavailable: streaming disabled or subscriber limit reached";
+            default:
+                return "Error: HTTP " + code;
+        }
+    }
+}
+

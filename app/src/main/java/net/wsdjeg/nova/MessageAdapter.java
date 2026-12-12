@@ -100,6 +100,10 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private Set<String> expandedToolResults = new HashSet<>();
     private Set<String> expandedReasoning = new HashSet<>();
 
+    // SSE 未完成内容（尚未写入会话历史），作为尾部临时项渲染，
+    // 不进入 messages 列表，因此不会影响 ChatActivity 的服务端索引推进逻辑
+    private Message streamingMessage;
+
     private static final int TYPE_USER = 1;
     private static final int TYPE_BOT = 2;
     private static final int TYPE_ERROR = 3;
@@ -319,6 +323,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
         if (item instanceof ReasoningItem) {
             Message parent = ((ReasoningItem) item).parentMessage;
+            if (parent.isStreaming()) {
+                return "stream:" + streamKeyOf(parent) + ":reasoning";
+            }
             if (parent.getServerIndex() > 0) {
                 return "msg:" + parent.getServerIndex() + ":reasoning";
             }
@@ -330,6 +337,11 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
         if (item instanceof ToolCallItem) {
             ToolCallItem tc = (ToolCallItem) item;
+            // SSE 流式工具调用没有服务端 ID（id 为空），必须按会话 + 序号生成 key，
+            // 否则会退化为 tc_idx:-1:N 这类不稳定 key
+            if (tc.parentMessage != null && tc.parentMessage.isStreaming()) {
+                return "stream:" + streamKeyOf(tc.parentMessage) + ":tc:" + tc.index;
+            }
             String tcId = tc.toolCall != null ? tc.toolCall.id : null;
             if (tcId != null && !tcId.isEmpty()) {
                 return "tc:" + tcId;
@@ -340,6 +352,14 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         }
 
         Message msg = (Message) item;
+
+        // SSE 未完成内容：整个会话只占一组固定 key，
+        // 内容持续增长时 DiffUtil 只报告内容变化，不会重建视图项
+        if (msg.isStreaming()) {
+            // 固定使用 :content 后缀：流式过程中 tool_calls 可能中途出现，
+            // 若此时才切换 key 会让 DiffUtil 判定为"删除 + 新增"，造成视觉跳动
+            return "stream:" + streamKeyOf(msg) + ":content";
+        }
 
         if (msg.isPending()) {
             int hash = msg.getContent() != null ? msg.getContent().hashCode() : 0;
@@ -368,6 +388,37 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             return "msg:" + msg.getServerIndex() + ":content";
         }
         return "msg:" + msg.getServerIndex();
+    }
+
+    /**
+     * 流式内容的稳定标识：默认用会话 ID，缺失时退化为固定值
+     */
+    private static String streamKeyOf(Message msg) {
+        String key = msg.getStreamKey();
+        return (key == null || key.isEmpty()) ? "default" : key;
+    }
+
+    /**
+     * 设置 / 清除 SSE 未完成内容（列表尾部临时项）
+     *
+     * 传入 null 表示清除。调用后需再调用 {@link #notifyDataSetChangedWithUpdate()}
+     * 才会刷新界面；该方法本身只更新内部状态。
+     */
+    public void setStreamingMessage(Message message) {
+        if (message != null && !message.isStreaming()) {
+            message.setStreaming(true);
+        }
+        if (this.streamingMessage == message) {
+            return;
+        }
+        this.streamingMessage = message;
+    }
+
+    /**
+     * 当前是否有 SSE 未完成内容
+     */
+    public boolean hasStreamingMessage() {
+        return streamingMessage != null;
     }
 
     /**
@@ -410,58 +461,77 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         for (int msgIdx = 0; msgIdx < messages.size(); msgIdx++) {
             Message msg = messages.get(msgIdx);
             if (!msg.shouldDisplay()) continue;
+            lastItemTs = appendMessageItems(outItems, outKeys, usedKeys, msg, lastItemTs);
+        }
 
-            // tool 消息：直接添加
-            if (msg.isToolMessage()) {
-                lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
-                    msg.getTimestamp(), lastItemTs);
-                addItemWithKey(outItems, outKeys, usedKeys, msg);
-                continue;
-            }
+        // SSE 未完成内容：作为尾部临时项追加（不进入 messages 列表，
+        // 因此不影响服务端消息索引与服务端消息计数）
+        if (streamingMessage != null && streamingMessage.shouldDisplay()) {
+            appendMessageItems(outItems, outKeys, usedKeys, streamingMessage, lastItemTs);
+        }
+    }
 
-            // assistant 消息：思考过程（reasoning_content）作为独立可见项，
-            // 排在正文之前；与正文共享时间戳，不会额外插入时间节点
-            if (msg.isAssistant() && msg.hasReasoning()) {
-                lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
-                    msg.getTimestamp(), lastItemTs);
-                addItemWithKey(outItems, outKeys, usedKeys, new ReasoningItem(msg));
-            }
-
-            // assistant 消息：检查是否有 tool_calls
-            if (msg.isAssistant() && msg.hasToolCalls()) {
-                if (msg.getContent() != null && !msg.getContent().trim().isEmpty()) {
-                    lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
-                        msg.getTimestamp(), lastItemTs);
-                    addItemWithKey(outItems, outKeys, usedKeys, msg);
-                }
-                List<ToolCall> toolCalls = msg.getToolCalls();
-                for (int i = 0; i < toolCalls.size(); i++) {
-                    ToolCallItem item = new ToolCallItem(msg, toolCalls.get(i), i);
-                    lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
-                        item.getCreated() * 1000, lastItemTs);
-                    addItemWithKey(outItems, outKeys, usedKeys, item);
-                }
-                // 该轮请求的 token 用量徽标：固定显示在 tool_call 列表之后，
-                // 保证带工具调用的请求轮次也能看到 ↑输入 ↓输出 ⚡缓存命中率
-                if (msg.getUsage() != null) {
-                    lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
-                        msg.getTimestamp(), lastItemTs);
-                    addItemWithKey(outItems, outKeys, usedKeys, new RoundUsageItem(msg));
-                }
-                continue;
-            }
-
-            // assistant 消息正文为空时（纯思考阶段只有 reasoning_content），
-            // 不生成空气泡；思考内容已由上面的 ReasoningItem 显示
-            if (msg.isAssistant()
-                    && (msg.getContent() == null || msg.getContent().trim().isEmpty())) {
-                continue;
-            }
-
+    /**
+     * 把一条消息派生出的可见项追加到列表
+     *
+     * 一条 assistant 消息可能拆分为多个可见项：思考过程 / 正文 / 各 tool_call / 用量徽标。
+     * 拆出独立方法后，历史消息与 SSE 未完成内容都能复用同一套拆分规则。
+     *
+     * @return 本消息最后一项的时间戳
+     */
+    private long appendMessageItems(List<Object> outItems, List<String> outKeys,
+                                    Set<String> usedKeys, Message msg, long lastItemTs) {
+        // tool 消息：直接添加
+        if (msg.isToolMessage()) {
             lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
                 msg.getTimestamp(), lastItemTs);
             addItemWithKey(outItems, outKeys, usedKeys, msg);
+            return lastItemTs;
         }
+
+        // assistant 消息：思考过程（reasoning_content）作为独立可见项，
+        // 排在正文之前；与正文共享时间戳，不会额外插入时间节点
+        if (msg.isAssistant() && msg.hasReasoning()) {
+            lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
+                msg.getTimestamp(), lastItemTs);
+            addItemWithKey(outItems, outKeys, usedKeys, new ReasoningItem(msg));
+        }
+
+        // assistant 消息：检查是否有 tool_calls
+        if (msg.isAssistant() && msg.hasToolCalls()) {
+            if (msg.getContent() != null && !msg.getContent().trim().isEmpty()) {
+                lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
+                    msg.getTimestamp(), lastItemTs);
+                addItemWithKey(outItems, outKeys, usedKeys, msg);
+            }
+            List<ToolCall> toolCalls = msg.getToolCalls();
+            for (int i = 0; i < toolCalls.size(); i++) {
+                ToolCallItem item = new ToolCallItem(msg, toolCalls.get(i), i);
+                lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
+                    item.getCreated() * 1000, lastItemTs);
+                addItemWithKey(outItems, outKeys, usedKeys, item);
+            }
+            // 该轮请求的 token 用量徽标：固定显示在 tool_call 列表之后，
+            // 保证带工具调用的请求轮次也能看到 ↑输入 ↓输出 ⚡缓存命中率
+            if (msg.getUsage() != null) {
+                lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
+                    msg.getTimestamp(), lastItemTs);
+                addItemWithKey(outItems, outKeys, usedKeys, new RoundUsageItem(msg));
+            }
+            return lastItemTs;
+        }
+
+        // assistant 消息正文为空时（纯思考阶段只有 reasoning_content），
+        // 不生成空气泡；思考内容已由上面的 ReasoningItem 显示
+        if (msg.isAssistant()
+                && (msg.getContent() == null || msg.getContent().trim().isEmpty())) {
+            return lastItemTs;
+        }
+
+        lastItemTs = maybeInsertTimeSeparator(outItems, outKeys, usedKeys,
+            msg.getTimestamp(), lastItemTs);
+        addItemWithKey(outItems, outKeys, usedKeys, msg);
+        return lastItemTs;
     }
 
     /**

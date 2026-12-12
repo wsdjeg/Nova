@@ -10,6 +10,7 @@ import net.wsdjeg.nova.api.ServerApi;
 import net.wsdjeg.nova.api.SessionActionApi;
 import net.wsdjeg.nova.api.SessionApi;
 import net.wsdjeg.nova.api.SessionSettingsApi;
+import net.wsdjeg.nova.api.StreamSubscription;
 import net.wsdjeg.nova.api.TrashApi;
 import net.wsdjeg.nova.api.UploadApi;
 import net.wsdjeg.nova.api.UsageStatsApi;
@@ -30,6 +31,7 @@ import net.wsdjeg.nova.api.WeChatApi;
  * - TrashApi          会话回收站（列表/恢复/永久清除）
  * - WeChatApi         微信登录
  * - BridgeApi         集成桥接
+ * - StreamSubscription SSE 订阅（GET /sessions/{id}/stream）
  *
  * 支持多账号：可以指定 baseUrl 和 apiKey，或使用 SettingsManager 的默认设置
  */
@@ -317,6 +319,20 @@ public class ApiClient {
 
     public void sendMessage(String sessionId, String content, MessageCallback callback) {
         chatApi.sendMessage(sessionId, content, callback);
+    }
+
+    // ===== StreamSubscription (SSE) =====
+
+    /**
+     * 创建当前会话的 SSE 订阅连接
+     * API 端点: GET /sessions/:id/stream
+     *
+     * 只创建对象，不建立连接；调用方需显式调用 {@link StreamSubscription#start()}，
+     * 页面不可见时调用 {@link StreamSubscription#stop()} 释放连接。
+     */
+    public StreamSubscription createStreamSubscription(String sessionId,
+                                                      StreamSubscription.Listener listener) {
+        return new StreamSubscription(config.getBaseUrl(), config.getApiKey(), sessionId, listener);
     }
 
     // ===== MessageApi =====

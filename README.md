@@ -356,6 +356,7 @@ All requests are authenticated via the `X-API-Key` header.
 | `/session/:id/retry` | POST | Retry the last message |
 | `/session?id={session_id}` | GET | HTML preview page |
 | `/messages?session={session_id}` | GET | Get messages (supports `since` / `limit` / `last`) |
+| `/sessions/:id/stream` | GET | SSE stream of the session's in-progress (not yet persisted) reply |
 | `/session/:id/messages/:index` | DELETE | Delete a single message |
 | `/session/:id/search?q={query}` | GET | Search messages within a session |
 | `/` | POST | Send a message |
@@ -416,6 +417,7 @@ Nova/
 │   │   ├── SessionActionApi.java      # Stop / clear / retry session actions
 │   │   ├── SessionApi.java            # Session list / create / delete / detail
 │   │   ├── SessionSettingsApi.java    # Title / provider / model / cwd / pin updates
+│   │   ├── StreamSubscription.java    # SSE subscription (GET /sessions/:id/stream, auto-reconnect)
 │   │   ├── TrashApi.java              # Session trash (list / restore / purge)
 │   │   ├── UploadApi.java             # Image upload + upload directory settings
 │   │   ├── UsageStatsApi.java         # Usage stats query / clear
@@ -427,6 +429,9 @@ Nova/
 │   ├── Session.java                   # Session model
 │   ├── Message.java                   # Message model
 │   ├── ChatMessage.java               # Chat message DTO (top-level)
+│   ├── ChatStreamHelper.java          # SSE stream buffer for the current session
+│   ├── StreamEvent.java               # SSE frame DTO (snapshot / delta / tool_call / partial / done)
+│   ├── StreamSnapshot.java            # SSE snapshot entry (in-progress session state)
 │   ├── MessageUsage.java              # Per-request token usage model
 │   ├── ToolCall.java                  # Tool call DTO (top-level)
 │   ├── ToolCallFunction.java          # Tool call function DTO (top-level)
@@ -523,7 +528,7 @@ Nova/
 - [x] Adaptive tool-card height (no fixed 10-line expanded view)
 - [x] Per-line inline code backgrounds (3dp gap, table / list / quote aware)
 - [x] UI-only notice messages in the chat list
-- [ ] Streaming responses (SSE)
+- [x] Streaming responses (SSE subscription of the in-progress reply)
 - [ ] Enhanced table rendering
 
 ## Contributing

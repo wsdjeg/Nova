@@ -165,6 +165,19 @@ public class ChatActivity extends AppCompatActivity {
 
     // 图片上传辅助
     private ChatUploadHelper uploadHelper;
+
+    // SSE 流式订阅辅助：显示当前会话尚未落库的未完成内容
+    // （GET /sessions/{id}/stream 推送的 assistant 输出）
+    private ChatStreamHelper streamHelper;
+    // SSE 是否永久不可用（503 服务端关闭流式 / 超出订阅上限等），
+    // 一旦置位就不再重连，继续依赖 3 秒轮询
+    private boolean streamUnavailable = false;
+    // 流式文本追加时自动贴底的节流时间戳（避免每个分片都触发一次滚动）
+    private long lastStreamScrollTime = 0;
+    // SSE 是否正在推送未完成内容
+    // 为 true 时不再让轮询去拉取"最后一条消息"的中间态，
+    // 避免同一份未完成文本被 SSE 与轮询重复渲染
+    private boolean streamingActive = false;
     
     private int buttonState = STATE_NORMAL;
     private boolean isInProgress = false;
@@ -418,6 +431,30 @@ public class ChatActivity extends AppCompatActivity {
         rvMessages.setLayoutManager(layoutManager);
         rvMessages.setItemAnimator(null);
         rvMessages.setAdapter(adapter);
+        
+        // SSE 流式订阅：显示当前会话尚未落库的未完成内容
+        // 内容作为列表尾部临时项渲染，不进入 messages 列表，
+        // 因此不会干扰服务端消息索引 / 消息计数 / 分页逻辑
+        streamHelper = new ChatStreamHelper(apiClient, currentSessionId,
+                new ChatStreamHelper.Callback() {
+            @Override
+            public void onStreamingMessage(Message message) {
+                applyStreamingMessage(message);
+            }
+
+            @Override
+            public void onStreamCompleted(boolean persisted) {
+                handleStreamCompleted(persisted);
+            }
+
+            @Override
+            public void onStreamUnavailable(String reason) {
+                // 服务端未启用流式 / 订阅数已满 / 密钥或会话无效：
+                // 不再重连，后续完全依赖 3 秒轮询
+                streamUnavailable = true;
+                Log.d(TAG, "SSE unavailable, fallback to polling: " + reason);
+            }
+        });
         
         setupScrollListener();
         setupKeyboardListener();
@@ -927,6 +964,8 @@ public class ChatActivity extends AppCompatActivity {
         super.onResume();
         isAutoRefreshEnabled = true;
         startAutoRefresh();
+        // 页面可见时重新建立 SSE 订阅（onPause 会释放服务端订阅名额）
+        startStreamSubscription();
     }
     
     @Override
@@ -934,6 +973,7 @@ public class ChatActivity extends AppCompatActivity {
         super.onPause();
         isAutoRefreshEnabled = false;
         stopAutoRefresh();
+        stopStreamSubscription();
         saveDraft();
     }
     
@@ -1116,6 +1156,77 @@ public class ChatActivity extends AppCompatActivity {
         return false;
     }
     
+    /**
+     * 应用 SSE 推送的未完成内容
+     *
+     * 内容作为列表尾部临时项渲染（MessageAdapter#setStreamingMessage），
+     * 不进入 messages 列表，因此服务端索引、消息计数与分页逻辑均不受影响。
+     * 用户停在底部时自动跟随滚动，并以 250ms 节流避免每个分片都滚动一次。
+     *
+     * @param message 最新未完成内容快照；null 表示清空
+     */
+    private void applyStreamingMessage(Message message) {
+        if (adapter == null) return;
+
+        streamingActive = message != null;
+        adapter.setStreamingMessage(message);
+        adapter.notifyDataSetChangedWithUpdate();
+
+        if (message != null && userAtBottom && !isUserScrolling) {
+            long now = System.currentTimeMillis();
+            if (now - lastStreamScrollTime >= 250) {
+                lastStreamScrollTime = now;
+                scrollToBottomSmooth();
+            }
+        }
+    }
+
+    /**
+     * SSE 本轮生成结束回调
+     *
+     * 尾部未完成内容已由 ChatStreamHelper 清空（done 帧附带完整文本，
+     * 落库后由历史消息渲染，避免与正式消息重复显示）。
+     * 这里只需刷新一次，尽快把已落库的正式消息拉到列表里：
+     * - persisted=true：内容已写入会话历史
+     * - persisted=false：被停止或连接失败，部分文本作废
+     */
+    private void handleStreamCompleted(boolean persisted) {
+        Log.d(TAG, "SSE round completed, persisted=" + persisted);
+        refreshMessages();
+    }
+
+    /**
+     * 丢弃本地流式缓冲（历史已出现正式 assistant 消息 / 会话被停止或清空时调用）
+     */
+    private void clearStreamBuffer() {
+        if (streamHelper != null) {
+            streamHelper.clearBuffer();
+        }
+    }
+
+    /**
+     * 启动 SSE 订阅（页面可见时调用）
+     * 服务端已明确关闭流式（503）或订阅确实不可用时不重连，继续依赖轮询
+     */
+    private void startStreamSubscription() {
+        if (streamUnavailable || streamHelper == null) return;
+        streamHelper.start();
+    }
+
+    /**
+     * 停止 SSE 订阅（页面不可见 / 销毁时调用），释放服务端订阅名额
+     */
+    private void stopStreamSubscription() {
+        if (streamHelper != null) {
+            streamHelper.stop();
+        }
+        streamingActive = false;
+        if (adapter != null && adapter.hasStreamingMessage()) {
+            adapter.setStreamingMessage(null);
+            adapter.notifyDataSetChangedWithUpdate();
+        }
+    }
+
     private void startAutoRefresh() {
         if (refreshHandler == null) {
             refreshHandler = new Handler(Looper.getMainLooper());
@@ -1328,6 +1439,12 @@ public class ChatActivity extends AppCompatActivity {
                     }
                     
                     cleanupPendingMessages();
+                    
+                    // 官方消息已追加到历史（SSE done 之外的路径，如朴素轮询先到）：
+                    // 清掉尾部未完成内容，否则同一份文本会同时出现在历史气泡与尾部项里
+                    if (addedNew && streamingActive) {
+                        clearStreamBuffer();
+                    }
                     
                     final boolean wasAtBottom = userAtBottom;
                     
@@ -1684,6 +1801,13 @@ public class ChatActivity extends AppCompatActivity {
     
     private void checkLastMessageUpdate() {
         if (!userAtBottom) return;
+        // SSE 正在推送未完成内容时跳过：轮询拉到的最后一条消息往往只是
+        // 服务端中间态，与 SSE 尾部项重复显示同一份文本。
+        // done 帧（complete=true）落库后由 handleStreamCompleted 触发刷新补齐。
+        if (streamingActive) {
+            Log.d(TAG, "skip polling last-message update: SSE streaming active");
+            return;
+        }
         
         final int sinceIndex = processedServerMessageCount + 1;
         
@@ -1777,6 +1901,8 @@ public class ChatActivity extends AppCompatActivity {
         processedServerMessageCount = 0;
         currentSince = 0;
         sessionManager.updateFirstMessageIndex(currentSessionId, 0);
+        // 整体重载：未完成内容也可能已失效，一并清掉，等新的 snapshot 重建
+        clearStreamBuffer();
         hideLoadMoreHint();
         loadMessagesPage();
     }
@@ -2186,6 +2312,9 @@ public class ChatActivity extends AppCompatActivity {
     
     private void stopSession() {
         messagesInPool.clear();
+        // 停止生成：SSE 推送的部分文本随即作废（服务端会发 done {aborted:true}），
+        // 这里先清掉尾部项，避免残留在界面上
+        clearStreamBuffer();
         
         apiClient.stopSession(currentSessionId, new ApiClient.StopCallback() {
             @Override
@@ -2283,6 +2412,8 @@ public class ChatActivity extends AppCompatActivity {
                             processedServerMessageCount = 0;
                             currentSince = 0;
                             totalMessageCount = 0;
+                            // 会话已清空：SSE 尾部未完成内容同样失效
+                            clearStreamBuffer();
                             adapter.notifyDataSetChangedWithUpdate();
                             addSystemMessage(getString(R.string.session_cleared));
                             sessionManager.updateFirstMessageIndex(currentSessionId, 0);
@@ -2684,6 +2815,12 @@ public class ChatActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        // 先停止 SSE 订阅，避免回调在页面销毁后仍然触发
+        stopStreamSubscription();
+        if (streamHelper != null) {
+            streamHelper.stop();
+            streamHelper = null;
+        }
         super.onDestroy();
         if (voiceHelper != null) {
             voiceHelper.destroy();

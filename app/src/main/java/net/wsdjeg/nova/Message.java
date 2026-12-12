@@ -19,6 +19,13 @@ import java.util.List;
  * - tool 消息单独显示
  * - 错误消息特殊显示
  * - 通知消息居中提示样式显示
+ *
+ * 流式标记（streaming）：
+ * 通过 SSE（GET /sessions/{id}/stream）收到的未完成内容不属于会话历史，
+ * 由 ChatStreamHelper 构造为带 streaming=true 的临时 Message，
+ * 交给 MessageAdapter 作为"尾部项"渲染，不进入 ChatActivity 的消息列表。
+ * streamKey 用于生成稳定的 StableKey（内容变化时不重建视图项），
+ * 因此同一轮流式内容即使内容不断增长也只做 DiffUtil 内容更新。
  */
 public class Message {
     private String content;
@@ -43,6 +50,10 @@ public class Message {
     // 消息级 token 用量（assistant 消息，来自消息自带 usage 或 on_complete 标记归属）
     private MessageUsage usage;
 
+    // SSE 流式未完成内容标记（不进入会话历史）
+    private boolean streaming;
+    private String streamKey;     // 流式内容的稳定标识（通常为会话 ID）
+
     // 使用指定时间戳的构造方法
     public Message(String content, boolean isUser, long timestamp) {
         this.content = content;
@@ -59,6 +70,8 @@ public class Message {
         this.toolName = null;
         this.toolError = null;
         this.usage = null;
+        this.streaming = false;
+        this.streamKey = null;
     }
 
     // 完整构造方法（包含 role 和 created）
@@ -77,6 +90,8 @@ public class Message {
         this.toolName = null;
         this.toolError = null;
         this.usage = null;
+        this.streaming = false;
+        this.streamKey = null;
     }
 
     // 错误消息构造方法
@@ -95,6 +110,8 @@ public class Message {
         this.toolName = null;
         this.toolError = null;
         this.usage = null;
+        this.streaming = false;
+        this.streamKey = null;
     }
 
     // 使用当前时间的构造方法（用于用户刚发送的消息）
@@ -113,6 +130,8 @@ public class Message {
         this.toolName = null;
         this.toolError = null;
         this.usage = null;
+        this.streaming = false;
+        this.streamKey = null;
     }
 
     // 创建 pending 消息的静态方法
@@ -184,6 +203,34 @@ public class Message {
     
     public void setServerIndex(int serverIndex) {
         this.serverIndex = serverIndex;
+    }
+
+    /**
+     * 是否是 SSE 推送的未完成内容（尚未写入会话历史）
+     */
+    public boolean isStreaming() {
+        return streaming;
+    }
+
+    /**
+     * 设置 SSE 流式标记
+     */
+    public void setStreaming(boolean streaming) {
+        this.streaming = streaming;
+    }
+
+    /**
+     * 获取流式内容的稳定标识（通常为会话 ID）
+     */
+    public String getStreamKey() {
+        return streamKey;
+    }
+
+    /**
+     * 设置流式内容的稳定标识
+     */
+    public void setStreamKey(String streamKey) {
+        this.streamKey = streamKey;
     }
     
     /**
@@ -328,6 +375,8 @@ public class Message {
         copy.toolName = this.toolName;
         copy.toolError = this.toolError;
         copy.usage = usage;
+        copy.streaming = this.streaming;
+        copy.streamKey = this.streamKey;
         return copy;
     }
 
