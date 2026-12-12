@@ -51,7 +51,8 @@ import java.util.Set;
  * - TYPE_ROUND_USAGE: 单次 LLM 请求 token 用量徽标（assistant 消息带 tool_calls 时，
  *   显示在该消息 tool_call 列表之后，保证每一轮请求的 ↑输入 ↓输出 ⚡缓存命中率都可见）
  * - TYPE_REASONING: 思考过程卡片（thinking 模型的 reasoning_content，
- *   作为独立可见项排在正文之前，默认折叠 2 行，点击标题行切换展开/收起）
+ *   作为独立可见项排在正文之前，与正文同样按 Markdown 渲染，
+ *   默认折叠 2 行，点击标题行切换展开/收起）
  *
  * 时间轴规则：
  * - 时间是消息流中的独立节点，不在每条消息下方显示时间
@@ -818,6 +819,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
      *
      * 折叠状态以 stableKey 为键保存在 expandedReasoning，
      * 流式刷新（notifyDataSetChangedWithUpdate）后不会丢失用户的展开操作。
+     *
+     * 内容渲染：与正文共用 AI 消息的 Markwon 实例（markwon），
+     * 因此代码块底色、标题缩放、行内代码、表格等样式与正文完全一致。
      */
     private void bindReasoningViewHolder(ReasoningViewHolder holder, ReasoningItem item, String stableKey) {
         final String reasoning = item.getReasoning() == null ? "" : item.getReasoning();
@@ -829,14 +833,39 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             ? context.getString(R.string.reasoning_in_progress)
             : context.getString(R.string.reasoning_title));
 
-        // 纯文本渲染：思考过程按原样展示，不走 Markdown（避免模型输出的
-        // 未闭合 Markdown 在流式过程中反复重排）
-        holder.reasoningText.setText(reasoning);
+        // 思考内容同样按 Markdown 渲染：模型常用列表、编号步骤、代码块、
+        // 引用块来组织推理过程，纯文本展示会把这些结构全变成一坨符号。
+        // 与正文共用同一个 Markwon 实例，代码块底色、标题缩放、行内代码样式
+        // 天然一致。
+        //
+        // 但流式刷新时同一项会被反复 bind，而 setMarkdown 是整段 O(n) 解析
+        // + 重建 span，每帧跑一次会让长思考明显卡顿，所以按"原文 + key"做指纹，
+        // 内容没变就直接跳过解析。折叠态切换不涉及解析，单独处理。
+        final boolean contentChanged = !holder.hasBound
+            || !reasoning.equals(holder.boundReasoning)
+            || (stableKey != null && !stableKey.equals(holder.boundKey));
+
+        if (contentChanged) {
+            markwon.setMarkdown(holder.reasoningText,
+                MarkdownUtils.preprocessMarkdown(reasoning));
+            holder.reasoningText.setMovementMethod(LinkMovementMethod.getInstance());
+            holder.reasoningText.setLinkTextColor(linkColor);
+
+            // 行数必须在 setMarkdown 之后测量：此时 text 才是 Spanned，
+            // StaticLayout 才会带上字体缩放等 span 属性，折行结果才准确
+            holder.boundFoldable =
+                measureVisualLineCount(holder.reasoningText) > COLLAPSED_REASONING_LINES;
+            holder.boundKey = stableKey;
+            holder.boundReasoning = reasoning;
+            holder.hasBound = true;
+        }
+
+        // 折叠态只切换 maxLines / ellipsize，不触发重新解析
         holder.reasoningText.setMaxLines(expanded ? Integer.MAX_VALUE : COLLAPSED_REASONING_LINES);
         holder.reasoningText.setEllipsize(expanded ? null : android.text.TextUtils.TruncateAt.END);
 
         // 折叠按钮固定在卡片右下角；内容不足折叠行数时没有可折叠的内容，不显示按钮
-        boolean foldable = measureVisualLineCount(holder.reasoningText) > COLLAPSED_REASONING_LINES;
+        boolean foldable = holder.boundFoldable;
         holder.expandHint.setVisibility(foldable ? View.VISIBLE : View.GONE);
         holder.expandHint.setText(expanded ? context.getString(R.string.collapse)
                                            : context.getString(R.string.expand));
@@ -1497,6 +1526,16 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         TextView reasoningTitle;
         TextView reasoningText;
         TextView expandHint;
+
+        // 绑定指纹：思考内容按 Markdown 渲染后，每次 bind 都要跑一次
+        // Markwon 解析 + span 构建（整段文本 O(n)），而流式刷新时同一项
+        // 会被反复 bind。缓存上一次的 key / 原文，完全相同就跳过解析。
+        // boundFoldable 只在首次解析后测量一次（内容变化才重测），
+        // 折叠态切换不触发重新解析。
+        String boundKey;
+        String boundReasoning;
+        boolean boundFoldable;
+        boolean hasBound;
 
         ReasoningViewHolder(View itemView) {
             super(itemView);
