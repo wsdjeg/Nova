@@ -81,6 +81,8 @@ all from your phone.
 - In-session message search - toolbar search box with keyword matching and prev/next jump navigation between matches
 - Stop and retry AI generation at any time
 - Tool-call and tool-result message cards with collapsible JSON (collapsed view shows one line; expanded height adapts to content, compact 3dp padding and 1.2x line spacing)
+- Thinking process card for reasoning models (`reasoning_content`) - parsed from stored messages and SSE deltas, rendered as its own card above the answer with a 2-line collapsed view, Markdown styling shared with AI answers, whole-header-row tap to expand / collapse, and long-press to copy
+- Live thinking status - the card title switches between "thinking…" (model has produced reasoning but no answer text yet) and "thinking", and reasoning deltas arrive over the same SSE stream, so the thinking text streams in before the answer starts
 - Date separators rendered as standalone divider nodes inside the message stream
 - Error messages rendered as distinct cards
 - UI-only notice messages (server hints such as API key rotation) rendered inline in the chat list, never sent to the model
@@ -226,6 +228,8 @@ the snapshot file exists but its content is unusable.
 | Copy message | Long-press a message -> **Copy** |
 | Delete message | Long-press a message -> **Delete** |
 | Select text | Long-press a message -> **Select text** (renders Markdown) |
+| Expand / collapse thinking | Tap the thinking card's header row (or the expand hint at its bottom-right corner) |
+| Copy thinking | Long-press the thinking card -> **Copy** (copies the raw reasoning text) |
 | Slash commands | Type `/help` in the input box for available commands |
 | Autocomplete skills | Type `/` at the start of the input box - a popup lists available skills; keep typing to filter by name / description, tap a row to insert `/skill_name ` |
 
@@ -257,6 +261,42 @@ Each assistant reply carries a compact token badge showing that request's
 consumption (`↑prompt ↓completion`, plus `⚡cache%` when the provider served part
 of the prompt from its prefix cache). For rounds that used tool calls, the badge
 is rendered after the tool-call list so every LLM request in the round is accounted for.
+
+#### Thinking process
+
+Reasoning models (DeepSeek-style `thinking`) return the model's internal
+reasoning in a separate `reasoning_content` field instead of mixing it into
+`content`. Nova keeps the two apart and renders the reasoning as its own card
+placed above the answer:
+
+- **Title tells the state.** While only reasoning has arrived and the answer is
+  still empty, the title reads `🧠 思考中…` / `🧠 Thinking…`. As soon as answer
+  text starts streaming - or once the message is persisted - it falls back to
+  `🧠 思考过程` / `🧠 Thinking`.
+- **Collapsed by default.** The card shows 2 visual lines; the expand hint
+  (bottom-right) is only shown when the content actually overflows, so short
+  thoughts never carry a dead control. The whole header row toggles too, so the
+  tap target is not limited to a few characters of text.
+- **Same Markdown styling as answers.** Reasoning text is rendered with the AI
+  message's Markwon instance, so code blocks, lists, numbered steps, headings
+  and quote blocks look exactly like the answer body. Collapsing switches
+  `maxLines` / `ellipsize` instead of nesting a `ScrollView`, which keeps
+  RecyclerView fling behaviour intact and gets folding right on the first frame.
+- **Expand state survives refresh.** The fold state is stored per message under
+  a stable key, so SSE updates and the periodic auto refresh never reset what
+  you opened. Unchanged reasoning text is skipped by a content fingerprint,
+  because `setMarkdown` re-parses the whole block on every bind.
+- **No empty bubble.** When a message has reasoning but no answer text yet, the
+  reasoning card is shown on its own and no placeholder bubble is drawn. The
+  card shares the parent message's timestamp, so it does not add an extra date
+  separator.
+- **Copy works.** Long-pressing the card offers **Copy**, which copies the raw
+  reasoning text (not the rendered Markdown).
+
+Streaming follows the same pipeline as the answer: the `snapshot` frame seeds
+the buffer, `delta` frames append `content` or `reasoning_content`, and `done`
+carries the final text. A reconnect re-applies the snapshot, which is
+authoritative, so partial reasoning is not duplicated.
 
 ### Usage stats
 
@@ -381,6 +421,17 @@ the resolved value back in the response. Nova relies on this to configure a sess
 whose provider still has an empty model list (the list is loaded asynchronously on the
 server), then reads the session back to display the model actually in use.
 
+Reasoning models expose a second text channel. `GET /messages` returns
+`reasoning_content` on assistant messages (absent or empty for models that do not
+reason), and the SSE frames carry the same field: `snapshot` holds the reasoning
+produced so far, `delta` frames append reasoning increments, and `done` carries
+the final text. An assistant message may therefore have reasoning but an empty
+`content` while the model is still thinking - Nova keeps such a message visible
+through its reasoning card instead of dropping it. `GET /session/:id/search`
+matches against both `content` and `reasoning_content` (case-insensitive literal
+substring), so a phrase that only appears in the thinking text still finds the
+message.
+
 ## Project structure
 
 ```
@@ -427,11 +478,11 @@ Nova/
 │   ├── AccountManager.java            # Account persistence & import/export
 │   ├── SettingsManager.java           # Settings & theme management
 │   ├── Session.java                   # Session model
-│   ├── Message.java                   # Message model
+│   ├── Message.java                   # Message model (content / reasoning_content / tool calls)
 │   ├── ChatMessage.java               # Chat message DTO (top-level)
-│   ├── ChatStreamHelper.java          # SSE stream buffer for the current session
+│   ├── ChatStreamHelper.java          # SSE stream buffer for the current session (text + reasoning + tool calls)
 │   ├── StreamEvent.java               # SSE frame DTO (snapshot / delta / tool_call / partial / done)
-│   ├── StreamSnapshot.java            # SSE snapshot entry (in-progress session state)
+│   ├── StreamSnapshot.java            # SSE snapshot entry (in-progress session state, incl. reasoning)
 │   ├── MessageUsage.java              # Per-request token usage model
 │   ├── ToolCall.java                  # Tool call DTO (top-level)
 │   ├── ToolCallFunction.java          # Tool call function DTO (top-level)
@@ -444,7 +495,7 @@ Nova/
 │   ├── WeChatLoginResult.java         # WeChat login result model
 │   ├── QRCodeUtils.java               # QR code generation (ZXing)
 │   ├── SessionAdapter.java            # Session list adapter (swipe, pin)
-│   ├── MessageAdapter.java            # Message adapter (DiffUtil, fingerprints, usage badges)
+│   ├── MessageAdapter.java            # Message adapter (DiffUtil, fingerprints, reasoning cards, usage badges)
 │   ├── AccountAdapter.java            # Account list adapter
 │   ├── SkillAdapter.java              # Skills autocomplete popup adapter
 │   ├── TagColorPicker.java            # Shared account tag color picker (five-color palette)
@@ -456,9 +507,9 @@ Nova/
 │   ├── TimeUtils.java                 # Time formatting
 │   └── NovaApplication.java           # Application entry
 ├── app/src/main/res/
-│   ├── layout/                        # 32 layout XMLs
-│   ├── menu/                          # 10 menu XMLs
-│   ├── drawable/                      # 37 drawable resources
+│   ├── layout/                        # 36 layout XMLs (incl. item_reasoning.xml)
+│   ├── menu/                          # 11 menu XMLs
+│   ├── drawable/                      # 49 drawable resources (incl. reasoning_bg.xml)
 │   ├── values/                        # colors, strings, themes
 │   ├── values-en/                     # English string resources
 │   ├── values-night/                  # dark theme overrides
@@ -528,6 +579,8 @@ Nova/
 - [x] Adaptive tool-card height (no fixed 10-line expanded view)
 - [x] Per-line inline code backgrounds (3dp gap, table / list / quote aware)
 - [x] UI-only notice messages in the chat list
+- [x] Thinking process card (`reasoning_content` card, collapsible, Markdown rendered)
+- [x] Live thinking stream (reasoning deltas before the answer text, "thinking…" status)
 - [x] Streaming responses (SSE subscription of the in-progress reply)
 - [ ] Enhanced table rendering
 

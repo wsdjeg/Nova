@@ -16,41 +16,121 @@
 
 ```
 app/src/main/java/net/wsdjeg/nova/
-├── ChatActivity.java              # Chat screen
-├── ChatUploadHelper.java          # Image upload helper (batch, progress)
-├── ChatVoiceHelper.java           # Voice recognition helper
-├── SessionListActivity.java       # Session list (launcher)
-├── SessionSettingsActivity.java   # Session settings (incl. bridge)
-├── SettingsActivity.java          # App settings (incl. WeChat login)
-├── AccountManagerActivity.java    # Account list
-├── AccountEditActivity.java       # Account editor
-├── AboutActivity.java             # About + update checker
-├── LogViewerActivity.java         # Log viewer
-├── ShareActivity.java             # Share target (image/text)
-├── WeChatLoginActivity.java       # WeChat QR code login
-├── ApiClient.java                 # HTTP API client
-├── SettingsManager.java           # Settings management
-├── SessionManager.java            # Session management
-├── AccountManager.java            # Account management
-├── Session.java                   # Session model
-├── Message.java                   # Message model
-├── ChatMessage.java               # Chat message DTO
-├── ToolCall.java                  # Tool call DTO
-├── ToolCallFunction.java          # Tool call function DTO
-├── ToolCallState.java             # Tool call state DTO
-├── Provider.java                  # Provider DTO
-├── Account.java                   # Account model
-├── WeChatLoginResult.java         # WeChat login result model
-├── QRCodeUtils.java               # QR code generation (ZXing)
-├── *Adapter.java                  # RecyclerView adapters
-├── VoskSpeechRecognizer.java      # Offline speech recognition
-├── MarkdownUtils.java             # Markdown preprocessing
-├── InlineCodeSpan.java            # Inline code styling
-├── PopupHelper.java               # Popup menu helper
-├── ToolContentScrollView.java     # Scrollable tool-call content
-├── TimeUtils.java                 # Time formatting
-└── NovaApplication.java           # Application entry
+├── SessionListActivity.java          # Session list (launcher, search, swipe actions)
+├── ChatActivity.java                 # Chat screen (in-session search, skills popup, token usage)
+├── ChatUploadHelper.java             # Image upload helper (batch, progress)
+├── ChatVoiceHelper.java              # Voice recognition helper (Vosk + system fallback)
+├── ChatStreamHelper.java             # SSE buffer for the in-progress reply (content + reasoning + tool calls)
+├── SessionSettingsActivity.java      # Session settings (title / provider / model / cwd / bridge)
+├── SettingsActivity.java             # App settings (theme / language / WeChat login)
+├── AccountManagerActivity.java       # Account list
+├── AccountEditActivity.java          # Account editor
+├── AboutActivity.java                # About + update checker
+├── LogViewerActivity.java            # In-app log viewer
+├── ServerLogActivity.java            # Server runtime log viewer (/logs API)
+├── UsageStatsActivity.java           # Usage stats viewer (window / provider / model filters)
+├── TrashActivity.java                # Session trash (cross-account list, restore / purge)
+├── ShareActivity.java                # Share target (image / text)
+├── WeChatLoginActivity.java          # WeChat QR code login
+├── api/                              # HTTP API modules (split from ApiClient, each under 500 lines)
+│   ├── ApiConfig.java                # Per-account base URL / API key holder
+│   ├── BridgeApi.java                # Bridge / integration endpoints
+│   ├── ChatApi.java                 # Send message (POST /)
+│   ├── MessageApi.java               # Message fetch / pagination / delete / search
+│   ├── ProviderApi.java              # Provider / skill list endpoints
+│   ├── ServerApi.java                # Server logs / connection test / HTML preview
+│   ├── SessionActionApi.java         # Stop / clear / retry session actions
+│   ├── SessionApi.java               # Session list / create / delete / detail
+│   ├── SessionSettingsApi.java       # Title / provider / model / cwd / pin updates
+│   ├── StreamSubscription.java       # SSE subscription (auto-reconnect)
+│   ├── TrashApi.java                 # Session trash (list / restore / purge)
+│   ├── UploadApi.java                # Image upload + upload directory
+│   ├── UsageStatsApi.java            # Usage stats query / clear
+│   └── WeChatApi.java                # WeChat login status / credentials
+├── ApiClient.java                    # HTTP API facade (delegates to api/ modules)
+├── SettingsManager.java              # Settings management
+├── SessionManager.java               # Session management
+├── AccountManager.java               # Account management
+├── Session.java                      # Session model
+├── Message.java                      # Message model (content / reasoning_content / tool calls)
+├── ChatMessage.java                  # Chat message DTO
+├── MessageUsage.java                 # Per-request token usage model
+├── StreamEvent.java                  # SSE frame DTO (snapshot / delta / tool_call / partial / done)
+├── StreamSnapshot.java               # SSE snapshot entry (in-progress state, incl. reasoning)
+├── ToolCall.java                     # Tool call DTO
+├── ToolCallFunction.java             # Tool call function DTO
+├── ToolCallState.java                # Tool call state DTO
+├── Provider.java                     # Provider DTO
+├── Skill.java                        # Skill DTO
+├── UsageStats.java                   # Usage stats aggregate model
+├── UsageRecord.java                  # Single provider / model usage record
+├── TrashEntry.java                   # Trash snapshot model (addressed by file name)
+├── Account.java                      # Account model
+├── WeChatLoginResult.java            # WeChat login result model
+├── SessionAdapter.java               # Session list adapter (swipe, pin)
+├── MessageAdapter.java               # Message adapter (DiffUtil, fingerprints, reasoning cards, usage badges)
+├── AccountAdapter.java               # Account list adapter
+├── SkillAdapter.java                 # Skills autocomplete popup adapter
+├── LogAdapter.java                   # Log viewer list adapter
+├── ServerLogAdapter.java             # Server runtime log adapter
+├── UsageStatsAdapter.java            # Usage stats list adapter
+├── TrashAdapter.java                 # Trash list adapter
+├── QRCodeUtils.java                  # QR code generation (ZXing)
+├── VoskSpeechRecognizer.java         # Offline speech recognition
+├── MarkdownUtils.java                # Markdown preprocessing
+├── InlineCodeSpan.java               # Inline code styling
+├── TagColorPicker.java               # Account tag color picker (shared palette)
+├── PopupHelper.java                  # Popup menu helper
+├── ToolContentScrollView.java        # Scrollable tool-call content
+├── TimeUtils.java                    # Time formatting
+├── NovaLog.java                      # In-app logging system
+└── NovaApplication.java              # Application entry
 ```
+
+### Message List Item Types (`MessageAdapter`)
+
+`visibleItems` is a heterogeneous list; each item maps to its own view type:
+
+| Item | View type | Notes |
+|------|-----------|-------|
+| `Message` | user / assistant / error / notice | Body bubbles |
+| `ReasoningItem` | `TYPE_REASONING` | Thinking card (`reasoning_content`), one per assistant message |
+| `ToolCallItem` | tool call card | One per entry in `tool_calls` |
+| `RoundUsageItem` | usage badge | Per-request token badge, rendered after tool calls |
+| `TimeSeparatorItem` | date divider | Inserted when a gap crosses a threshold |
+
+A stub `Message` with empty content but non-empty reasoning is **never** drawn as
+an empty bubble: the reasoning card is emitted instead. Fold state for reasoning
+and tool cards is kept in adapter-level sets keyed by stable key, so
+`notifyDataSetChangedWithUpdate` and SSE refreshes never lose expansion.
+
+### Reasoning Content Data Flow
+
+Reasoning models expose a second text channel called `reasoning_content`,
+separate from the answer `content`. The pipeline is:
+
+```
+GET /messages  ──────────────► MessageApi parses reasoning_content
+                              (empty string -> null, message kept visible
+                               even when content is empty)
+GET /sessions/:id/stream ────► StreamEvent.reasoningContent
+                              snapshot  -> StreamSnapshot.reasoningContent (authoritative seed)
+                              delta     -> appended to ChatStreamHelper.reasoning buffer
+                              done      -> final text
+                              ChatStreamHelper.buildMessage() attaches reasoning
+                              so streaming renders before the answer exists
+```
+
+Rules to keep when touching this code path:
+
+- A message must stay visible when `content` is empty but reasoning is present
+  (`Message.hasReasoning()`, `ChatMessage.hasReasoningContent()`).
+- `Message.copy()` must copy `reasoningContent`; forgetting it makes the thinking
+  text disappear after refresh.
+- Reasoning is rendered with the AI message's Markwon instance, so its styling
+  matches the answer body.
+- DiffUtil comparison for `ReasoningItem` must include the "still thinking" flag,
+  otherwise the title will not switch from `thinking…` to `thinking`.
 
 ---
 
@@ -281,30 +361,41 @@ When starting a new development cycle:
 
 ## Resource Files
 
-### Layouts (res/layout/)
+`res/layout/` (36 files)
 - activity_chat.xml, activity_session_list.xml, activity_session_settings.xml
 - activity_settings.xml, activity_account_manager.xml, activity_account_edit.xml
 - activity_about.xml, activity_weixin_login.xml, activity_log_viewer.xml
+- activity_server_log.xml, activity_usage_stats.xml, activity_trash.xml
 - item_message.xml, item_message_bot.xml, item_message_user.xml, item_message_error.xml
+- item_message_notice.xml, item_reasoning.xml, item_round_usage.xml
 - item_session.xml, item_account.xml, item_tool_call.xml, item_tool_result.xml
-- item_bridge.xml
+- item_bridge.xml, item_time_separator.xml, item_about_link.xml
+- item_skill.xml, item_skill_status.xml, item_log_entry.xml, item_server_log.xml
+- item_trash.xml, item_usage_record.xml
 - dialog_account.xml, dialog_download_progress.xml, dialog_update_info.xml
 - dialog_voice_input.xml
 
-### Menus (res/menu/)
-- chat_menu.xml, main_menu.xml, session_list_menu.xml
+`res/menu/` (11 files)
+- chat_menu.xml, main_menu.xml, session_list_menu.xml, trash_menu.xml
 - session_settings_menu.xml, account_manager_menu.xml, account_edit_menu.xml
-- settings_menu.xml, log_viewer_menu.xml
+- settings_menu.xml, log_viewer_menu.xml, server_log_menu.xml
+- usage_stats_menu.xml
 
-### Drawables
-- ai_message_bg.xml, user_message_bg.xml, send_button_bg.xml
-- error_message_bg.xml, tool_call_bg.xml, tool_result_bg.xml
-- input_bg.xml, btn_stop_bg.xml, listening_button_bg.xml, mic_button_bg.xml
-- ic_launcher*.xml, ic_arrow_back.xml, ic_arrow_down.xml, ic_more_vert_white.xml
-- ic_mic.xml, ic_voice_wave.xml, ic_send.xml, ic_stop.xml, ic_search_white.xml
-- ic_save_white.xml, ic_pin.xml
-- color_circle_0~8.xml, color_selector_bg.xml
-- account_tag_bg.xml, provider_tag_bg.xml, session_count_bg.xml, session_icon_bg.xml
+`res/drawable/` (49 files)
+- Bubble / card backgrounds: ai_message_bg.xml, user_message_bg.xml, error_message_bg.xml
+- tool_call_bg.xml, tool_result_bg.xml, reasoning_bg.xml, notice_message_bg.xml
+- about_card_bg.xml, about_icon_bg.xml, usage_record_bg.xml, trash_snapshot_bg.xml
+- Input / buttons: input_bg.xml, send_button_bg.xml, btn_stop_bg.xml
+- listening_button_bg.xml, mic_button_bg.xml
+- Tags / chips: account_tag_bg.xml, provider_tag_bg.xml, builtin_tag_bg.xml
+- session_count_bg.xml, session_icon_bg.xml, color_selector_bg.xml
+- skills_popup_bg.xml
+- Icons: ic_launcher*.xml, ic_about_*.xml, ic_add.xml, ic_arrow_back.xml
+- ic_arrow_down.xml, ic_chevron_down.xml, ic_chevron_up.xml, ic_close.xml
+- ic_more_vert_white.xml, ic_mic.xml, ic_voice_wave.xml, ic_send.xml, ic_stop.xml
+- ic_search_white.xml, ic_save_white.xml, ic_pin.xml
+- ic_trash_restore.xml, ic_trash_delete.xml
+- Other values: colors.xml, strings.xml, themes.xml (values/), values-en/, values-night/
 
 ---
 
@@ -314,4 +405,6 @@ When starting a new development cycle:
 2. INTERNET permission is required for network requests.
 3. JDK 11+ is required for building.
 4. Dark mode is supported (values-night/).
+5. Reasoning (`reasoning_content`) is a separate channel from `content` - see
+   "Reasoning Content Data Flow" above before touching message rendering.
 
