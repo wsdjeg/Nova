@@ -2,6 +2,10 @@
 <!-- 思考过程卡片（thinking 模型的 reasoning_content）
      与正文气泡、工具卡片区分开：弱化文字色 + 细分隔边框，
      一眼能看出"这是模型在想，不是回答"。
+     布局约定：
+     - 左上角：状态文案（思考中 / 思考过程）
+     - 中间：思考内容（折叠时限制行数）
+     - 右下角：展开 / 收起按钮
      折叠方式：切换 reasoningText 的 maxLines，不套 ScrollView。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -17,7 +21,7 @@
         android:background="@drawable/reasoning_bg"
         android:padding="10dp">
 
-        <!-- 标题行（整行可点，展开/折叠切换） -->
+        <!-- 标题行（左上角状态文案；整行可点，展开/折叠切换） -->
         <LinearLayout
             android:id="@+id/headerRow"
             android:layout_width="wrap_content"
@@ -34,16 +38,6 @@
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary" />
 
-            <TextView
-                android:id="@+id/expandHint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/expand"
-                android:textSize="11sp"
-                android:textColor="@color/tool_name_color"
-                android:padding="4dp" />
-
         </LinearLayout>
 
         <TextView
@@ -57,6 +51,19 @@
             android:textSize="12sp"
             android:textColor="@color/text_secondary"
             android:lineSpacingExtra="3dp" />
+
+        <!-- 折叠按钮固定在卡片右下角 -->
+        <TextView
+            android:id="@+id/expandHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="2dp"
+            android:text="@string/expand"
+            android:textSize="11sp"
+            android:textColor="@color/tool_name_color"
+            android:padding="4dp"
+            android:background="?attr/selectableItemBackground" />
 
     </LinearLayout>
 

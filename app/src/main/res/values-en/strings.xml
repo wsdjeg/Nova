@@ -164,6 +164,7 @@
 
     <!-- Reasoning (thinking models) -->
     <string name="reasoning_title">🧠 Thinking</string>
+    <string name="reasoning_in_progress">🧠 Thinking…</string>
 
     <!-- Voice input -->
     <string name="listening">Listening...</string>

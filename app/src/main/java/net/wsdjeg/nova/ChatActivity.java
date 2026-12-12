@@ -2028,7 +2028,14 @@ public class ChatActivity extends AppCompatActivity {
             return false;
         }
         int recyclerBottom = rvMessages.getHeight() - rvMessages.getPaddingBottom();
-        return (recyclerBottom - lastChild.getBottom()) <= autoFollowSlopPx();
+        // FIX: 这里必须计算“最后一项底部超出视口底部的高度”，减法顺序不能反。
+        // 旧写法 (recyclerBottom - lastChild.getBottom()) 在最后一项本身高过屏幕
+        // （高亮的思考卡片 / 很长的回答）时恒为负数，<= slop 永远成立，
+        // 于是“停在长消息内部看历史”被误判成“在底部”，直接导致：
+        //   1. 回到底部按钮被永久隐藏（用户上滚后看不到向下的按钮）；
+        //   2. userAtBottom 被置为 true，流式内容每更新一次就把画面拽回末尾。
+        int overflow = lastChild.getBottom() - recyclerBottom;
+        return overflow <= autoFollowSlopPx();
     }
 
     /**

@@ -173,6 +173,7 @@
 
     <!-- Reasoning (thinking models) -->
     <string name="reasoning_title">🧠 思考过程</string>
+    <string name="reasoning_in_progress">🧠 思考中…</string>
 
     <!-- Voice input -->
     <string name="listening">正在聆听...</string>

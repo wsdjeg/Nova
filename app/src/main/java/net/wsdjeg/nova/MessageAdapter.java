@@ -207,6 +207,22 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     }
 
     /**
+     * 该思考项是否仍处于“模型正在思考”的状态
+     *
+     * 判定条件：SSE 流式推送中，且尚无正文 content。
+     * 纯思考阶段 content 为空、只有 reasoning_content，
+     * 一旦正文开始输出或消息落库（isStreaming=false），即视为思考结束。
+     * 标题文案与 DiffUtil 内容比较共用这一判定，避免两处逻辑漂移。
+     */
+    private static boolean isThinking(ReasoningItem item) {
+        if (item == null) return false;
+        Message parent = item.parentMessage;
+        if (parent == null || !parent.isStreaming()) return false;
+        String content = parent.getContent();
+        return content == null || content.trim().isEmpty();
+    }
+
+    /**
      * 消息长按操作监听器
      * 用于处理复制和删除操作
      */
@@ -600,7 +616,12 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         if (a instanceof ReasoningItem) {
             ReasoningItem ra = (ReasoningItem) a;
             ReasoningItem rb = (ReasoningItem) b;
-            return safeEq(ra.getReasoning(), rb.getReasoning());
+            // 除了思考正文，还要比较“仍在思考”这一标题状态：
+            // 正文开始输出后标题由“思考中…”回落为“思考过程”，
+            // 若只比较 reasoning 文本，DiffUtil 会认为内容未变而不重新绑定，
+            // 标题会一直停留在“思考中…”。
+            return safeEq(ra.getReasoning(), rb.getReasoning())
+                && isThinking(ra) == isThinking(rb);
         }
 
         if (a instanceof ToolCallItem) {
@@ -802,11 +823,21 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         final String reasoning = item.getReasoning() == null ? "" : item.getReasoning();
         final boolean expanded = expandedReasoning.contains(stableKey);
 
+        // 左上角状态文案：模型仍在思考（流式推送中且尚未产出正文）时显示"思考中…"，
+        // 正文开始输出或消息已落库后回落到"思考过程"
+        holder.reasoningTitle.setText(isThinking(item)
+            ? context.getString(R.string.reasoning_in_progress)
+            : context.getString(R.string.reasoning_title));
+
         // 纯文本渲染：思考过程按原样展示，不走 Markdown（避免模型输出的
         // 未闭合 Markdown 在流式过程中反复重排）
         holder.reasoningText.setText(reasoning);
         holder.reasoningText.setMaxLines(expanded ? Integer.MAX_VALUE : COLLAPSED_REASONING_LINES);
         holder.reasoningText.setEllipsize(expanded ? null : android.text.TextUtils.TruncateAt.END);
+
+        // 折叠按钮固定在卡片右下角；内容不足折叠行数时没有可折叠的内容，不显示按钮
+        boolean foldable = measureVisualLineCount(holder.reasoningText) > COLLAPSED_REASONING_LINES;
+        holder.expandHint.setVisibility(foldable ? View.VISIBLE : View.GONE);
         holder.expandHint.setText(expanded ? context.getString(R.string.collapse)
                                            : context.getString(R.string.expand));
 
