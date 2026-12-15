@@ -48,6 +48,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     public static final String EXTRA_MODEL = "model";
     public static final String EXTRA_CWD = "cwd";
     public static final String EXTRA_TITLE = "title";
+    public static final String EXTRA_REASONING_EFFORT = "reasoning_effort";
     
     // Result extras for returning data to caller
     public static final String RESULT_PROVIDER = "result_provider";
@@ -55,6 +56,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     public static final String RESULT_CWD = "result_cwd";
     public static final String RESULT_TITLE = "result_title";
     public static final String RESULT_UPLOAD_PATH = "result_upload_path";
+    public static final String RESULT_REASONING_EFFORT = "result_reasoning_effort";
     
     private Toolbar toolbar;
     private TextView tvSessionId;
@@ -64,6 +66,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private EditText etUploadPath;
     private Spinner spinnerProvider;
     private Spinner spinnerModel;
+    private Spinner spinnerReasoningEffort;
     private ProgressBar progressBar;
     private TextView tvStatus;
     
@@ -71,11 +74,20 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private String accountId;
     private String currentProvider;
     private String currentModel;
+    // 思考强度（reasoning effort）：low / medium / high，空字符串表示 provider 默认
+    private String currentReasoningEffort = "";
     private String cwd;
     private String title;
     private String originalCwd;  // 保存原始 cwd 用于比较
     private String originalTitle;  // 保存原始 title 用于比较
     private String originalUploadPath;  // 保存原始上传路径用于比较
+    private String originalReasoningEffort = "";  // 保存原始思考强度用于比较
+    private String pendingReasoningEffort = "";   // 本次待保存的思考强度（供收尾流程使用）
+
+    // 思考强度选项：UI 文案对应 API 的 reasoning_effort 取值
+    // 索引 0 为"默认"（清除，回落 provider 自身默认思考深度），其余对应 low/medium/high
+    // 顺序必须与 initViews 中构建的 labels 数组严格一致
+    private static final String[] EFFORT_TOKENS = {"", "low", "medium", "high"};
     
     private ApiClient apiClient;
     private SettingsManager settingsManager;
@@ -125,6 +137,10 @@ public class SessionSettingsActivity extends AppCompatActivity {
         // 从 Intent 获取初始值（备用）
         currentProvider = getIntent().getStringExtra(EXTRA_PROVIDER);
         currentModel = getIntent().getStringExtra(EXTRA_MODEL);
+        currentReasoningEffort = getIntent().getStringExtra(EXTRA_REASONING_EFFORT);
+        if (currentReasoningEffort == null) {
+            currentReasoningEffort = "";
+        }
         cwd = getIntent().getStringExtra(EXTRA_CWD);
         title = getIntent().getStringExtra(EXTRA_TITLE);
         
@@ -161,6 +177,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         etUploadPath = findViewById(R.id.et_upload_path);
         spinnerProvider = findViewById(R.id.spinner_provider);
         spinnerModel = findViewById(R.id.spinner_model);
+        spinnerReasoningEffort = findViewById(R.id.spinner_reasoning_effort);
         progressBar = findViewById(R.id.progress_bar);
         tvStatus = findViewById(R.id.tv_status);
         
@@ -178,6 +195,32 @@ public class SessionSettingsActivity extends AppCompatActivity {
             android.R.layout.simple_spinner_item, currentModels);
         modelAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerModel.setAdapter(modelAdapter);
+        
+        // 思考强度 Spinner：索引 0 为"默认"（清除，回落 provider 自身默认），其余对应 low/medium/high
+        String[] effortLabels = {
+            getString(R.string.reasoning_effort_default),
+            getString(R.string.reasoning_effort_low),
+            getString(R.string.reasoning_effort_medium),
+            getString(R.string.reasoning_effort_high)
+        };
+        ArrayAdapter<String> effortAdapter = new ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, new ArrayList<>(Arrays.asList(effortLabels)));
+        effortAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerReasoningEffort.setAdapter(effortAdapter);
+        spinnerReasoningEffort.setSelection(0);
+        
+        spinnerReasoningEffort.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position >= 0 && position < EFFORT_TOKENS.length) {
+                    currentReasoningEffort = EFFORT_TOKENS[position];
+                }
+            }
+            
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
         
         // Provider 选择监听
         spinnerProvider.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -263,6 +306,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
         etTitle.setText(title != null ? title : "");
         originalCwd = cwd;
         originalTitle = title;
+        // 思考强度：先用 Intent 带入的值，服务器返回后覆盖
+        originalReasoningEffort = currentReasoningEffort != null ? currentReasoningEffort : "";
+        setEffortSelection(originalReasoningEffort);
         
         // 加载本地保存的上传路径
         String uploadPath = settingsManager.getDefaultUploadPath(sessionId);
@@ -312,6 +358,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
                     title = session.getTitle();
                     originalCwd = cwd;
                     originalTitle = title;
+                    // 思考强度以服务器为准（本地缓存可能落后）
+                    originalReasoningEffort = session.getReasoningEffort();
+                    setEffortSelection(originalReasoningEffort);
                     
                     // 更新显示
                     etCwd.setText(cwd != null ? cwd : "");
@@ -329,6 +378,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         localSession.setModel(currentModel);
                         localSession.setCwd(cwd);
                         localSession.setTitle(title);
+                        localSession.setReasoningEffort(originalReasoningEffort);
                         localSession.setUsageTotalTokens(session.getUsageTotalTokens());
                         localSession.setUsagePromptTokens(session.getUsagePromptTokens());
                         localSession.setUsageCompletionTokens(session.getUsageCompletionTokens());
@@ -358,6 +408,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         title = localSession.getTitle();
                         originalCwd = cwd;
                         originalTitle = title;
+                        // 离线降级：思考强度回落到本地缓存值
+                        originalReasoningEffort = localSession.getReasoningEffort();
+                        setEffortSelection(originalReasoningEffort);
                         etCwd.setText(cwd != null ? cwd : "");
                         etTitle.setText(title != null ? title : "");
                         // 用本地缓存的用量数据备用显示
@@ -646,6 +699,23 @@ public class SessionSettingsActivity extends AppCompatActivity {
         modelsRetryCount = 0;
     }
     
+    /**
+     * 根据 reasoning_effort 取值同步 Spinner 选中项
+     * @param effort "low" / "medium" / "high"，其他取值（含空串）一律回落到"默认"
+     */
+    private void setEffortSelection(String effort) {
+        String normalized = effort != null ? effort.trim().toLowerCase() : "";
+        int index = 0;
+        for (int i = 0; i < EFFORT_TOKENS.length; i++) {
+            if (EFFORT_TOKENS[i].equals(normalized)) {
+                index = i;
+                break;
+            }
+        }
+        spinnerReasoningEffort.setSelection(index);
+        currentReasoningEffort = EFFORT_TOKENS[index];
+    }
+    
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) {
@@ -691,6 +761,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
         String newCwd = etCwd.getText().toString().trim();
         String newTitle = etTitle.getText().toString().trim();
         String newUploadPath = etUploadPath.getText().toString().trim();
+        // 思考强度：空串表示清除（回落 provider 默认）
+        String newEffort = currentReasoningEffort != null ? currentReasoningEffort : "";
+        pendingReasoningEffort = newEffort;
         
         // 检查是否有变化
         boolean providerChanged = !newProvider.equals(currentProvider);
@@ -698,6 +771,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         boolean cwdChanged = !newCwd.equals(originalCwd != null ? originalCwd : "");
         boolean titleChanged = !newTitle.equals(originalTitle != null ? originalTitle : "");
         boolean uploadPathChanged = !newUploadPath.equals(originalUploadPath != null ? originalUploadPath : "");
+        boolean effortChanged = !newEffort.equals(originalReasoningEffort != null ? originalReasoningEffort : "");
         
         // 上传路径是本地存储，立即保存
         if (uploadPathChanged) {
@@ -708,7 +782,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
             }
         }
         
-        if (!providerChanged && !modelChanged && !cwdChanged && !titleChanged) {
+        if (!providerChanged && !modelChanged && !cwdChanged && !titleChanged && !effortChanged) {
             if (uploadPathChanged) {
                 // 只有上传路径变化，无需调用服务器 API
                 Toast.makeText(this, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show();
@@ -727,7 +801,8 @@ public class SessionSettingsActivity extends AppCompatActivity {
         tvStatus.setText(getString(R.string.saving));
         
         Log.d(TAG, "Saving session settings: provider=" + newProvider + ", model=" + newModel
-                + ", modelAutoSelect=" + modelAutoSelect + ", cwd=" + newCwd + ", title=" + newTitle);
+                + ", modelAutoSelect=" + modelAutoSelect + ", cwd=" + newCwd + ", title=" + newTitle
+                + ", effort=" + newEffort);
         
         // 使用计数器跟踪多个 API 调用的完成状态
         final int[] pendingCalls = new int[1];
@@ -735,7 +810,8 @@ public class SessionSettingsActivity extends AppCompatActivity {
         final String[] errorMessage = new String[1];
         
         // 需要调用的 API 数量
-        int apiCallsNeeded = (providerChanged || modelChanged ? 1 : 0) + (cwdChanged ? 1 : 0) + (titleChanged ? 1 : 0);
+        int apiCallsNeeded = (providerChanged || modelChanged ? 1 : 0) + (cwdChanged ? 1 : 0)
+                + (titleChanged ? 1 : 0) + (effortChanged ? 1 : 0);
         
         if (apiCallsNeeded == 0) {
             // 没有需要调用的 API，直接保存到本地
@@ -847,6 +923,41 @@ public class SessionSettingsActivity extends AppCompatActivity {
                 }
             });
         }
+        
+        // 更新思考强度（PUT /session/:id/reasoning）
+        // 空串表示清除，API 层会发送 JSON null 回落 provider 默认
+        if (effortChanged) {
+            apiClient.setSessionReasoningEffort(sessionId, newEffort, new ApiClient.UpdateSessionCallback() {
+                @Override
+                public void onSuccess() {
+                    runOnUiThread(() -> {
+                        pendingCalls[0]--;
+                        if (pendingCalls[0] == 0 && !hasError[0]) {
+                            completeSave(newProvider, newModel, modelAutoSelect, newCwd, newTitle, newUploadPath);
+                        }
+                    });
+                }
+                
+                @Override
+                public void onError(String error) {
+                    runOnUiThread(() -> {
+                        pendingCalls[0]--;
+                        // 服务端不支持该端点（旧版本）时降级为本地保存，不阻断其他设置
+                        if (error.contains("404") || error.contains("not supported")) {
+                            if (pendingCalls[0] == 0) {
+                                completeSave(newProvider, newModel, modelAutoSelect, newCwd, newTitle, newUploadPath);
+                            }
+                        } else {
+                            hasError[0] = true;
+                            errorMessage[0] = getString(R.string.reasoning_effort_update_failed, error);
+                            progressBar.setVisibility(View.GONE);
+                            tvStatus.setText("");
+                            Toast.makeText(SessionSettingsActivity.this, errorMessage[0], Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+            });
+        }
     }
     
     /**
@@ -903,6 +1014,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
             session.setModel(newModel);
             session.setCwd(newCwd);
             session.setTitle(newTitle);
+            session.setReasoningEffort(pendingReasoningEffort);
             sessionManager.updateSession(session);
         }
         
@@ -913,6 +1025,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         result.putExtra(RESULT_CWD, newCwd);
         result.putExtra(RESULT_TITLE, newTitle);
         result.putExtra(RESULT_UPLOAD_PATH, newUploadPath);
+        result.putExtra(RESULT_REASONING_EFFORT, pendingReasoningEffort);
         setResult(RESULT_OK, result);
         
         Toast.makeText(SessionSettingsActivity.this, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show();

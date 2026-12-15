@@ -405,6 +405,16 @@ public class ApiClient {
         sessionSettingsApi.updateSession(sessionId, provider, model, callback);
     }
 
+    /**
+     * 设置会话的思考强度
+     * API 端点: PUT /session/:id/reasoning
+     *
+     * @param effort "low" / "medium" / "high"；null、空字符串或 off/none/default 表示清除（回落 provider 默认）
+     */
+    public void setSessionReasoningEffort(String sessionId, String effort, UpdateSessionCallback callback) {
+        sessionSettingsApi.setSessionReasoningEffort(sessionId, effort, callback);
+    }
+
     // ===== SessionActionApi =====
 
     public void stopSession(String sessionId, StopCallback callback) {

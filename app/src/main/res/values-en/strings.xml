@@ -285,6 +285,15 @@
     <string name="provider_model_update_failed">Provider/Model update failed: %s</string>
     <string name="cwd_update_failed">CWD update failed: %s</string>
     <string name="title_update_failed">Title update failed: %s</string>
+    <string name="reasoning_effort_update_failed">Reasoning effort update failed: %s</string>
+
+    <!-- Reasoning effort -->
+    <string name="reasoning_effort">Reasoning Effort</string>
+    <string name="reasoning_effort_hint">Default follows the provider\'s own setting; unsupported levels are silently ignored by the server</string>
+    <string name="reasoning_effort_default">Default</string>
+    <string name="reasoning_effort_low">Low</string>
+    <string name="reasoning_effort_medium">Medium</string>
+    <string name="reasoning_effort_high">High</string>
 
     <!-- Bridge settings -->
     <string name="bridge_settings">Bridge Integrations</string>

@@ -91,6 +91,8 @@ public class SessionApi {
                         String cwd = sessionObj.optString("cwd", "");
                         String provider = sessionObj.optString("provider", "");
                         String model = sessionObj.optString("model", "");
+                        // 思考强度：'' 表示使用 provider 默认值
+                        String reasoningEffort = sessionObj.optString("reasoning_effort", "");
                         boolean inProgress = sessionObj.optBoolean("in_progress", false);
                         // 服务器返回的字段名是 "pin"，不是 "pinned"
                         boolean pinned = sessionObj.optBoolean("pin", false);
@@ -125,6 +127,7 @@ public class SessionApi {
                             session.setCwd(cwd);
                             session.setProvider(provider);
                             session.setModel(model);
+                            session.setReasoningEffort(reasoningEffort);
                             session.setInProgress(inProgress);
                             session.setPinned(pinned);
                             session.setClearedAt(clearedAt);
@@ -216,6 +219,8 @@ public class SessionApi {
                     String cwd = sessionObj.optString("cwd", "");
                     String provider = sessionObj.optString("provider", "");
                     String model = sessionObj.optString("model", "");
+                    // 思考强度：'' 表示使用 provider 默认值
+                    String reasoningEffort = sessionObj.optString("reasoning_effort", "");
                     boolean inProgress = sessionObj.optBoolean("in_progress", false);
                     // 服务器返回的字段名是 "pin"，不是 "pinned"
                     boolean pinned = sessionObj.optBoolean("pin", false);
@@ -246,6 +251,7 @@ public class SessionApi {
                         session.setCwd(cwd);
                         session.setProvider(provider);
                         session.setModel(model);
+                        session.setReasoningEffort(reasoningEffort);
                         session.setInProgress(inProgress);
                         session.setPinned(pinned);
                         session.setClearedAt(clearedAt);
@@ -400,6 +406,8 @@ public class SessionApi {
                 String responseCwd = jsonResponse.optString("cwd", cwd != null ? cwd : "");
                 String responseProvider = jsonResponse.optString("provider", provider != null ? provider : "");
                 String responseModel = jsonResponse.optString("model", model != null ? model : "");
+                // 思考强度：'' 表示使用 provider 默认值
+                String responseReasoningEffort = jsonResponse.optString("reasoning_effort", "");
                 String responseTitle = jsonResponse.optString("title", "");
                 // 服务器返回的字段名是 "pin"，不是 "pinned"
                 boolean responsePinned = jsonResponse.optBoolean("pin", false);
@@ -412,6 +420,7 @@ public class SessionApi {
                 session.setCwd(responseCwd);
                 session.setProvider(responseProvider);
                 session.setModel(responseModel);
+                session.setReasoningEffort(responseReasoningEffort);
                 session.setPinned(responsePinned);
                 session.setMessageCount(messageCount);
                 session.setInProgress(inProgress);

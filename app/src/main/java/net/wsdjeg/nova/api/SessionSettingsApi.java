@@ -251,6 +251,105 @@ public class SessionSettingsApi {
         }).start();
     }
 
+    /**
+     * 设置会话的思考强度（reasoning effort）
+     * API 端点: PUT /session/:id/reasoning
+     * 请求格式: { "reasoning_effort": "low" | "medium" | "high" | null }
+     *
+     * 只接受 low / medium / high 三档可移植等级；服务端把值原样存在会话里，
+     * 由各 provider 自行决定是否转发为 reasoning_effort，不认识的等级会被静默忽略。
+     *
+     * 清除（回落 provider 自身的默认思考深度）有三种等价写法：
+     * JSON null、空字符串、"off"/"none"/"default"。本方法统一发送 JSON null。
+     *
+     * 状态码：
+     * 204 成功；404 会话不存在；400 JSON 非法或未知等级；409 会话正在生成中。
+     *
+     * @param sessionId 会话 ID
+     * @param effort    "low" / "medium" / "high"，null 或空字符串表示清除
+     */
+    public void setSessionReasoningEffort(String sessionId, String effort, UpdateSessionCallback callback) {
+        String baseUrl = config.getBaseUrl();
+        String apiKey = config.getApiKey();
+
+        if (baseUrl.isEmpty() || apiKey.isEmpty()) {
+            callback.onError("Please configure API settings");
+            return;
+        }
+
+        if (sessionId == null || sessionId.isEmpty()) {
+            callback.onError("Session ID is required");
+            return;
+        }
+
+        // 归一化：空值/清除类写法统一视为清除
+        final boolean clear = effort == null || effort.trim().isEmpty()
+                || "off".equalsIgnoreCase(effort.trim())
+                || "none".equalsIgnoreCase(effort.trim())
+                || "default".equalsIgnoreCase(effort.trim());
+        final String normalizedEffort = clear ? null : effort.trim().toLowerCase();
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(baseUrl + "/session/" + sessionId + "/reasoning");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("PUT");
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("X-API-Key", apiKey);
+                conn.setRequestProperty("Connection", "close");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setUseCaches(false);
+
+                JSONObject requestBody = new JSONObject();
+                if (clear) {
+                    // 清除：显式发送 JSON null，回落 provider 默认
+                    requestBody.put("reasoning_effort", JSONObject.NULL);
+                } else {
+                    requestBody.put("reasoning_effort", normalizedEffort);
+                }
+
+                try (OutputStream os = conn.getOutputStream()) {
+                    byte[] input = requestBody.toString().getBytes(StandardCharsets.UTF_8);
+                    os.write(input, 0, input.length);
+                }
+
+                int responseCode = conn.getResponseCode();
+
+                if (responseCode == 204 || responseCode == 200) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onSuccess());
+                } else if (responseCode == 404) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Session not found"));
+                } else if (responseCode == 401) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Unauthorized: Invalid API Key"));
+                } else if (responseCode == 400) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Bad Request: Invalid reasoning effort"));
+                } else if (responseCode == 409) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Session is in progress, reasoning effort not changed"));
+                } else {
+                    final int code = responseCode;
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Error: " + code));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "setSessionReasoningEffort failed", e);
+                new Handler(Looper.getMainLooper()).post(() ->
+                    callback.onError("Network error: " + e.getMessage()));
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
     public void updateSession(String sessionId, String provider, String model, UpdateSessionCallback callback) {
         String baseUrl = config.getBaseUrl();
         String apiKey = config.getApiKey();

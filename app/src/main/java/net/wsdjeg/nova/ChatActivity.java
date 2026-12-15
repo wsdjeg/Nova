@@ -1099,7 +1099,11 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
     
-    private void updateSessionInfoFromResult(String provider, String model, String cwd, String title) {
+    /**
+     * 应用会话设置页返回的结果
+     * @param effort 思考强度（low/medium/high，空串表示 provider 默认），null 表示本次未修改
+     */
+    private void updateSessionInfoFromResult(String provider, String model, String cwd, String title, String effort) {
         if (provider != null && !provider.isEmpty()) {
             currentProvider = provider;
         }
@@ -1131,6 +1135,10 @@ public class ChatActivity extends AppCompatActivity {
             }
             if (title != null && !title.isEmpty()) {
                 session.setTitle(title);
+            }
+            // 思考强度：空串是合法取值（表示回落 provider 默认），仅 null 视为未修改
+            if (effort != null) {
+                session.setReasoningEffort(effort);
             }
             sessionManager.updateSession(session);
         }
@@ -2291,6 +2299,7 @@ public class ChatActivity extends AppCompatActivity {
         if (session != null) {
             intent.putExtra(SessionSettingsActivity.EXTRA_CWD, session.getCwd());
             intent.putExtra(SessionSettingsActivity.EXTRA_TITLE, session.getTitle());
+            intent.putExtra(SessionSettingsActivity.EXTRA_REASONING_EFFORT, session.getReasoningEffort());
         }
         startActivityForResult(intent, REQUEST_SESSION_SETTINGS);
     }
@@ -2856,8 +2865,9 @@ public class ChatActivity extends AppCompatActivity {
             String newModel = data.getStringExtra(SessionSettingsActivity.RESULT_MODEL);
             String newCwd = data.getStringExtra(SessionSettingsActivity.RESULT_CWD);
             String newTitle = data.getStringExtra(SessionSettingsActivity.RESULT_TITLE);
+            String newEffort = data.getStringExtra(SessionSettingsActivity.RESULT_REASONING_EFFORT);
             
-            updateSessionInfoFromResult(newProvider, newModel, newCwd, newTitle);
+            updateSessionInfoFromResult(newProvider, newModel, newCwd, newTitle, newEffort);
         } else if (requestCode == REQUEST_VOICE_INPUT && resultCode == RESULT_OK && data != null) {
             ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty()) {

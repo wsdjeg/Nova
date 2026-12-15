@@ -24,6 +24,8 @@ public class Session {
     private String provider;     // AI provider
     private String model;        // Model name
     private String cwd;          // Working directory
+    // 思考强度（reasoning effort）：low / medium / high，空字符串表示使用 provider 默认值
+    private String reasoningEffort = "";
     private boolean inProgress;  // 会话是否正在进行中
     private boolean pinned;      // 是否置顶
     private long clearedAt;      // 清除消息的时间戳（Unix 秒，0 表示未清除）
@@ -435,6 +437,22 @@ public class Session {
     
     public void setCwd(String cwd) {
         this.cwd = cwd != null ? cwd : "";
+    }
+    
+    /**
+     * 获取思考强度（reasoning effort）
+     * @return "low" / "medium" / "high"，空字符串表示使用 provider 默认值
+     */
+    public String getReasoningEffort() {
+        return reasoningEffort != null ? reasoningEffort : "";
+    }
+    
+    /**
+     * 设置思考强度
+     * @param reasoningEffort "low" / "medium" / "high"，空字符串或 null 表示清除（回落 provider 默认）
+     */
+    public void setReasoningEffort(String reasoningEffort) {
+        this.reasoningEffort = reasoningEffort != null ? reasoningEffort : "";
     }
     
     public boolean isInProgress() {

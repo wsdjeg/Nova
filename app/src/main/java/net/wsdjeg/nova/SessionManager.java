@@ -53,6 +53,7 @@ public class SessionManager {
                 json.put("unreadCount", session.getUnreadCount());
                 json.put("provider", session.getProvider());
                 json.put("model", session.getModel());
+                json.put("reasoning_effort", session.getReasoningEffort());
                 json.put("cwd", session.getCwd());
                 json.put("in_progress", session.isInProgress());
                 json.put("firstMessageIndex", session.getFirstMessageIndex());
@@ -97,6 +98,7 @@ public class SessionManager {
                 session.setUnreadCount(json.optInt("unreadCount", 0));
                 session.setProvider(json.optString("provider", ""));
                 session.setModel(json.optString("model", ""));
+                session.setReasoningEffort(json.optString("reasoning_effort", ""));
                 session.setCwd(json.optString("cwd", ""));
                 session.setInProgress(json.optBoolean("in_progress", false));
                 session.setFirstMessageIndex(json.optInt("firstMessageIndex", 0));

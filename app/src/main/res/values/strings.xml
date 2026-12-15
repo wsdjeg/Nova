@@ -284,6 +284,15 @@
     <string name="provider_model_update_failed">Provider/Model 更新失败: %s</string>
     <string name="cwd_update_failed">CWD 更新失败: %s</string>
     <string name="title_update_failed">标题更新失败: %s</string>
+    <string name="reasoning_effort_update_failed">思考强度更新失败: %s</string>
+
+    <!-- Reasoning effort（思考强度） -->
+    <string name="reasoning_effort">思考强度</string>
+    <string name="reasoning_effort_hint">默认表示跟随 Provider 自身设置；不支持的等级会被服务端静默忽略</string>
+    <string name="reasoning_effort_default">默认</string>
+    <string name="reasoning_effort_low">低</string>
+    <string name="reasoning_effort_medium">中</string>
+    <string name="reasoning_effort_high">高</string>
 
     <!-- Bridge settings -->
     <string name="bridge_settings">Bridge 集成</string>

@@ -18,6 +18,8 @@ public class StreamSnapshot {
     public String session;
     public String provider;
     public String model;
+    /** 思考强度（reasoning effort）：'' 表示 provider 默认 */
+    public String reasoningEffort;
     public String cwd;
     public String content;
     public String reasoningContent;
@@ -31,6 +33,7 @@ public class StreamSnapshot {
         snapshot.session = json.optString("session", "");
         snapshot.provider = json.optString("provider", "");
         snapshot.model = json.optString("model", "");
+        snapshot.reasoningEffort = json.optString("reasoning_effort", "");
         snapshot.cwd = json.optString("cwd", "");
         snapshot.content = json.optString("content", "");
         snapshot.reasoningContent = json.optString("reasoning_content", "");
