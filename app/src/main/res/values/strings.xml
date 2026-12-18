@@ -460,5 +460,14 @@
     <string name="weixin_credentials_required">Account ID 和 Bot Token 不能为空</string>
     <string name="weixin_credentials_saved">凭证已保存</string>
     <string name="weixin_credentials_save_failed">凭证保存失败: %s</string>
+
+    <!-- Subscription quota（provider 侧滚动窗口配额） -->
+    <string name="quota_section_title">订阅配额</string>
+    <string name="quota_hint">Provider 侧统计的滚动窗口额度，与此处的 Token 用量无关</string>
+    <string name="quota_loading">正在获取配额...</string>
+    <string name="quota_failed">配额获取失败</string>
+    <string name="quota_stale">配额获取失败，以下为上次成功的数据</string>
+    <string name="quota_age_seconds">数据为 %d 秒前</string>
+    <string name="quota_age_minutes">数据为 %d 分钟前</string>
 </resources>
 

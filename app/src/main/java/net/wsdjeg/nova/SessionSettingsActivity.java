@@ -1,6 +1,7 @@
 package net.wsdjeg.nova;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -37,6 +38,11 @@ import java.util.Map;
  * 占位项下仍可保存：chat.nvim 的 HTTP API 支持在设置 provider 时省略 model，
  * 由服务端自动选用第一个可用模型。因此占位项不再拦截保存，而是仅提交 provider，
  * 保存成功后回读会话取得服务端实际选定的 model。
+ *
+ * 订阅配额（GET /quota）：provider 侧统计的滚动窗口额度（5h / 7d 等），
+ * 与上面的 Token 用量是两套数据。配额只在本页面拉取 —— 进入页面时按当前
+ * provider 拉一次，用户切换 provider 时强制重拉一次。聊天页与每次 LLM 回复
+ * 完成后都不刷新：服务端已有 60s TTL，且额度随窗口缓慢变化，无需实时同步。
  */
 public class SessionSettingsActivity extends AppCompatActivity {
     
@@ -69,6 +75,12 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private Spinner spinnerReasoningEffort;
     private ProgressBar progressBar;
     private TextView tvStatus;
+    
+    // 订阅配额区块（hidden 直到服务端确认该 provider 支持)
+    private LinearLayout llQuota;
+    private LinearLayout llQuotaMeters;
+    private TextView tvQuotaStatus;
+    private TextView tvQuotaAge;
     
     private String sessionId;
     private String accountId;
@@ -126,6 +138,15 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private final Handler modelsRetryHandler = new Handler(Looper.getMainLooper());
     private int modelsRetryCount = 0;
     
+    // 配额首次拉取重试：服务端 GET /quota 是异步上游请求，首次响应通常是
+    // refreshing=true 且没有 meters，需要短延迟重试（见 QuotaApi 注释）
+    private static final int QUOTA_MAX_RETRY = 3;
+    private static final long QUOTA_RETRY_INTERVAL_MS = 1500L;
+    private final Handler quotaRetryHandler = new Handler(Looper.getMainLooper());
+    private int quotaRetryCount = 0;
+    // 当前正在查询的 provider（重试时用，避免用过期 provider 覆盖 UI）
+    private String quotaProvider = null;
+    
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -162,6 +183,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         cancelModelsRetry();
+        cancelQuotaRetry();
     }
     
     private void initViews() {
@@ -180,6 +202,11 @@ public class SessionSettingsActivity extends AppCompatActivity {
         spinnerReasoningEffort = findViewById(R.id.spinner_reasoning_effort);
         progressBar = findViewById(R.id.progress_bar);
         tvStatus = findViewById(R.id.tv_status);
+        
+        llQuota = findViewById(R.id.ll_quota);
+        llQuotaMeters = findViewById(R.id.ll_quota_meters);
+        tvQuotaStatus = findViewById(R.id.tv_quota_status);
+        tvQuotaAge = findViewById(R.id.tv_quota_age);
         
         // 初始化 Spinner adapters
         providerNames = new ArrayList<>();
@@ -236,6 +263,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         updateModelSpinner(selectedProvider, null);
                         selectedProviderIndex = position;
                         Log.d(TAG, "User selected different provider: " + selectedProvider);
+                        // 配额是按 provider 统计的，切换 provider 时才需要重拉
+                        // （force=true 跳过服务端 60s TTL，拿到该 provider 的最新快照）
+                        loadQuota(selectedProvider, true);
                     }
                 }
             }
@@ -447,6 +477,245 @@ public class SessionSettingsActivity extends AppCompatActivity {
         tvUsage.setVisibility(View.VISIBLE);
     }
     
+    // ==================== 订阅配额（GET /quota） ====================
+    
+    /**
+     * 拉取并渲染某个 provider 的订阅配额
+     *
+     * 只在两个时机调用：进入本页（当前 provider）与用户手动切换 provider。
+     * 聊天页与每条 LLM 回复完成后都不刷新 —— 配额随订阅窗口缓慢变化，
+     * 服务端已有 60s TTL，重复请求没有意义。
+     *
+     * @param provider provider 名称；null / 空串时取消重试并隐藏区块
+     * @param force    true 时跳过服务端 TTL，用于用户主动切换 provider
+     */
+    private void loadQuota(String provider, boolean force) {
+        cancelQuotaRetry();
+        
+        if (apiClient == null || provider == null || provider.isEmpty()) {
+            llQuota.setVisibility(View.GONE);
+            return;
+        }
+        quotaProvider = provider;
+        
+        // 进入页面先给出占位提示，避免区块从无到有的跳动
+        llQuota.setVisibility(View.VISIBLE);
+        if (llQuotaMeters.getChildCount() == 0) {
+            showQuotaStatus(getString(R.string.quota_loading));
+        }
+        
+        apiClient.getQuota(provider, force, new ApiClient.QuotaCallback() {
+            @Override
+            public void onSuccess(Map<String, ProviderQuota> quotas) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    // 响应回来时用户可能已切换到别的 provider，丢弃过期结果
+                    if (!provider.equals(quotaProvider)) {
+                        return;
+                    }
+                    ProviderQuota quota = quotas.get(provider);
+                    if (quota == null) {
+                        // 服务端没有返回该 provider：旧版本或未支持
+                        renderUnsupported();
+                        return;
+                    }
+                    if (!quota.isSupported()) {
+                        renderUnsupported();
+                        return;
+                    }
+                    // 异步上游请求：首次响应通常 refreshing=true 且还没有数值
+                    if (!quota.hasMeters() && quota.isRefreshing()) {
+                        scheduleQuotaRetry(provider);
+                        return;
+                    }
+                    quotaRetryCount = 0;
+                    renderQuota(quota);
+                });
+            }
+            
+            @Override
+            public void onError(String error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (!provider.equals(quotaProvider)) {
+                        return;
+                    }
+                    Log.w(TAG, "loadQuota failed: " + error);
+                    // 旧版服务端没有 /quota（404）：不显示配额区块，避免误报错误
+                    if (error.contains("404")) {
+                        llQuota.setVisibility(View.GONE);
+                        return;
+                    }
+                    llQuota.setVisibility(View.VISIBLE);
+                    showQuotaStatus(getString(R.string.quota_failed));
+                });
+            }
+        });
+    }
+    
+    /**
+     * 首次拉取未拿到数值时短延迟重试（服务端 60s TTL 会让后续请求变便宜）
+     */
+    private void scheduleQuotaRetry(final String provider) {
+        if (apiClient == null || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (quotaRetryCount >= QUOTA_MAX_RETRY) {
+            Log.d(TAG, "Quota retry exhausted for provider: " + provider);
+            if (provider.equals(quotaProvider)) {
+                showQuotaStatus(getString(R.string.quota_failed));
+            }
+            return;
+        }
+        quotaRetryCount++;
+        llQuota.setVisibility(View.VISIBLE);
+        showQuotaStatus(getString(R.string.quota_loading));
+        quotaRetryHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (!provider.equals(quotaProvider)) {
+                return;
+            }
+            fetchQuotaSilently(provider);
+        }, QUOTA_RETRY_INTERVAL_MS);
+    }
+    
+    /**
+     * 静默重试一次配额（不清空已有进度条）
+     */
+    private void fetchQuotaSilently(final String provider) {
+        if (apiClient == null) {
+            return;
+        }
+        apiClient.getQuota(provider, false, new ApiClient.QuotaCallback() {
+            @Override
+            public void onSuccess(Map<String, ProviderQuota> quotas) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !provider.equals(quotaProvider)) {
+                        return;
+                    }
+                    ProviderQuota quota = quotas.get(provider);
+                    if (quota == null || !quota.isSupported()) {
+                        renderUnsupported();
+                        return;
+                    }
+                    if (!quota.hasMeters() && quota.isRefreshing()) {
+                        scheduleQuotaRetry(provider);
+                        return;
+                    }
+                    quotaRetryCount = 0;
+                    renderQuota(quota);
+                });
+            }
+            
+            @Override
+            public void onError(String error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !provider.equals(quotaProvider)) {
+                        return;
+                    }
+                    Log.w(TAG, "fetchQuotaSilently failed: " + error);
+                    if (error.contains("404")) {
+                        llQuota.setVisibility(View.GONE);
+                        return;
+                    }
+                    scheduleQuotaRetry(provider);
+                });
+            }
+        });
+    }
+    
+    private void cancelQuotaRetry() {
+        quotaRetryHandler.removeCallbacksAndMessages(null);
+        quotaRetryCount = 0;
+    }
+    
+    /**
+     * 该 provider 不支持配额（未声明 usage）：整块隐藏
+     */
+    private void renderUnsupported() {
+        llQuota.setVisibility(View.GONE);
+        llQuotaMeters.removeAllViews();
+        tvQuotaStatus.setVisibility(View.GONE);
+        tvQuotaAge.setVisibility(View.GONE);
+    }
+    
+    /**
+     * 渲染配额快照：每个窗口一行进度条 + 百分比
+     *
+     * 颜色按阈值变化（<70% 绿 / <90% 橙 / ≥90% 红），这是纯文本给不了的信息。
+     * percent 的方向（已用 / 剩余）不做假设，原样呈现，与 Neovim 标题栏一致。
+     */
+    private void renderQuota(ProviderQuota quota) {
+        llQuota.setVisibility(View.VISIBLE);
+        llQuotaMeters.removeAllViews();
+        
+        if (!quota.hasMeters()) {
+            // 没有数值：可能是拉取失败，也可能是服务端暂无数据
+            showQuotaStatus(getString(quota.isFailed()
+                    ? R.string.quota_failed : R.string.quota_loading));
+            tvQuotaAge.setVisibility(View.GONE);
+            return;
+        }
+        
+        tvQuotaStatus.setVisibility(View.GONE);
+        
+        for (QuotaMeter meter : quota.getMeters()) {
+            View row = getLayoutInflater().inflate(R.layout.item_quota_meter, llQuotaMeters, false);
+            TextView tvLabel = row.findViewById(R.id.tv_meter_label);
+            ProgressBar pbMeter = row.findViewById(R.id.pb_meter);
+            TextView tvPercent = row.findViewById(R.id.tv_meter_percent);
+            
+            tvLabel.setText(meter.getLabel());
+            pbMeter.setProgress(meter.getPercent());
+            pbMeter.setProgressTintList(ColorStateList.valueOf(quotaColor(meter.getPercent())));
+            tvPercent.setText(meter.getPercent() + "%");
+            
+            llQuotaMeters.addView(row);
+        }
+        
+        // 上一次拉取失败但仍保留了旧数值：明确标注，避免误当成实时数据
+        if (quota.isFailed()) {
+            showQuotaStatus(getString(R.string.quota_stale));
+        }
+        
+        // 快照年龄：服务端给出 age_ms 时提示数据新鲜度
+        if (quota.getAgeMs() >= 0) {
+            long seconds = quota.getAgeMs() / 1000L;
+            if (seconds >= 60) {
+                tvQuotaAge.setText(getString(R.string.quota_age_minutes, (int) (seconds / 60L)));
+            } else {
+                tvQuotaAge.setText(getString(R.string.quota_age_seconds, (int) seconds));
+            }
+            tvQuotaAge.setVisibility(View.VISIBLE);
+        } else {
+            tvQuotaAge.setVisibility(View.GONE);
+        }
+    }
+    
+    private void showQuotaStatus(String text) {
+        tvQuotaStatus.setText(text);
+        tvQuotaStatus.setVisibility(View.VISIBLE);
+    }
+    
+    /**
+     * 配额进度条颜色：<70% 绿 / <90% 橙 / ≥90% 红
+     */
+    private int quotaColor(int percent) {
+        if (percent >= 90) {
+            return getColor(R.color.error);
+        }
+        if (percent >= 70) {
+            return getColor(R.color.warning);
+        }
+        return getColor(R.color.success);
+    }
+    
     /**
      * 加载 providers 列表
      */
@@ -505,6 +774,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
                     }
                     
                     isProviderLoaded = true;
+                    
+                    // providers 加载失败不影响配额：配额只需要 provider 名字
+                    loadQuota(currentProvider, false);
                 });
             }
         });
@@ -553,6 +825,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
         // 这样可以确保在两个标志位切换之间不会有监听器被触发
         isProviderLoaded = true;
         isInitializingSpinner = false;
+        
+        // 进入页面时按当前 provider 拉一次配额（非强制，服务端 TTL 内的快照直接复用）
+        loadQuota(currentProvider, false);
         
         Log.d(TAG, "setCurrentProviderModel done: isProviderLoaded=" + isProviderLoaded + ", isInitializingSpinner=" + isInitializingSpinner);
     }

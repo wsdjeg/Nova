@@ -1,11 +1,13 @@
 package net.wsdjeg.nova;
 
 import java.util.List;
+import java.util.Map;
 import net.wsdjeg.nova.api.ApiConfig;
 import net.wsdjeg.nova.api.BridgeApi;
 import net.wsdjeg.nova.api.ChatApi;
 import net.wsdjeg.nova.api.MessageApi;
 import net.wsdjeg.nova.api.ProviderApi;
+import net.wsdjeg.nova.api.QuotaApi;
 import net.wsdjeg.nova.api.ServerApi;
 import net.wsdjeg.nova.api.SessionActionApi;
 import net.wsdjeg.nova.api.SessionApi;
@@ -31,6 +33,7 @@ import net.wsdjeg.nova.api.WeChatApi;
  * - TrashApi          会话回收站（列表/恢复/永久清除）
  * - WeChatApi         微信登录
  * - BridgeApi         集成桥接
+ * - QuotaApi          订阅配额快照（GET /quota）
  * - StreamSubscription SSE 订阅（GET /sessions/{id}/stream）
  *
  * 支持多账号：可以指定 baseUrl 和 apiKey，或使用 SettingsManager 的默认设置
@@ -49,6 +52,7 @@ public class ApiClient {
     private final TrashApi trashApi;
     private final WeChatApi weChatApi;
     private final BridgeApi bridgeApi;
+    private final QuotaApi quotaApi;
     private String sessionId;
 
     public interface ApiCallback {
@@ -267,6 +271,19 @@ public class ApiClient {
         void onError(String error);
     }
 
+    /**
+     * 获取订阅配额快照的回调接口
+     * 用于 GET /quota API
+     *
+     * 结果为 provider 名 -> 配额快照（保持服务端返回顺序）。
+     * 服务端是异步拉取上游的，首次请求常拿到 refreshing=true 且没有 meters，
+     * 调用方需要稍后重试一次。
+     */
+    public interface QuotaCallback {
+        void onSuccess(Map<String, ProviderQuota> quotas);
+        void onError(String error);
+    }
+
     public ApiClient(SettingsManager settingsManager) {
         this.config = new ApiConfig(settingsManager);
         this.chatApi = new ChatApi(config);
@@ -281,6 +298,7 @@ public class ApiClient {
         this.trashApi = new TrashApi(config);
         this.weChatApi = new WeChatApi(config);
         this.bridgeApi = new BridgeApi(config);
+        this.quotaApi = new QuotaApi(config);
     }
 
     public ApiClient(String baseUrl, String apiKey) {
@@ -297,6 +315,7 @@ public class ApiClient {
         this.trashApi = new TrashApi(config);
         this.weChatApi = new WeChatApi(config);
         this.bridgeApi = new BridgeApi(config);
+        this.quotaApi = new QuotaApi(config);
     }
 
     public void setSession(String sessionId) {
@@ -459,6 +478,22 @@ public class ApiClient {
      */
     public static void getProviders(String serverUrl, String apiKey, ProvidersCallback callback) {
         ProviderApi.getProviders(serverUrl, apiKey, callback);
+    }
+
+    // ===== QuotaApi =====
+
+    /**
+     * 查询订阅配额快照
+     * API 端点: GET /quota
+     *
+     * 只应在会话设置页进入 / 切换 provider 时调用，不要挂在聊天页或
+     * 每条回复完成后 —— 配额会随订阅窗口缓慢变化，服务端已有 60s TTL。
+     *
+     * @param provider 只查该 provider；null 或空串表示查询全部支持的 provider
+     * @param force    true 时跳过服务端 TTL 立即重取（用于用户主动切换 provider）
+     */
+    public void getQuota(String provider, boolean force, QuotaCallback callback) {
+        quotaApi.getQuota(provider, force, callback);
     }
 
     // ===== TrashApi =====

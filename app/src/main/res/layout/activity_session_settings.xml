@@ -157,7 +157,60 @@
                 android:id="@+id/spinner_provider"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginBottom="16dp" />
+                android:layout_marginBottom="8dp" />
+            
+            <!-- 订阅配额：provider 侧滚动窗口额度。
+                 只在进入本页与切换 provider 时拉取，与 Token 用量分属两个统计面。 -->
+            <LinearLayout
+                android:id="@+id/ll_quota"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginBottom="16dp"
+                android:visibility="gone">
+                
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/quota_section_title"
+                    android:textSize="14sp"
+                    android:textColor="?android:attr/textColorSecondary" />
+                
+                <LinearLayout
+                    android:id="@+id/ll_quota_meters"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="4dp" />
+                
+                <TextView
+                    android:id="@+id/tv_quota_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="13sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone" />
+                
+                <TextView
+                    android:id="@+id/tv_quota_age"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_marginTop="2dp"
+                    android:visibility="gone" />
+                
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/quota_hint"
+                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
             
             <!-- Model selection -->
             <TextView
