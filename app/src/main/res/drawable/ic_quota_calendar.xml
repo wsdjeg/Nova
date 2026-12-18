@@ -1,16 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 日历图标（7d Window 额度行）
-     用 Material calendar_today 的纯线框路径：外框 + 顶部横条，中间不再有实心方块。
-     旧版本用的是带「日期格」实心块的日历，16dp 下那块实心块会被压成一坨模糊色斑
-     （看起来像右下角有个奇怪的小方块），且与旁边 ic_quota_clock 的线框风格不一致。 -->
+     外框沿用 Material calendar_today（圆角外框 + 顶部两个挂环 + 内框镂空），
+     并在镂空内框里补上 3×3 九宫格日期格。
+
+     几何数据（viewport 24×24）：
+       外框轮廓    x 2..22 / y 3..23，挂环 x 5..7 与 15..17 上探到 y=1
+       内框镂空    x 4..20 / y 8..21（宽 16、高 13）
+                   —— 原图标第二段子路径绕向相反，nonzero 填充下形成镂空，
+                      y 3..8 的日历表头因此保持实心
+       九宫格      单元格 3×3（正方形），间隙 1
+                   x: 6.5 / 10.5 / 14.5      y: 9 / 13 / 17
+                   横向占 6.5..17.5（两侧各留 2.5），纵向占 9..20（上下各留 1）
+                   格子阵列中心 = (12, 14.5) = 内框中心，严格居中。
+
+     为什么是 3×3 九宫格而不是旧版的单块：
+       旧版（Material event）在内框里只有一个 5×5 实心方块（M17,12h-5v5h5v-5z），
+       既偏右又偏大，16dp 下糊成一坨色斑；换成 9 个均匀小格后，
+       16dp（3x 屏 ≈ 6px 格 / 2px 间隙）下仍能看清格子阵列。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="@color/ai_icon_muted">
+
+    <!-- 外框 + 挂环 + 内框镂空 -->
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M20,3h-1V1h-2v2H7V1H5v2H4c-1.1,0 -2,0.89 -2,2v16c0,1.11 0.9,2 2,2h16c1.11,0 2,-0.89 2,-2V5c0,-1.11 -0.89,-2 -2,-2zM20,21H4V8h16v13z" />
+
+    <!-- 九宫格日期格：3 行 × 3 列，每格 3×3，间隙 1 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M6.5,9h3v3h-3z M10.5,9h3v3h-3z M14.5,9h3v3h-3z M6.5,13h3v3h-3z M10.5,13h3v3h-3z M14.5,13h3v3h-3z M6.5,17h3v3h-3z M10.5,17h3v3h-3z M14.5,17h3v3h-3z" />
 </vector>
 
