@@ -104,5 +104,12 @@
     <!-- Trash (session recycle bin) -->
     <color name="trash_snapshot_bg">#FFF3E0</color>
     <color name="trash_snapshot_text">#E65100</color>
+
+    <!-- Token usage card (session settings) -->
+    <color name="token_usage_card_bg">#F2F7FE</color>
+    <color name="token_usage_card_stroke">#E1ECF8</color>
+    <color name="cache_hit_badge_bg">#E8F5E9</color>
+    <color name="cache_hit_badge_text">#2E7D32</color>
+    <color name="cache_hit_track">#DCE6F2</color>
 </resources>
 

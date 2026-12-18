@@ -66,7 +66,6 @@ public class SessionSettingsActivity extends AppCompatActivity {
     
     private Toolbar toolbar;
     private TextView tvSessionId;
-    private TextView tvUsage;
     private EditText etTitle;
     private EditText etCwd;
     private EditText etUploadPath;
@@ -75,6 +74,16 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private Spinner spinnerReasoningEffort;
     private ProgressBar progressBar;
     private TextView tvStatus;
+    
+    // Token 用量卡片（数据卡片，与表单配置项区分）
+    private LinearLayout llTokenUsageCard;
+    private TextView tvTokenTotal;
+    private TextView tvTokenInput;
+    private TextView tvTokenOutput;
+    private TextView tvTokenCached;
+    private TextView tvCacheHitBadge;
+    private ProgressBar pbCacheHit;
+    private LinearLayout llTokenCached;
     
     // 订阅配额区块（hidden 直到服务端确认该 provider 支持)
     private LinearLayout llQuota;
@@ -193,7 +202,6 @@ public class SessionSettingsActivity extends AppCompatActivity {
         getSupportActionBar().setTitle(R.string.title_session_settings);
         
         tvSessionId = findViewById(R.id.tv_session_id);
-        tvUsage = findViewById(R.id.tv_usage);
         etTitle = findViewById(R.id.et_title);
         etCwd = findViewById(R.id.et_cwd);
         etUploadPath = findViewById(R.id.et_upload_path);
@@ -202,6 +210,15 @@ public class SessionSettingsActivity extends AppCompatActivity {
         spinnerReasoningEffort = findViewById(R.id.spinner_reasoning_effort);
         progressBar = findViewById(R.id.progress_bar);
         tvStatus = findViewById(R.id.tv_status);
+        
+        llTokenUsageCard = findViewById(R.id.ll_token_usage_card);
+        tvTokenTotal = findViewById(R.id.tv_token_total);
+        tvTokenInput = findViewById(R.id.tv_token_input);
+        tvTokenOutput = findViewById(R.id.tv_token_output);
+        llTokenCached = findViewById(R.id.ll_token_cached);
+        tvTokenCached = findViewById(R.id.tv_token_cached);
+        tvCacheHitBadge = findViewById(R.id.tv_cache_hit_badge);
+        pbCacheHit = findViewById(R.id.pb_cache_hit);
         
         llQuota = findViewById(R.id.ll_quota);
         llQuotaMeters = findViewById(R.id.ll_quota_meters);
@@ -454,27 +471,39 @@ public class SessionSettingsActivity extends AppCompatActivity {
     }
     
     /**
-     * 更新 Token 用量显示
-     * 使用与会话列表一致的 k/M 紧凑单位格式
-     * 总量为 0 时隐藏（新会话或服务器未返回数据）
-     * 缓存命中 > 0 时附加显示（provider 前缀缓存）
+     * 更新 Token 用量卡片
+     *
+     * 数据全部来自当前会话的真实统计，格式化沿用会话列表的 k/M 紧凑单位
+     * （Session.formatTokens），缓存命中率沿用 Session.getUsageCacheHitPercent()，
+     * 本方法只负责呈现，不参与任何计算。
+     *
+     * 总量为 0 时整张卡片隐藏（新会话或服务器未返回数据）；缓存命中为 0 时
+     * 隐藏缓存命中行（含进度条），此时徽标显示 0%，不伪造任何数值。
      */
     private void updateUsageDisplay(Session session) {
         if (session == null || session.getUsageTotalTokens() <= 0) {
-            tvUsage.setVisibility(View.GONE);
+            llTokenUsageCard.setVisibility(View.GONE);
             return;
         }
-        String total = Session.formatTokens(session.getUsageTotalTokens());
-        String prompt = Session.formatTokens(session.getUsagePromptTokens());
-        String completion = Session.formatTokens(session.getUsageCompletionTokens());
+        
+        tvTokenTotal.setText(Session.formatTokens(session.getUsageTotalTokens()));
+        tvTokenInput.setText(Session.formatTokens(session.getUsagePromptTokens()));
+        tvTokenOutput.setText(Session.formatTokens(session.getUsageCompletionTokens()));
+        
+        // 缓存命中率：顶部徽标 + 进度条共用同一份计算结果
+        int cachePct = session.getUsageCacheHitPercent();
+        tvCacheHitBadge.setText(getString(R.string.token_usage_cache_hit_rate, cachePct + "%"));
+        
         if (session.getUsageCachedTokens() > 0) {
-            String cached = Session.formatTokens(session.getUsageCachedTokens());
-            String cachePct = session.getUsageCacheHitPercent() + "%";
-            tvUsage.setText(getString(R.string.token_usage_label_with_cache, total, prompt, completion, cached, cachePct));
+            llTokenCached.setVisibility(View.VISIBLE);
+            tvTokenCached.setText(Session.formatTokens(session.getUsageCachedTokens()));
+            pbCacheHit.setProgress(cachePct);
         } else {
-            tvUsage.setText(getString(R.string.token_usage_label, total, prompt, completion));
+            llTokenCached.setVisibility(View.GONE);
+            pbCacheHit.setProgress(0);
         }
-        tvUsage.setVisibility(View.VISIBLE);
+        
+        llTokenUsageCard.setVisibility(View.VISIBLE);
     }
     
     // ==================== 订阅配额（GET /quota） ====================

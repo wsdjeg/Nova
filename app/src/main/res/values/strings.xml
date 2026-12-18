@@ -261,8 +261,13 @@
     <!-- Session settings -->
     <string name="session_info">会话信息</string>
     <string name="session_id_label">会话 ID: %s</string>
-    <string name="token_usage_label">Token 用量: %1$s（输入 %2$s / 输出 %3$s）</string>
-    <string name="token_usage_label_with_cache">Token 用量: %1$s（输入 %2$s / 输出 %3$s · 缓存命中 %4$s ⚡%5$s）</string>
+    <!-- Token usage card -->
+    <string name="token_usage_title">Token 用量</string>
+    <string name="token_usage_total_caption">总 Token</string>
+    <string name="token_usage_input">输入</string>
+    <string name="token_usage_output">输出</string>
+    <string name="token_usage_cached">缓存命中</string>
+    <string name="token_usage_cache_hit_rate">缓存命中率 %1$s</string>
     <string name="session_title">会话标题</string>
     <string name="session_title_hint">输入会话标题（可选）</string>
     <string name="cwd">工作目录 (CWD)</string>
