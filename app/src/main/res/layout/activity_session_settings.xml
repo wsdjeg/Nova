@@ -296,98 +296,277 @@
                 android:background="?android:attr/listDivider"
                 android:layout_marginBottom="16dp" />
             
-            <!-- Provider/Model settings section -->
-            <TextView
+            <!-- ==== AI 设置卡片 ====
+                 把 Provider 选择、订阅额度监控、Model 选择整合为一张一体化配置卡片。
+                 内部顺序固定（改动前先看 AGENTS.md 的 Reasoning / 卡片说明）：
+                   1. 头部：AI 图标 + 标题 + Provider 连接状态 Badge
+                   2. Provider 标签 + 全宽下拉选择器
+                   3. Subscription Quota 标题
+                   4. 5h 窗口额度（图标 + 标签 + 进度条 + 百分比）
+                   5. 7d 窗口额度（同上，列宽与间距由 item_quota_meter 统一）
+                   6. 数据更新时间 + 独立刷新按钮
+                   7. 浅蓝色额度说明区域
+                   8. Model 标签 + 全宽下拉选择器（与 Provider 选择器视觉完全一致）
+                 Provider 与 Model 选择器共用 ai_selector_bg 及同一份 item 布局，
+                 因此高度 / 圆角 / 背景 / 字体 / 内边距天然一致。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_ai_settings"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/ai_settings"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="?android:attr/textColorPrimary"
-                android:layout_marginBottom="12dp" />
-            
-            <!-- Provider selection -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Provider"
-                android:textSize="14sp"
-                android:textColor="?android:attr/textColorSecondary"
-                android:layout_marginBottom="4dp" />
-            
-            <Spinner
-                android:id="@+id/spinner_provider"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="8dp" />
-            
-            <!-- 订阅配额：provider 侧滚动窗口额度。
-                 只在进入本页与切换 provider 时拉取，与 Token 用量分属两个统计面。 -->
-            <LinearLayout
-                android:id="@+id/ll_quota"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
                 android:layout_marginBottom="16dp"
-                android:visibility="gone">
-                
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/quota_section_title"
-                    android:textSize="14sp"
-                    android:textColor="?android:attr/textColorSecondary" />
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
                 
                 <LinearLayout
-                    android:id="@+id/ll_quota_meters"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:layout_marginTop="4dp" />
-                
-                <TextView
-                    android:id="@+id/tv_quota_status"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:textSize="13sp"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:layout_marginTop="4dp"
-                    android:visibility="gone" />
-                
-                <TextView
-                    android:id="@+id/tv_quota_age"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:textSize="12sp"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:layout_marginTop="2dp"
-                    android:visibility="gone" />
-                
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/quota_hint"
-                    android:textSize="12sp"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:layout_marginTop="2dp" />
-            </LinearLayout>
-            
-            <!-- Model selection -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Model"
-                android:textSize="14sp"
-                android:textColor="?android:attr/textColorSecondary"
-                android:layout_marginBottom="4dp" />
-            
-            <Spinner
-                android:id="@+id/spinner_model"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="16dp" />
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
+                    
+                    <!-- 1. 卡片头部：AI 图标 + 标题 + 连接状态 Badge（垂直居中） -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+                        
+                        <ImageView
+                            android:id="@+id/iv_ai_icon"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_ai_robot" />
+                        
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/ai_settings"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+                        
+                        <!-- Provider 连接状态：底色 / 文字色由代码按状态着色 -->
+                        <TextView
+                            android:id="@+id/tv_ai_status_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/ai_status_badge_bg"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="3dp"
+                            android:paddingBottom="3dp"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/ai_status_checking_text"
+                            android:maxLines="1" />
+                    </LinearLayout>
+                    
+                    <!-- 2. Provider 标签 + 全宽下拉选择器 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Provider"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+                    
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+                        
+                        <Spinner
+                            android:id="@+id/spinner_provider"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+                        
+                        <!-- 下拉箭头：点击等同点击 Spinner，命中区域比 20dp 图标大 -->
+                        <ImageView
+                            android:id="@+id/iv_provider_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:layout_marginEnd="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+                    
+                    <!-- 3~7. 订阅配额：provider 侧滚动窗口额度。
+                         只在进入本页与切换 provider（或手动刷新）时拉取，
+                         与上面的 Token 用量分属两个统计面。
+                         provider 不支持额度查询时整块隐藏。 -->
+                    <LinearLayout
+                        android:id="@+id/ll_quota"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:layout_marginTop="14dp"
+                        android:visibility="gone">
+                        
+                        <!-- 3. Subscription Quota 标题 -->
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/quota_section_title"
+                            android:textSize="12sp"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:maxLines="1" />
+                        
+                        <!-- 4~5. 5h / 7d 额度行容器 -->
+                        <LinearLayout
+                            android:id="@+id/ll_quota_meters"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:layout_marginTop="2dp" />
+                        
+                        <!-- 状态提示：加载中 / 获取失败 / 旧数据 -->
+                        <TextView
+                            android:id="@+id/tv_quota_status"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text=""
+                            android:textSize="12sp"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:visibility="gone" />
+                        
+                        <!-- 6. 数据更新时间 + 独立刷新按钮 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:layout_marginTop="6dp">
+                            
+                            <ImageView
+                                android:id="@+id/iv_quota_updated"
+                                android:layout_width="14dp"
+                                android:layout_height="14dp"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_quota_updated"
+                                android:visibility="gone" />
+                            
+                            <TextView
+                                android:id="@+id/tv_quota_age"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:layout_marginStart="6dp"
+                                android:text=""
+                                android:textSize="11sp"
+                                android:textColor="?android:attr/textColorSecondary"
+                                android:maxLines="1"
+                                android:ellipsize="end"
+                                android:visibility="gone" />
+                            
+                            <!-- 刷新进行中：与刷新按钮占同一位置，避免布局跳动 -->
+                            <ProgressBar
+                                android:id="@+id/pb_quota_refresh"
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:visibility="gone" />
+                            
+                            <ImageView
+                                android:id="@+id/btn_quota_refresh"
+                                android:layout_width="28dp"
+                                android:layout_height="28dp"
+                                android:padding="5dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_quota_refresh"
+                                android:contentDescription="@string/quota_refresh" />
+                        </LinearLayout>
+                        
+                        <!-- 7. 额度说明：浅蓝色提示区域 -->
+                        <LinearLayout
+                            android:id="@+id/ll_quota_hint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:background="@drawable/quota_hint_bg"
+                            android:padding="10dp"
+                            android:layout_marginTop="8dp">
+                            
+                            <ImageView
+                                android:layout_width="14dp"
+                                android:layout_height="14dp"
+                                android:layout_marginTop="1dp"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_info" />
+                            
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:layout_marginStart="6dp"
+                                android:text="@string/quota_hint"
+                                android:textSize="11sp"
+                                android:lineSpacingExtra="2dp"
+                                android:textColor="@color/quota_hint_text" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    
+                    <!-- 8. Model 标签 + 全宽下拉选择器（卡片最后一个配置项） -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Model"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+                    
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+                        
+                        <Spinner
+                            android:id="@+id/spinner_model"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+                        
+                        <ImageView
+                            android:id="@+id/iv_model_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:layout_marginEnd="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
             
             <!-- Reasoning effort selection -->
             <TextView

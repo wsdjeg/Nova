@@ -1,38 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 单条配额窗口：图标 + 窗口标签 + 水平进度条 + 百分比。
+     四列：图标 16dp / 标签 68dp / 进度条 weight=1 / 百分比 44dp，
+     两条窗口（5h / 7d）共用同一份布局，因此列宽与间距天然统一。
+     百分比用等宽字体，动态刷新时不会左右抖动。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingTop="4dp"
-    android:paddingBottom="4dp">
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
 
-    <!-- 窗口名称，如 5h / 7d -->
+    <!-- 窗口图标：5h 用时钟、7d 用日历（由代码按窗口名选择） -->
+    <ImageView
+        android:id="@+id/iv_meter_icon"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_quota_clock" />
+
+    <!-- 窗口名称，如「5h 窗口」/「7d 窗口」 -->
     <TextView
         android:id="@+id/tv_meter_label"
-        android:layout_width="40dp"
+        android:layout_width="68dp"
         android:layout_height="wrap_content"
-        android:textSize="13sp"
-        android:textColor="?android:attr/textColorSecondary" />
+        android:layout_marginStart="6dp"
+        android:textSize="12sp"
+        android:textColor="?android:attr/textColorSecondary"
+        android:maxLines="1"
+        android:ellipsize="end" />
 
-    <!-- 进度条：percent 直接作为进度，颜色按阈值变化 -->
+    <!-- 进度条：percent 直接作为进度，绿色表示已用比例。
+         必须显式指定 tint —— 否则 Material3 主题的 progressTint（accent）会覆盖 drawable 里的绿色
+         （与 token_usage_progress 上的处理保持一致）。高度 / 圆角 / 轨道由 quota_meter_progress 统一。 -->
     <ProgressBar
         android:id="@+id/pb_meter"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="0dp"
         android:layout_height="6dp"
         android:layout_weight="1"
-        android:layout_marginStart="4dp"
-        android:layout_marginEnd="4dp"
-        android:max="100" />
+        android:layout_marginStart="6dp"
+        android:layout_marginEnd="8dp"
+        android:max="100"
+        android:progressDrawable="@drawable/quota_meter_progress"
+        android:progressTint="@color/success"
+        android:progressBackgroundTint="@color/quota_meter_track" />
 
-    <!-- 百分比数值 -->
+    <!-- 百分比数值（右对齐 + 等宽数字） -->
     <TextView
         android:id="@+id/tv_meter_percent"
-        android:layout_width="48dp"
+        android:layout_width="44dp"
         android:layout_height="wrap_content"
-        android:textSize="13sp"
+        android:textSize="12sp"
+        android:fontFamily="monospace"
         android:textColor="?android:attr/textColorPrimary"
+        android:maxLines="1"
         android:gravity="end" />
 
 </LinearLayout>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Provider / Model 下拉选择器的“下拉项”视图（与 item_selector_spinner 同字号同内边距） -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="12dp"
+    android:textSize="14sp"
+    android:textColor="?android:attr/textColorPrimary"
+    android:maxLines="1"
+    android:ellipsize="end" />
+

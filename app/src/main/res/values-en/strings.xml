@@ -469,11 +469,19 @@
 
     <!-- Subscription quota（provider 侧滚动窗口配额） -->
     <string name="quota_section_title">Subscription Quota</string>
-    <string name="quota_hint">Rolling window allowance reported by the provider; unrelated to the token usage above</string>
+    <string name="quota_hint">Rolling window allowance reported by the provider; unrelated to the token usage above.</string>
     <string name="quota_loading">Fetching quota...</string>
     <string name="quota_failed">Failed to fetch quota</string>
     <string name="quota_stale">Quota fetch failed, showing the last successful data</string>
     <string name="quota_age_seconds">Data from %d seconds ago</string>
     <string name="quota_age_minutes">Data from %d minutes ago</string>
+    <string name="quota_window_label">%s Window</string>
+    <string name="quota_refresh">Refresh quota</string>
+
+    <!-- AI settings card -->
+    <string name="ai_status_connected">Connected</string>
+    <string name="ai_status_disconnected">Disconnected</string>
+    <string name="ai_status_checking">Checking…</string>
+    <string name="ai_status_error">Connection error</string>
 </resources>
 

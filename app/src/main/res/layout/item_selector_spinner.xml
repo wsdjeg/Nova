@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Provider / Model 下拉选择器的“选中项”视图。
+     与 item_selector_dropdown 一同使用，保证两个选择器的高度、字号、内边距一致。
+     paddingEnd 预留 38dp 给右侧叠加的下拉箭头，因此较长的模型名会在箭头左侧
+     以省略号截断，不会钻到箭头下面，也不会把卡片横向撑开。 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:gravity="center_vertical"
+    android:paddingStart="14dp"
+    android:paddingEnd="38dp"
+    android:textSize="14sp"
+    android:textColor="?android:attr/textColorPrimary"
+    android:maxLines="1"
+    android:ellipsize="end" />
+

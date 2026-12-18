@@ -92,5 +92,27 @@
     <color name="cache_hit_badge_bg">#1B3A1E</color>
     <color name="cache_hit_badge_text">#66BB6A</color>
     <color name="cache_hit_track">#2E3A46</color>
+
+    <!-- AI settings card (session settings, Provider + Quota + Model) -->
+    <color name="ai_card_bg">#1C1D22</color>
+    <color name="ai_selector_bg">#26282E</color>
+    <color name="ai_selector_stroke">#343840</color>
+    <color name="ai_icon_tint">#64B5F6</color>
+    <color name="ai_icon_muted">#B0B0B0</color>
+
+    <!-- Provider connection status badge -->
+    <color name="ai_status_connected_bg">#1B3A1E</color>
+    <color name="ai_status_connected_text">#66BB6A</color>
+    <color name="ai_status_disconnected_bg">#2A2D31</color>
+    <color name="ai_status_disconnected_text">#9E9E9E</color>
+    <color name="ai_status_checking_bg">#1E3A5F</color>
+    <color name="ai_status_checking_text">#64B5F6</color>
+    <color name="ai_status_error_bg">#3D1F1F</color>
+    <color name="ai_status_error_text">#EF9A9A</color>
+
+    <!-- Subscription quota meters -->
+    <color name="quota_meter_track">#2E3A46</color>
+    <color name="quota_hint_bg">#1E3A5F</color>
+    <color name="quota_hint_text">#90CAF9</color>
 </resources>
 

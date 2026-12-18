@@ -13,6 +13,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
@@ -90,6 +91,17 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private LinearLayout llQuotaMeters;
     private TextView tvQuotaStatus;
     private TextView tvQuotaAge;
+    private ProgressBar pbQuotaRefresh;
+    private ImageView btnQuotaRefresh;
+    private ImageView ivQuotaUpdated;
+
+    // AI 设置卡片头部（连接状态 Badge）
+    private TextView tvAiStatusBadge;
+    private ImageView ivProviderArrow;
+    private ImageView ivModelArrow;
+
+    // 配额刷新中标记：防止重复点击，同时驱动刷新按钮与加载圈的切换
+    private boolean quotaRefreshing = false;
     
     private String sessionId;
     private String accountId;
@@ -224,21 +236,40 @@ public class SessionSettingsActivity extends AppCompatActivity {
         llQuotaMeters = findViewById(R.id.ll_quota_meters);
         tvQuotaStatus = findViewById(R.id.tv_quota_status);
         tvQuotaAge = findViewById(R.id.tv_quota_age);
+        pbQuotaRefresh = findViewById(R.id.pb_quota_refresh);
+        btnQuotaRefresh = findViewById(R.id.btn_quota_refresh);
+        ivQuotaUpdated = findViewById(R.id.iv_quota_updated);
+
+        // AI 设置卡片头部 + 两个选择器的下拉箭头
+        tvAiStatusBadge = findViewById(R.id.tv_ai_status_badge);
+        ivProviderArrow = findViewById(R.id.iv_provider_arrow);
+        ivModelArrow = findViewById(R.id.iv_model_arrow);
         
         // 初始化 Spinner adapters
         providerNames = new ArrayList<>();
         currentModels = new ArrayList<>();
         providerModelsMap = new HashMap<>();
         
+        // Provider / Model 选择器共用同一份 item 布局，视觉完全一致
         providerAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, providerNames);
-        providerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            R.layout.item_selector_spinner, providerNames);
+        providerAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerProvider.setAdapter(providerAdapter);
         
         modelAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, currentModels);
-        modelAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            R.layout.item_selector_spinner, currentModels);
+        modelAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerModel.setAdapter(modelAdapter);
+
+        // 下拉箭头：点击等同于点击 Spinner（箭头本身不拦截触摸，交给 Spinner 处理）
+        ivProviderArrow.setOnClickListener(v -> spinnerProvider.performClick());
+        ivModelArrow.setOnClickListener(v -> spinnerModel.performClick());
+
+        // 额度刷新按钮：独立触发一次强制拉取（force=true 跳过服务端 60s TTL）
+        btnQuotaRefresh.setOnClickListener(v -> refreshQuota());
+
+        // 连接状态初始为「未连接」，loadProviders 在途时会切到「检测中」
+        setAiStatusDisconnected();
         
         // 思考强度 Spinner：索引 0 为"默认"（清除，回落 provider 自身默认），其余对应 low/medium/high
         String[] effortLabels = {
@@ -377,6 +408,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         
         if (account == null) {
             tvStatus.setText(getString(R.string.no_account_info));
+            setAiStatusDisconnected();
             return;
         }
         
@@ -523,6 +555,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         
         if (apiClient == null || provider == null || provider.isEmpty()) {
             llQuota.setVisibility(View.GONE);
+            setQuotaRefreshing(false);
             return;
         }
         quotaProvider = provider;
@@ -531,6 +564,10 @@ public class SessionSettingsActivity extends AppCompatActivity {
         llQuota.setVisibility(View.VISIBLE);
         if (llQuotaMeters.getChildCount() == 0) {
             showQuotaStatus(getString(R.string.quota_loading));
+        }
+        // 强制拉取（切换 provider / 手动刷新）时按钮原地换成加载圈
+        if (force) {
+            setQuotaRefreshing(true);
         }
         
         apiClient.getQuota(provider, force, new ApiClient.QuotaCallback() {
@@ -574,6 +611,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         return;
                     }
                     Log.w(TAG, "loadQuota failed: " + error);
+                    setQuotaRefreshing(false);
                     // 旧版服务端没有 /quota（404）：不显示配额区块，避免误报错误
                     if (error.contains("404")) {
                         llQuota.setVisibility(View.GONE);
@@ -596,6 +634,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         if (quotaRetryCount >= QUOTA_MAX_RETRY) {
             Log.d(TAG, "Quota retry exhausted for provider: " + provider);
             if (provider.equals(quotaProvider)) {
+                setQuotaRefreshing(false);
                 showQuotaStatus(getString(R.string.quota_failed));
             }
             return;
@@ -651,6 +690,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                     Log.w(TAG, "fetchQuotaSilently failed: " + error);
                     if (error.contains("404")) {
                         llQuota.setVisibility(View.GONE);
+                        setQuotaRefreshing(false);
                         return;
                     }
                     scheduleQuotaRetry(provider);
@@ -671,16 +711,19 @@ public class SessionSettingsActivity extends AppCompatActivity {
         llQuota.setVisibility(View.GONE);
         llQuotaMeters.removeAllViews();
         tvQuotaStatus.setVisibility(View.GONE);
-        tvQuotaAge.setVisibility(View.GONE);
+        hideQuotaAge();
+        setQuotaRefreshing(false);
     }
     
     /**
-     * 渲染配额快照：每个窗口一行进度条 + 百分比
+     * 渲染配额快照：每个窗口一行（图标 + 标签 + 进度条 + 百分比）
      *
-     * 颜色按阈值变化（<70% 绿 / <90% 橙 / ≥90% 红），这是纯文本给不了的信息。
+     * 进度条填充固定为绿色（quota_meter_progress），阈值告警体现在百分比文字上
+     * （<70% 常规 / <90% 橙 / ≥90% 红）。
      * percent 的方向（已用 / 剩余）不做假设，原样呈现，与 Neovim 标题栏一致。
      */
     private void renderQuota(ProviderQuota quota) {
+        setQuotaRefreshing(false);
         llQuota.setVisibility(View.VISIBLE);
         llQuotaMeters.removeAllViews();
         
@@ -688,7 +731,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
             // 没有数值：可能是拉取失败，也可能是服务端暂无数据
             showQuotaStatus(getString(quota.isFailed()
                     ? R.string.quota_failed : R.string.quota_loading));
-            tvQuotaAge.setVisibility(View.GONE);
+            hideQuotaAge();
             return;
         }
         
@@ -696,14 +739,18 @@ public class SessionSettingsActivity extends AppCompatActivity {
         
         for (QuotaMeter meter : quota.getMeters()) {
             View row = getLayoutInflater().inflate(R.layout.item_quota_meter, llQuotaMeters, false);
+            ImageView ivIcon = row.findViewById(R.id.iv_meter_icon);
             TextView tvLabel = row.findViewById(R.id.tv_meter_label);
             ProgressBar pbMeter = row.findViewById(R.id.pb_meter);
             TextView tvPercent = row.findViewById(R.id.tv_meter_percent);
             
-            tvLabel.setText(meter.getLabel());
+            // 窗口图标：按窗口名区分（5h → 时钟，7d → 日历）
+            ivIcon.setImageResource(meterIcon(meter.getLabel()));
+            tvLabel.setText(getString(R.string.quota_window_label, meter.getLabel()));
             pbMeter.setProgress(meter.getPercent());
-            pbMeter.setProgressTintList(ColorStateList.valueOf(quotaColor(meter.getPercent())));
             tvPercent.setText(meter.getPercent() + "%");
+            // 超过阈值时用文字颜色提示，不改变任何额度数值的含义
+            tvPercent.setTextColor(quotaColor(meter.getPercent()));
             
             llQuotaMeters.addView(row);
         }
@@ -722,9 +769,63 @@ public class SessionSettingsActivity extends AppCompatActivity {
                 tvQuotaAge.setText(getString(R.string.quota_age_seconds, (int) seconds));
             }
             tvQuotaAge.setVisibility(View.VISIBLE);
+            ivQuotaUpdated.setVisibility(View.VISIBLE);
         } else {
-            tvQuotaAge.setVisibility(View.GONE);
+            hideQuotaAge();
         }
+    }
+    
+    /**
+     * 隐藏数据更新时间（服务端未给出 age_ms）。
+     * 只隐藏图标与文字，刷新按钮必须始终可用。
+     */
+    private void hideQuotaAge() {
+        tvQuotaAge.setVisibility(View.GONE);
+        ivQuotaUpdated.setVisibility(View.GONE);
+    }
+    
+    /**
+     * 窗口图标：按窗口名区分 —— 天级窗口（7d / day / week）用日历，其余（5h 等小时窗）用时钟
+     */
+    private int meterIcon(String label) {
+        if (label != null) {
+            String lower = label.toLowerCase();
+            if (lower.contains("d") || lower.contains("week")) {
+                return R.drawable.ic_quota_calendar;
+            }
+        }
+        return R.drawable.ic_quota_clock;
+    }
+    
+    /**
+     * 刷新中：按钮换成加载圈（占同一位置，避免布局跳动），并阻断重复点击
+     */
+    private void setQuotaRefreshing(boolean refreshing) {
+        quotaRefreshing = refreshing;
+        if (pbQuotaRefresh == null || btnQuotaRefresh == null) {
+            return;
+        }
+        pbQuotaRefresh.setVisibility(refreshing ? View.VISIBLE : View.GONE);
+        btnQuotaRefresh.setVisibility(refreshing ? View.INVISIBLE : View.VISIBLE);
+        btnQuotaRefresh.setEnabled(!refreshing);
+    }
+    
+    /**
+     * 手动刷新配额：独立刷新按钮触发
+     *
+     * force=true 跳过服务端 60s TTL，拿到该 provider 的最新快照；
+     * 已有的进度条保留在界面上，不因刷新而清空（避免闪烁）。
+     */
+    private void refreshQuota() {
+        if (quotaRefreshing) {
+            return;
+        }
+        String provider = quotaProvider != null && !quotaProvider.isEmpty()
+                ? quotaProvider : currentProvider;
+        if (apiClient == null || provider == null || provider.isEmpty()) {
+            return;
+        }
+        loadQuota(provider, true);
     }
     
     private void showQuotaStatus(String text) {
@@ -733,7 +834,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     }
     
     /**
-     * 配额进度条颜色：<70% 绿 / <90% 橙 / ≥90% 红
+     * 配额百分比文字颜色：<70% 常规 / <90% 橙 / ≥90% 红
      */
     private int quotaColor(int percent) {
         if (percent >= 90) {
@@ -742,7 +843,46 @@ public class SessionSettingsActivity extends AppCompatActivity {
         if (percent >= 70) {
             return getColor(R.color.warning);
         }
-        return getColor(R.color.success);
+        return getColor(R.color.text_primary);
+    }
+
+    // ==================== AI 设置卡片：Provider 连接状态 Badge ====================
+
+    /** 连接状态：已连接（provider 列表拉取成功） */
+    private void setAiStatusConnected() {
+        setAiStatusBadge(getString(R.string.ai_status_connected),
+                R.color.ai_status_connected_bg, R.color.ai_status_connected_text);
+    }
+
+    /** 连接状态：未连接（无账号 / 尚未开始检测） */
+    private void setAiStatusDisconnected() {
+        setAiStatusBadge(getString(R.string.ai_status_disconnected),
+                R.color.ai_status_disconnected_bg, R.color.ai_status_disconnected_text);
+    }
+
+    /** 连接状态：检测中（请求在途） */
+    private void setAiStatusChecking() {
+        setAiStatusBadge(getString(R.string.ai_status_checking),
+                R.color.ai_status_checking_bg, R.color.ai_status_checking_text);
+    }
+
+    /** 连接状态：连接异常（provider 列表拉取失败） */
+    private void setAiStatusError() {
+        setAiStatusBadge(getString(R.string.ai_status_error),
+                R.color.ai_status_error_bg, R.color.ai_status_error_text);
+    }
+
+    /**
+     * 渲染连接状态 Badge：同一个 drawable 用 tint 着色，文案与配色由调用方给出
+     */
+    private void setAiStatusBadge(String text, int bgColorRes, int textColorRes) {
+        if (tvAiStatusBadge == null) {
+            return;
+        }
+        tvAiStatusBadge.setText(text);
+        tvAiStatusBadge.setBackgroundTintList(
+                ColorStateList.valueOf(getColor(bgColorRes)));
+        tvAiStatusBadge.setTextColor(getColor(textColorRes));
     }
     
     /**
@@ -751,6 +891,8 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private void loadProviders() {
         progressBar.setVisibility(View.VISIBLE);
         tvStatus.setText(getString(R.string.loading_providers));
+        // provider 列表请求在途：连接状态先置为检测中，结果回来后再切换
+        setAiStatusChecking();
         
         apiClient.getProviders(new ApiClient.ProvidersCallback() {
             @Override
@@ -758,6 +900,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressBar.setVisibility(View.GONE);
                     tvStatus.setText("");
+                    setAiStatusConnected();
                     
                     providers = providersList;
                     providerNames.clear();
@@ -780,6 +923,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressBar.setVisibility(View.GONE);
                     tvStatus.setText(getString(R.string.load_providers_failed, error));
+                    setAiStatusError();
                     
                     // 使用默认的 provider/model 显示
                     providerNames.clear();
