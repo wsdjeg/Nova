@@ -1,13 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 刷新按钮图标（额度手动刷新） -->
+<!-- 刷新按钮图标（额度手动刷新）
+     不用 Material 官方 ic_refresh 的路径（实心圆环 + 7×7 实心楔形箭头）：
+     该按钮 ImageView 为 28dp，扣掉 padding 5dp 后实际绘制区只有 18dp，
+     官方路径里那条 7×7 的实心楔形会和圆环糊成一坨色斑，
+     与 7d 行日历图标（实心日期格）是同一类小尺寸失真问题。
+
+     改成「描边圆弧（strokeWidth 1.8）+ 小三角箭头」，圆心 (12,12)、半径 7：
+       圆弧起于 340° (18.58, 9.61)，顺时针（视觉）扫 310° 到 290° (14.39, 5.42)，
+       右上留 50° 缺口放箭头。
+       箭头底边中点即圆弧终点 (14.39, 5.42)，底边垂直于切线方向
+       （单位法向 (0.342, -0.940)），左右各延伸 2.0 → 半径覆盖 5.0 ~ 9.0，
+       比圆弧厚度（6.1 ~ 7.9）略宽，形成明显箭头。
+       顶点沿单位切向 (0.940, 0.342) 前进 3.0 → (17.21, 6.45)。
+     必须保留 android:tint：填充/描边写 #FFFFFF，颜色由 tint 统一着色，
+     这样深色模式跟随 @color/ai_icon_tint 自动变化。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="@color/ai_icon_tint">
+
+    <!-- 圆弧：stroke 描边路径，不填充。large-arc=1 sweep=1 → 顺时针扫过 310° -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M18.58,9.61 A7,7 0 1 1 14.39,5.42" />
+
+    <!-- 箭头：底边中点 (14.39,5.42) 贴在圆弧终点，尖端沿切线方向 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.65,0 3.15,0.67 4.24,1.76L12,14h7V7l-2.35,-0.65z" />
+        android:pathData="M15.08,3.54 L13.71,7.30 L17.21,6.45 Z" />
 </vector>
 
