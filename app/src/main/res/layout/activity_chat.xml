@@ -40,16 +40,71 @@
                 android:maxLines="1"
                 android:ellipsize="end" />
 
-            <!-- Line 2: Provider | Model -->
-            <TextView
-                android:id="@+id/tv_session_info"
-                android:layout_width="wrap_content"
+            <!-- Line 2: Provider | Model + 轻量级用量摘要（101.8M ⚡ 82%）
+                 用量摘要内联展示，不使用独立卡片；两者用细分隔符区分。
+                 Provider/Model 用 weight 收缩，空间不足时优先省略它，
+                 用量摘要（固定最小宽度 + tnum 等宽数字）始终保持可读，
+                 且数值更新时不会改变整行宽度。 -->
+            <LinearLayout
+                android:id="@+id/ll_session_meta"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="unknown | unknown"
-                android:textColor="#CCCCCC"
-                android:textSize="13sp"
-                android:maxLines="1"
-                android:ellipsize="middle" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/tv_session_info"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="unknown | unknown"
+                    android:textColor="#CCCCCC"
+                    android:textSize="13sp"
+                    android:maxLines="1"
+                    android:ellipsize="middle" />
+
+                <LinearLayout
+                    android:id="@+id/ll_session_usage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:visibility="gone">
+
+                    <!-- 与 Provider | Model 之间的细分隔符 -->
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="11dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="#4DFFFFFF" />
+
+                    <!-- 当前会话累计 Token 用量（tnum 等宽数字，避免流式更新抖动） -->
+                    <TextView
+                        android:id="@+id/tv_session_usage_tokens"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="58dp"
+                        android:gravity="end"
+                        android:textColor="#CCCCCC"
+                        android:textSize="13sp"
+                        android:maxLines="1"
+                        android:fontFeatureSettings="tnum" />
+
+                    <!-- 当前会话缓存命中率（⚡ 突出缓存性能指标） -->
+                    <TextView
+                        android:id="@+id/tv_session_cache_hit"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="48dp"
+                        android:gravity="end"
+                        android:textColor="#CCCCCC"
+                        android:textSize="13sp"
+                        android:maxLines="1"
+                        android:fontFeatureSettings="tnum" />
+                </LinearLayout>
+            </LinearLayout>
 
             <!-- Line 3: Cwd path -->
             <TextView

@@ -23,6 +23,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -132,6 +133,9 @@ public class ChatActivity extends AppCompatActivity {
     private TextView tvSessionTitle;
     private TextView tvSessionInfo;
     private TextView tvSessionPath;
+    private LinearLayout llSessionUsage;
+    private TextView tvSessionUsageTokens;
+    private TextView tvSessionCacheHit;
     private TextView tvLoadMore;
     private RecyclerView rvMessages;
     private EditText etMessage;
@@ -279,6 +283,9 @@ public class ChatActivity extends AppCompatActivity {
         tvSessionTitle = findViewById(R.id.tv_session_title);
         tvSessionInfo = findViewById(R.id.tv_session_info);
         tvSessionPath = findViewById(R.id.tv_session_path);
+        llSessionUsage = findViewById(R.id.ll_session_usage);
+        tvSessionUsageTokens = findViewById(R.id.tv_session_usage_tokens);
+        tvSessionCacheHit = findViewById(R.id.tv_session_cache_hit);
         tvLoadMore = findViewById(R.id.tv_load_more);
         
         currentSessionId = getIntent().getStringExtra(EXTRA_SESSION_ID);
@@ -1051,7 +1058,7 @@ public class ChatActivity extends AppCompatActivity {
             intentModel != null && !intentModel.isEmpty()) {
             currentProvider = intentProvider;
             currentModel = intentModel;
-            tvSessionInfo.setText(buildSessionInfoText());
+            updateSessionMetaDisplay();
             tvSessionPath.setText("cwd: " + (intentCwd != null ? intentCwd : ""));
             return;
         }
@@ -1059,32 +1066,72 @@ public class ChatActivity extends AppCompatActivity {
         if (localSession != null) {
             currentProvider = localSession.getProvider();
             currentModel = localSession.getModel();
-            tvSessionInfo.setText(buildSessionInfoText());
+            updateSessionMetaDisplay();
             tvSessionPath.setText("cwd: " + (localSession.getCwd() != null ? localSession.getCwd() : ""));
         }
     }
     
     /**
-     * 构建工具栏会话信息文本：provider | model · 累计 token 用量 ⚡缓存命中率
-     * 用量为 0（新会话）时省略用量部分；无缓存数据时省略 ⚡ 部分
+     * 刷新工具栏第二行：Provider | Model 与轻量级用量摘要（101.8M ⚡ 82%）
+     *
+     * 结构：tvSessionInfo 以 weight 占据剩余宽度（空间不足时先省略它），
+     * 右侧 llSessionUsage 内联展示用量（非卡片），容器内首个元素是与
+     * Provider/Model 之间的细分隔符 —— 分隔符属于容器，容器隐藏时一并消失，
+     * 不会留下孤立的分隔线。
+     *
+     * 数据全部来自当前会话的真实累计统计，本方法只负责呈现，不做任何计算。
+     * 缺失数据时逐项隐藏：总量为 0（新会话）隐藏整个用量容器；缓存命中率为 0
+     * 时把 ⚡ 项置为 invisible（占位不显示），这样 Token 数字不会因为 ⚡ 项
+     * 出现/消失而左右跳动。
      */
-    private String buildSessionInfoText() {
+    private void updateSessionMetaDisplay() {
         String provider = currentProvider != null ? currentProvider : "";
         String model = currentModel != null ? currentModel : "";
-        String info = provider + " | " + model;
-        if (usageTotalTokens > 0) {
-            info += " · " + Session.formatTokens(usageTotalTokens);
-            int cachePct = Session.cacheHitPercent(usagePromptTokens, usageCachedTokens);
-            if (cachePct > 0) {
-                info += " ⚡" + cachePct + "%";
-            }
+        tvSessionInfo.setText(provider + " | " + model);
+        
+        if (llSessionUsage == null || tvSessionUsageTokens == null || tvSessionCacheHit == null) {
+            return;
         }
-        return info;
+        
+        if (usageTotalTokens <= 0) {
+            llSessionUsage.setVisibility(View.GONE);
+            return;
+        }
+        llSessionUsage.setVisibility(View.VISIBLE);
+        tvSessionUsageTokens.setText(Session.formatTokens(usageTotalTokens));
+        
+        int cachePct = currentCacheHitPercent();
+        if (cachePct > 0) {
+            tvSessionCacheHit.setText("⚡ " + cachePct + "%");
+            tvSessionCacheHit.setContentDescription(
+                    getString(R.string.token_usage_cache_hit_rate, cachePct + "%"));
+            tvSessionCacheHit.setVisibility(View.VISIBLE);
+        } else {
+            tvSessionCacheHit.setText("");
+            tvSessionCacheHit.setContentDescription("");
+            tvSessionCacheHit.setVisibility(View.INVISIBLE);
+        }
+    }
+    
+    /**
+     * 当前会话缓存命中率（0~100 整数，无数据时为 0）
+     *
+     * 优先取 Session.getUsageCacheHitPercent() —— 会话统计的唯一权威实现；
+     * 工具栏持有的用量字段先于本地会话缓存刷新时（刚收到 GET /sessions/{id}
+     * 响应的短暂窗口），退回同一套静态实现 Session.cacheHitPercent(...)，
+     * 两者公式完全一致，不引入第二套统计逻辑。
+     */
+    private int currentCacheHitPercent() {
+        Session session = sessionManager != null ? sessionManager.getSession(currentSessionId) : null;
+        if (session != null && session.getUsageTotalTokens() > 0) {
+            return session.getUsageCacheHitPercent();
+        }
+        return Session.cacheHitPercent(usagePromptTokens, usageCachedTokens);
     }
     
     private void updateSessionInfoDisplay() {
         if (currentProvider != null && currentModel != null) {
-            tvSessionInfo.setText(buildSessionInfoText());
+            updateSessionMetaDisplay();
         } else {
             Session session = sessionManager.getSession(currentSessionId);
             if (session != null) {
@@ -1093,7 +1140,7 @@ public class ChatActivity extends AppCompatActivity {
                 usageTotalTokens = session.getUsageTotalTokens();
                 usagePromptTokens = session.getUsagePromptTokens();
                 usageCachedTokens = session.getUsageCachedTokens();
-                tvSessionInfo.setText(buildSessionInfoText());
+                updateSessionMetaDisplay();
                 tvSessionPath.setText("cwd: " + (session.getCwd() != null ? session.getCwd() : ""));
             }
         }
@@ -1116,7 +1163,7 @@ public class ChatActivity extends AppCompatActivity {
         }
         
         if (currentProvider != null && currentModel != null) {
-            tvSessionInfo.setText(buildSessionInfoText());
+            updateSessionMetaDisplay();
         }
         if (cwd != null) {
             tvSessionPath.setText("cwd: " + cwd);
@@ -1334,7 +1381,7 @@ public class ChatActivity extends AppCompatActivity {
                         if (sessionInfoUpdated) {
                             sessionManager.updateSession(localSession);
                             if (currentProvider != null && currentModel != null) {
-                                tvSessionInfo.setText(buildSessionInfoText());
+                                updateSessionMetaDisplay();
                             }
                         }
                     } else {
@@ -1344,7 +1391,7 @@ public class ChatActivity extends AppCompatActivity {
                             usagePromptTokens = session.getUsagePromptTokens();
                             usageCachedTokens = session.getUsageCachedTokens();
                             if (currentProvider != null && currentModel != null) {
-                                tvSessionInfo.setText(buildSessionInfoText());
+                                updateSessionMetaDisplay();
                             }
                         }
                     }
@@ -2238,7 +2285,7 @@ public class ChatActivity extends AppCompatActivity {
                             
                             if (updated) {
                                 sessionManager.updateSession(localSession);
-                                tvSessionInfo.setText(buildSessionInfoText());
+                                updateSessionMetaDisplay();
                             }
                         }
                     } catch (Exception e) {
