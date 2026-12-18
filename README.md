@@ -69,10 +69,13 @@ all from your phone.
 ## Features
 
 - Multi-account management with per-account color tags (unified five-color palette) and connection testing
+- Account rows with a color bar, "current" badge, live connection status badge (unknown / checking / connected / error), last-used time, and three inline actions (set current / edit / delete)
 - Account import / export in JSON for easy migration across devices
 - Session list with search, pin/unpin, swipe actions, and live session count
 - Session trash - deleted sessions land in the server-side recycle bin; browse it across all accounts, restore a snapshot, or purge it permanently
-- Session settings - edit title, provider, model, cwd, and bridge integrations on the fly
+- Session settings - edit title, provider, model, cwd, bridge integrations, and per-session reasoning effort on the fly
+- Per-session reasoning effort (`low` / `medium` / `high`, or Default to fall back to the provider's own setting), applied to the next request
+- Subscription quota display - provider-reported rolling-window meters (5h / 7d) with a manual refresh and a snapshot age hint, independent from Nova's own token usage numbers
 - Automatic model selection - choosing a provider without a model lets the server pick that provider's first available model, so a session can be configured even while the model list is still loading
 - Session-level token usage shown in the session list, the chat toolbar, and session settings (compact k/M units, plus cache hit ratio)
 - Per-request token usage badge after each assistant reply (`↑in ↓out ⚡cache%`), including rounds that used tool calls
@@ -108,7 +111,7 @@ all from your phone.
 - In-app log viewer with search, log-level filter, and partial copy
 - Server runtime log viewer via the `/logs` API
 - Dark / light / system theme modes
-- Material Design UI
+- Material Design UI with unified Material cards in session settings
 
 ## Quick Start
 
@@ -161,10 +164,28 @@ No configuration file is needed - everything is set up inside the app.
 | Action | How |
 | ------ | --- |
 | Add account | Account management -> FAB button -> fill in URL, API key, color -> Test -> Save |
-| Set default | Tap an account in the list |
-| Edit / Delete | Long-press an account |
+| Set default | Tap the row, or tap the star button on the right of the row |
+| Edit | Tap the pencil button, or long-press a row |
+| Delete | Tap the trash button on the right of the row |
 | Import | Account management -> menu -> **Import** (select a JSON file) |
 | Export | Account management -> menu -> **Export** (saves a JSON file) |
+
+Every row uses one uniform three-line layout (the current account looks exactly
+like the others - it is only marked, never laid out differently):
+
+| Part | Content |
+| ---- | ------- |
+| Left edge | 4dp color bar with the account's tag color (account color > global setting) |
+| Line 1 | Account name + badge group: **current account** badge and **connection status** badge |
+| Line 2 | Server URL |
+| Line 3 | Last-used time (shown for every account, relative under 24h, `MM-dd` afterwards) |
+| Right side | Three buttons - star (set as current; solid and disabled on the current account), pencil (edit), trash (delete) |
+
+Connection status is probed by the page, not stored persistently: when the list
+is loaded or changes, each account is tested once with `GET /sessions`
+(`ServerApi#testConnection`) and the result is rendered into the badge -
+checking / connected / error. An untouched account shows no badge at all, and
+the badge group collapses so the name can use the full row width.
 
 ### Session management
 
@@ -173,7 +194,9 @@ No configuration file is needed - everything is set up inside the app.
 | View sessions | Open the app - sessions are sorted by last message time, pinned first |
 | Search | Tap the search icon in the session list toolbar |
 | Create session | FAB button in the session list |
-| Session settings | Chat -> menu -> **Settings** (edit title / provider / model / cwd / bridge) |
+| Session settings | Chat -> menu -> **Settings** (title / provider / model / cwd / bridge / reasoning effort) |
+| Reasoning effort | Session settings -> **Reasoning Effort** spinner (Default / Low / Medium / High) |
+| Subscription quota | Session settings -> **Subscription Quota** card (5h / 7d meters + refresh button) |
 | Pin / Unpin | Swipe right to pin, swipe left to unpin (or use session settings) |
 | Delete session | Chat -> menu -> **Delete session** (or long-press in the list) |
 | Clear session | Chat -> menu -> **Clear session** |
@@ -185,6 +208,50 @@ If the provider's model list has not finished loading on the server yet, the mod
 shows a loading placeholder - saving is still allowed, and the server picks the provider's
 first available model for you. The resolved model is read back afterwards, so the session
 info always shows the model actually in use.
+
+#### Reasoning effort
+
+The Reasoning Effort spinner offers only three portable levels plus a fallback,
+and maps one-to-one onto `PUT /session/:id/reasoning`:
+
+| Spinner entry | Sent value | Effect |
+| ------------- | ---------- | ------ |
+| Default | JSON `null` | Clear the stored value so the request uses the provider's own default depth |
+| Low | `"low"` | Ask the model to think briefly |
+| Medium | `"medium"` | Balanced |
+| High | `"high"` | Ask the model to think the longest |
+
+The server stores the string verbatim and lets each provider map it to its own
+`reasoning_effort`; levels a provider does not understand are silently ignored
+instead of failing the request. The value is persisted locally per session
+(`Session.reasoningEffort`, written by `SessionManager`) and is also read back
+from the session detail and from the SSE snapshot, so the spinner always shows
+what the server is actually using. A change is refused with `409` while the
+session is generating - stop generation first.
+
+#### Subscription quota
+
+Session settings also shows a **Subscription Quota** card. It is a completely
+separate data source from Nova's token usage numbers: the provider itself
+reports rolling-window allowances (e.g. `5h` and `7d`), and Nova renders each
+window as one row - a window icon (clock for `5h`, calendar for `7d`), the
+window label, a horizontal meter, and the percentage.
+
+- The quota is fetched for the session's current provider: once when the page
+  opens and again - forced - whenever the provider changes.
+- The server polls the provider asynchronously, so the first response is often
+  `refreshing: true` with no meters yet. Nova retries shortly after (a small
+  bounded number of attempts) instead of showing an empty card.
+- The refresh button re-fetches with `refresh=true`, bypassing the server's 60s
+  TTL. While a refresh is in flight, the button turns into a small progress
+  ring.
+- Next to the refresh button the card shows how old the snapshot is
+  (`data from N seconds / minutes ago`). If the last fetch failed but an older
+  snapshot exists, the meters stay visible together with a stale-data hint
+  instead of being wiped.
+- A provider that does not report quota (`supported: false`), and a server that
+  does not implement the endpoint at all (404) hide the whole card - no error is
+  shown, because that is a normal configuration, not a failure.
 
 ### Session trash
 
@@ -390,10 +457,12 @@ All requests are authenticated via the `X-API-Key` header.
 | `/session/:id/provider` | PUT | Update session provider (omit `model` to auto-select the first available model) |
 | `/session/:id/model` | PUT | Update session model |
 | `/session/:id/cwd` | PUT | Update session working directory |
+| `/session/:id/reasoning` | PUT | Update session reasoning effort (`low` / `medium` / `high`, or `null` to clear) |
 | `/session/:id/pin` | PUT | Pin / unpin a session |
 | `/session/:id/stop` | POST | Stop AI generation |
 | `/session/:id/clear` | POST | Clear session messages |
 | `/session/:id/retry` | POST | Retry the last message |
+| `/quota` | GET | Subscription quota snapshot per provider (supports `provider` / `refresh`) |
 | `/session?id={session_id}` | GET | HTML preview page |
 | `/messages?session={session_id}` | GET | Get messages (supports `since` / `limit` / `last`) |
 | `/sessions/:id/stream` | GET | SSE stream of the session's in-progress (not yet persisted) reply |
@@ -421,6 +490,41 @@ the resolved value back in the response. Nova relies on this to configure a sess
 whose provider still has an empty model list (the list is loaded asynchronously on the
 server), then reads the session back to display the model actually in use.
 
+`PUT /session/:id/reasoning` takes `{ "reasoning_effort": "low" | "medium" | "high" | null }`.
+Only those three portable levels are sent. Clearing the value has several equivalent
+spellings on the server (`null`, empty string, `off` / `none` / `default`); Nova always
+sends JSON `null`, which lets the provider fall back to its own default thinking depth.
+The server stores the raw string and each provider decides whether to forward it as
+`reasoning_effort` - unknown levels are silently ignored. Responses: `204` ok,
+`400` malformed JSON or unknown level, `404` session missing, `409` session is currently
+generating.
+
+`GET /quota` returns per-provider subscription quota snapshots:
+
+```json
+{
+  "providers": {
+    "anthropic": {
+      "supported": true,
+      "meters": [{ "label": "5h", "percent": 30 }, { "label": "7d", "percent": 12 }],
+      "label": "Claude",
+      "age_ms": 12400,
+      "refreshing": false,
+      "failed": false
+    }
+  }
+}
+```
+
+Query parameters: `provider=<name>` restricts the response to one provider;
+`refresh=true` bypasses the server's 60s cache. The upstream request is
+asynchronous, so the first response is commonly `meters: null` with
+`refreshing: true` and the client has to ask again shortly after. Nova maps
+`supported: false` and a 404 from an older server to "hide the whole quota card"
+rather than an error message. Each meter's `percent` is 0..100 and its direction
+(used vs. remaining) is defined by the provider; Nova renders it as-is, matching
+the pills shown in the Neovim statusline.
+
 Reasoning models expose a second text channel. `GET /messages` returns
 `reasoning_content` on assistant messages (absent or empty for models that do not
 reason), and the SSE frames carry the same field: `snapshot` holds the reasoning
@@ -441,9 +545,9 @@ Nova/
 │   ├── ChatActivity.java              # Chat screen (in-session search, skills popup, token usage)
 │   ├── ChatUploadHelper.java          # Image upload helper (batch upload, progress)
 │   ├── ChatVoiceHelper.java           # Voice recognition helper (Vosk + system fallback)
-│   ├── SessionSettingsActivity.java   # Session settings (title / provider / model / cwd / bridge)
+│   ├── SessionSettingsActivity.java   # Session settings (title / provider / model / cwd / bridge / reasoning effort / quota)
 │   ├── SettingsActivity.java          # App settings (theme / language / WeChat login)
-│   ├── AccountManagerActivity.java    # Account list
+│   ├── AccountManagerActivity.java    # Account list (connection probing, default / edit / delete)
 │   ├── AccountEditActivity.java       # Account editor
 │   ├── AboutActivity.java             # About + in-app update checker
 │   ├── LogViewerActivity.java         # In-app log viewer (search, level filter, partial copy)
@@ -464,10 +568,11 @@ Nova/
 │   │   ├── ChatApi.java               # Send message (POST /)
 │   │   ├── MessageApi.java            # Message fetch, pagination, delete, in-session search
 │   │   ├── ProviderApi.java           # Provider / skill list endpoints
+│   │   ├── QuotaApi.java              # Subscription quota snapshot (GET /quota)
 │   │   ├── ServerApi.java             # Server logs, connection test, HTML preview
 │   │   ├── SessionActionApi.java      # Stop / clear / retry session actions
 │   │   ├── SessionApi.java            # Session list / create / delete / detail
-│   │   ├── SessionSettingsApi.java    # Title / provider / model / cwd / pin updates
+│   │   ├── SessionSettingsApi.java    # Title / provider / model / cwd / pin / reasoning updates
 │   │   ├── StreamSubscription.java    # SSE subscription (GET /sessions/:id/stream, auto-reconnect)
 │   │   ├── TrashApi.java              # Session trash (list / restore / purge)
 │   │   ├── UploadApi.java             # Image upload + upload directory settings
@@ -477,7 +582,7 @@ Nova/
 │   ├── SessionManager.java            # Session persistence & drafts
 │   ├── AccountManager.java            # Account persistence & import/export
 │   ├── SettingsManager.java           # Settings & theme management
-│   ├── Session.java                   # Session model
+│   ├── Session.java                   # Session model (incl. reasoningEffort)
 │   ├── Message.java                   # Message model (content / reasoning_content / tool calls)
 │   ├── ChatMessage.java               # Chat message DTO (top-level)
 │   ├── ChatStreamHelper.java          # SSE stream buffer for the current session (text + reasoning + tool calls)
@@ -488,6 +593,8 @@ Nova/
 │   ├── ToolCallFunction.java          # Tool call function DTO (top-level)
 │   ├── ToolCallState.java             # Tool call state DTO (top-level)
 │   ├── Provider.java                  # Provider DTO (top-level)
+│   ├── ProviderQuota.java             # Subscription quota snapshot for one provider (top-level)
+│   ├── QuotaMeter.java                # Single quota window ("5h 30%") (top-level)
 │   ├── Skill.java                     # Skill DTO (top-level)
 │   ├── UsageStats.java                # Usage stats aggregate model (provider -> model -> record)
 │   ├── UsageRecord.java               # Single provider / model usage record
@@ -496,7 +603,7 @@ Nova/
 │   ├── QRCodeUtils.java               # QR code generation (ZXing)
 │   ├── SessionAdapter.java            # Session list adapter (swipe, pin)
 │   ├── MessageAdapter.java            # Message adapter (DiffUtil, fingerprints, reasoning cards, usage badges)
-│   ├── AccountAdapter.java            # Account list adapter
+│   ├── AccountAdapter.java            # Account list adapter (color bar, badges, row actions)
 │   ├── SkillAdapter.java              # Skills autocomplete popup adapter
 │   ├── TagColorPicker.java            # Shared account tag color picker (five-color palette)
 │   ├── VoskSpeechRecognizer.java      # Offline speech recognition
@@ -507,9 +614,9 @@ Nova/
 │   ├── TimeUtils.java                 # Time formatting
 │   └── NovaApplication.java           # Application entry
 ├── app/src/main/res/
-│   ├── layout/                        # 36 layout XMLs (incl. item_reasoning.xml)
+│   ├── layout/                        # 39 layout XMLs (incl. item_reasoning.xml, item_quota_meter.xml)
 │   ├── menu/                          # 11 menu XMLs
-│   ├── drawable/                      # 49 drawable resources (incl. reasoning_bg.xml)
+│   ├── drawable/                      # 70 drawable resources (incl. reasoning_bg.xml, quota_meter_progress.xml)
 │   ├── values/                        # colors, strings, themes
 │   ├── values-en/                     # English string resources
 │   ├── values-night/                  # dark theme overrides
@@ -565,6 +672,9 @@ Nova/
 - [x] Share from other apps (images / text)
 - [x] WeChat login (in-app QR code)
 - [x] Bridge (integration) settings
+- [x] Per-session reasoning effort (low / medium / high, Default falls back to the provider)
+- [x] Provider subscription quota display (5h / 7d meters with manual refresh and snapshot age)
+- [x] Account rows with connection status badges and inline actions (set current / edit / delete)
 - [x] Auto model selection when a provider is set without a model
 - [x] In-app update checker
 - [x] Multi-language support (Chinese / English)

@@ -21,9 +21,9 @@ app/src/main/java/net/wsdjeg/nova/
 ├── ChatUploadHelper.java             # Image upload helper (batch, progress)
 ├── ChatVoiceHelper.java              # Voice recognition helper (Vosk + system fallback)
 ├── ChatStreamHelper.java             # SSE buffer for the in-progress reply (content + reasoning + tool calls)
-├── SessionSettingsActivity.java      # Session settings (title / provider / model / cwd / bridge)
+├── SessionSettingsActivity.java      # Session settings (title / provider / model / cwd / bridge / reasoning effort / quota)
 ├── SettingsActivity.java             # App settings (theme / language / WeChat login)
-├── AccountManagerActivity.java       # Account list
+├── AccountManagerActivity.java       # Account list (connection probing, default / edit / delete)
 ├── AccountEditActivity.java          # Account editor
 ├── AboutActivity.java                # About + update checker
 ├── LogViewerActivity.java            # In-app log viewer
@@ -35,13 +35,14 @@ app/src/main/java/net/wsdjeg/nova/
 ├── api/                              # HTTP API modules (split from ApiClient, each under 500 lines)
 │   ├── ApiConfig.java                # Per-account base URL / API key holder
 │   ├── BridgeApi.java                # Bridge / integration endpoints
-│   ├── ChatApi.java                 # Send message (POST /)
+│   ├── ChatApi.java                  # Send message (POST /)
 │   ├── MessageApi.java               # Message fetch / pagination / delete / search
 │   ├── ProviderApi.java              # Provider / skill list endpoints
+│   ├── QuotaApi.java                 # Subscription quota snapshot (GET /quota)
 │   ├── ServerApi.java                # Server logs / connection test / HTML preview
 │   ├── SessionActionApi.java         # Stop / clear / retry session actions
 │   ├── SessionApi.java               # Session list / create / delete / detail
-│   ├── SessionSettingsApi.java       # Title / provider / model / cwd / pin updates
+│   ├── SessionSettingsApi.java       # Title / provider / model / cwd / pin / reasoning updates
 │   ├── StreamSubscription.java       # SSE subscription (auto-reconnect)
 │   ├── TrashApi.java                 # Session trash (list / restore / purge)
 │   ├── UploadApi.java                # Image upload + upload directory
@@ -49,18 +50,20 @@ app/src/main/java/net/wsdjeg/nova/
 │   └── WeChatApi.java                # WeChat login status / credentials
 ├── ApiClient.java                    # HTTP API facade (delegates to api/ modules)
 ├── SettingsManager.java              # Settings management
-├── SessionManager.java               # Session management
+├── SessionManager.java               # Session management (persists reasoning_effort)
 ├── AccountManager.java               # Account management
-├── Session.java                      # Session model
+├── Session.java                      # Session model (incl. reasoningEffort)
 ├── Message.java                      # Message model (content / reasoning_content / tool calls)
 ├── ChatMessage.java                  # Chat message DTO
 ├── MessageUsage.java                 # Per-request token usage model
 ├── StreamEvent.java                  # SSE frame DTO (snapshot / delta / tool_call / partial / done)
-├── StreamSnapshot.java               # SSE snapshot entry (in-progress state, incl. reasoning)
+├── StreamSnapshot.java               # SSE snapshot entry (in-progress state, incl. reasoning / reasoning_effort)
 ├── ToolCall.java                     # Tool call DTO
 ├── ToolCallFunction.java             # Tool call function DTO
 ├── ToolCallState.java                # Tool call state DTO
 ├── Provider.java                     # Provider DTO
+├── ProviderQuota.java                # Subscription quota snapshot for one provider
+├── QuotaMeter.java                   # Single quota window ("5h 30%")
 ├── Skill.java                        # Skill DTO
 ├── UsageStats.java                   # Usage stats aggregate model
 ├── UsageRecord.java                  # Single provider / model usage record
@@ -69,7 +72,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── WeChatLoginResult.java            # WeChat login result model
 ├── SessionAdapter.java               # Session list adapter (swipe, pin)
 ├── MessageAdapter.java               # Message adapter (DiffUtil, fingerprints, reasoning cards, usage badges)
-├── AccountAdapter.java               # Account list adapter
+├── AccountAdapter.java               # Account list adapter (color bar, badges, row actions)
 ├── SkillAdapter.java                 # Skills autocomplete popup adapter
 ├── LogAdapter.java                   # Log viewer list adapter
 ├── ServerLogAdapter.java             # Server runtime log adapter
@@ -132,6 +135,58 @@ Rules to keep when touching this code path:
 - DiffUtil comparison for `ReasoningItem` must include the "still thinking" flag,
   otherwise the title will not switch from `thinking…` to `thinking`.
 
+### Reasoning Effort & Subscription Quota
+
+Both live in `SessionSettingsActivity` (Material cards) and are independent of
+Nova's own token usage numbers:
+
+```
+PUT /session/:id/reasoning   {"reasoning_effort": "low"|"medium"|"high"|null}
+      SessionSettingsApi#setSessionReasoningEffort
+      null (the "Default" spinner entry) clears it -> provider default depth
+      204 ok / 400 unknown level / 404 no session / 409 session generating
+      level is cached on Session.reasoningEffort (persisted by SessionManager)
+      and re-seeded from session detail + StreamSnapshot.reasoningEffort
+
+GET /quota[?provider=<name>][&refresh=true]
+      QuotaApi#getQuota -> ProviderQuota (supported / meters / label /
+      age_ms / refreshing / failed) + QuotaMeter (label + percent)
+      server polls upstream asynchronously: first reply is often
+      refreshing=true with meters=null -> short delayed retry
+      refresh=true bypasses the server's 60s TTL
+      supported=false OR 404 (older server)  -> hide the whole quota card
+      failed=true with stale meters          -> keep meters, show stale hint
+```
+
+Rules to keep when touching this code path:
+
+- Never treat `supported: false` / 404 as an error to show; the card is simply hidden.
+- Each meter renders through `item_quota_meter.xml` (icon / label / ProgressBar /
+  percent, fixed column widths) so the 5h and 7d rows stay aligned; the icon is
+  picked by window name (`ic_quota_clock` for `5h`, `ic_quota_calendar` otherwise).
+- `QuotaMeter.percent` direction (used vs. remaining) is provider-defined - do
+  not invert it; keep rendering identical to the Neovim statusline pill.
+
+### Account Row Layout (`AccountAdapter` / `item_account.xml`)
+
+One uniform three-line row for every account (the current account is only
+marked, never laid out differently):
+
+| Part | Content |
+|------|---------|
+| Left edge | 4dp color bar - account tag color (account color > global setting) |
+| Line 1 | Name + badge group: current-account badge, connection-status badge |
+| Line 2 | Server URL |
+| Line 3 | Last-used time (relative under 24h, `MM-dd` afterwards) |
+| Right | Star (set current; solid + disabled on the current account), pencil (edit), trash (delete) |
+
+Connection status is not persisted: `AccountManagerActivity` probes every account
+once with `ServerApi#testConnection` (`GET /sessions`) on load / list change and
+pushes the result into `AccountAdapter#setConnectionStatus` (`STATUS_UNKNOWN` /
+`STATUS_CHECKING` / `STATUS_CONNECTED` / `STATUS_ERROR`). `STATUS_UNKNOWN` hides
+the badge, and the badge group collapses to `GONE` when both badges are hidden so
+the name can span the full row.
+
 ---
 
 ## Development Rules
@@ -164,7 +219,7 @@ Forbidden operations: replace, insert, delete (cause line number misalignment an
 
 - One `.java` file contains at most ONE public top-level class.
 - When promoting a package-private class to `public`, you MUST split it into a separate file **in the same commit**.
-- Project convention: **one class per file** (see `Message.java`, `Session.java`, `Account.java`, `ToolCall.java`, `ToolCallFunction.java`, `ToolCallState.java`).
+- Project convention: **one class per file** (see `Message.java`, `Session.java`, `Account.java`, `ToolCall.java`, `ToolCallFunction.java`, `ToolCallState.java`, `ProviderQuota.java`, `QuotaMeter.java`).
 - Before creating or modifying a class declaration, verify that file name, class name, and visibility all match.
 
 Violating this rule causes `javac` errors like:
@@ -361,7 +416,7 @@ When starting a new development cycle:
 
 ## Resource Files
 
-`res/layout/` (36 files)
+`res/layout/` (39 files)
 - activity_chat.xml, activity_session_list.xml, activity_session_settings.xml
 - activity_settings.xml, activity_account_manager.xml, activity_account_edit.xml
 - activity_about.xml, activity_weixin_login.xml, activity_log_viewer.xml
@@ -372,6 +427,7 @@ When starting a new development cycle:
 - item_bridge.xml, item_time_separator.xml, item_about_link.xml
 - item_skill.xml, item_skill_status.xml, item_log_entry.xml, item_server_log.xml
 - item_trash.xml, item_usage_record.xml
+- item_quota_meter.xml, item_selector_spinner.xml, item_selector_dropdown.xml
 - dialog_account.xml, dialog_download_progress.xml, dialog_update_info.xml
 - dialog_voice_input.xml
 
@@ -381,7 +437,7 @@ When starting a new development cycle:
 - settings_menu.xml, log_viewer_menu.xml, server_log_menu.xml
 - usage_stats_menu.xml
 
-`res/drawable/` (49 files)
+`res/drawable/` (70 files)
 - Bubble / card backgrounds: ai_message_bg.xml, user_message_bg.xml, error_message_bg.xml
 - tool_call_bg.xml, tool_result_bg.xml, reasoning_bg.xml, notice_message_bg.xml
 - about_card_bg.xml, about_icon_bg.xml, usage_record_bg.xml, trash_snapshot_bg.xml
@@ -390,10 +446,16 @@ When starting a new development cycle:
 - Tags / chips: account_tag_bg.xml, provider_tag_bg.xml, builtin_tag_bg.xml
 - session_count_bg.xml, session_icon_bg.xml, color_selector_bg.xml
 - skills_popup_bg.xml
+- Quota card: quota_meter_progress.xml, quota_hint_bg.xml, ai_selector_bg.xml
+- ai_status_badge_bg.xml, cache_hit_badge_bg.xml, token_usage_progress.xml
 - Icons: ic_launcher*.xml, ic_about_*.xml, ic_add.xml, ic_arrow_back.xml
 - ic_arrow_down.xml, ic_chevron_down.xml, ic_chevron_up.xml, ic_close.xml
 - ic_more_vert_white.xml, ic_mic.xml, ic_voice_wave.xml, ic_send.xml, ic_stop.xml
-- ic_search_white.xml, ic_save_white.xml, ic_pin.xml
+- ic_search_white.xml, ic_save_white.xml, ic_pin.xml, ic_copy.xml, ic_info.xml
+- ic_account_star.xml, ic_account_star_border.xml, ic_account_edit.xml, ic_account_delete.xml
+- ic_ai_robot.xml, ic_card_bridge.xml, ic_card_session.xml, ic_card_usage.xml
+- ic_quota_clock.xml, ic_quota_calendar.xml, ic_quota_refresh.xml, ic_quota_updated.xml
+- ic_selector_arrow.xml
 - ic_trash_restore.xml, ic_trash_delete.xml
 - Other values: colors.xml, strings.xml, themes.xml (values/), values-en/, values-night/
 
@@ -407,4 +469,9 @@ When starting a new development cycle:
 4. Dark mode is supported (values-night/).
 5. Reasoning (`reasoning_content`) is a separate channel from `content` - see
    "Reasoning Content Data Flow" above before touching message rendering.
+6. Subscription quota (`GET /quota`) and reasoning effort
+   (`PUT /session/:id/reasoning`) are independent from Nova's local token usage
+   counters - see "Reasoning Effort & Subscription Quota" above.
+7. Account row structure and the connection-status probe are described under
+   "Account Row Layout" - keep `AccountAdapter` and `item_account.xml` in sync.
 
