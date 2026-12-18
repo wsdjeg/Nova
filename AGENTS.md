@@ -49,7 +49,7 @@ app/src/main/java/net/wsdjeg/nova/
 │   ├── UsageStatsApi.java            # Usage stats query / clear
 │   └── WeChatApi.java                # WeChat login status / credentials
 ├── ApiClient.java                    # HTTP API facade (delegates to api/ modules)
-├── SettingsManager.java              # Settings management
+├── SettingsManager.java              # Settings management (+ per-account provider display-name cache)
 ├── SessionManager.java               # Session management (persists reasoning_effort)
 ├── AccountManager.java               # Account management
 ├── Session.java                      # Session model (incl. reasoningEffort)
@@ -61,7 +61,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── ToolCall.java                     # Tool call DTO
 ├── ToolCallFunction.java             # Tool call function DTO
 ├── ToolCallState.java                # Tool call state DTO
-├── Provider.java                     # Provider DTO
+├── Provider.java                     # Provider DTO (name / displayName / models)
 ├── ProviderQuota.java                # Subscription quota snapshot for one provider
 ├── QuotaMeter.java                   # Single quota window ("5h 30%")
 ├── Skill.java                        # Skill DTO
@@ -78,6 +78,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── ServerLogAdapter.java             # Server runtime log adapter
 ├── UsageStatsAdapter.java            # Usage stats list adapter
 ├── TrashAdapter.java                 # Trash list adapter
+├── ProviderLabelAdapter.java         # Provider spinner adapter (renders display_name, keeps module name)
 ├── QRCodeUtils.java                  # QR code generation (ZXing)
 ├── VoskSpeechRecognizer.java         # Offline speech recognition
 ├── MarkdownUtils.java                # Markdown preprocessing
@@ -186,6 +187,44 @@ pushes the result into `AccountAdapter#setConnectionStatus` (`STATUS_UNKNOWN` /
 `STATUS_CHECKING` / `STATUS_CONNECTED` / `STATUS_ERROR`). `STATUS_UNKNOWN` hides
 the badge, and the badge group collapses to `GONE` when both badges are hidden so
 the name can span the full row.
+
+### Provider Display Name (`display_name`)
+
+`GET /providers` returns an optional `display_name` next to each module `name`.
+The **module name stays the primary key on every path**: it is what a session
+stores, what `api_key` / key rotation / quota cache are keyed by, what
+`PUT /session/:id/provider` expects, and what `GET /quota?provider=` takes.
+`display_name` only affects rendering.
+
+```
+GET /providers ──► ProviderApi#getProviders parses display_name
+                   Provider(name, displayName, models) -> getDisplayName()
+                   falls back to the module name when absent / empty
+Provider.toDisplayNameMap(providers) -> Map<module, display> (differing entries only)
+      SettingsManager#saveProviderDisplayNames(accountId, map)
+      SettingsManager#getProviderDisplayName(accountId, module)
+      cache is per account, 10 min TTL (SettingsManager#isProviderDisplayNamesStale)
+```
+
+The three rendering points all redraw the module name through that cache:
+
+| Location | How |
+|----------|-----|
+| Session list row, line 2 | `SessionAdapter` -> `settingsManager.getProviderDisplayName(accountId, provider)` |
+| Chat toolbar `provider \| model` | `ChatActivity#updateSessionMetaDisplay()` |
+| Session settings Provider spinner | `ProviderLabelAdapter` (data list keeps module names) |
+
+Rules to keep when touching this code path:
+
+- Never write a display name back into `Session.provider`, a spinner data list, or any
+  request parameter - only the adapter's rendered text changes.
+- `ProviderLabelAdapter` keeps `providerNames` as module names, so
+  `providerNames.get(position)` stays a valid value for `PUT /session/:id/provider`
+  and `GET /quota?provider=`.
+- `SettingsManager` stores only entries whose display name differs from the module name,
+  so a server without `display_name` keeps the cache empty and falls back naturally.
+- A failed `GET /providers` must degrade silently to the module name; the display-name
+  cache never blocks, retries, or shows an error.
 
 ---
 
@@ -474,4 +513,6 @@ When starting a new development cycle:
    counters - see "Reasoning Effort & Subscription Quota" above.
 7. Account row structure and the connection-status probe are described under
    "Account Row Layout" - keep `AccountAdapter` and `item_account.xml` in sync.
+8. Provider `display_name` is render-only; the module name stays the primary key on
+   every path - see "Provider Display Name" above before changing any provider text.
 

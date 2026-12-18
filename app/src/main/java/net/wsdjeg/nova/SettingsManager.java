@@ -6,6 +6,11 @@ import android.content.SharedPreferences;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.Map;
+
 public class SettingsManager {
     private static final String PREFS_NAME = "ChatAppSettings";
     private static final String KEY_URL = "url";
@@ -18,6 +23,12 @@ public class SettingsManager {
     private static final String KEY_DEFAULT_PROVIDER = "default_provider";
     private static final String KEY_DEFAULT_MODEL = "default_model";
     private static final String KEY_UPLOAD_PATH_PREFIX = "upload_path_";
+    // provider 展示名缓存：provider_labels_<accountId> 存 JSON（模块名 -> 展示名），
+    // provider_labels_ts_<accountId> 存最近一次拉取时间戳
+    private static final String KEY_PROVIDER_LABELS_PREFIX = "provider_labels_";
+    private static final String KEY_PROVIDER_LABELS_TS_PREFIX = "provider_labels_ts_";
+    /** 展示名缓存有效期：provider 列表几乎不变，10 分钟内不重复拉取 */
+    private static final long PROVIDER_LABELS_TTL_MS = 10 * 60 * 1000L;
     
     // 主题模式常量
     public static final int THEME_SYSTEM = 0;
@@ -59,6 +70,75 @@ public class SettingsManager {
         prefs.edit()
             .putString(KEY_SESSION, session)
             .apply();
+    }
+
+    // ==================== Provider 展示名（display_name）====================
+
+    /**
+     * 保存某个账号的 provider 展示名映射（模块名 -> 展示名）
+     *
+     * 只写入真正有变化（展示名非空且与模块名不同）的条目：没有声明 display_name
+     * 的 provider 不落盘，渲染时查不到就自然回退到模块名，缓存因此始终很小。
+     */
+    public void saveProviderDisplayNames(String accountId, Map<String, String> labels) {
+        String key = KEY_PROVIDER_LABELS_PREFIX + safeAccountId(accountId);
+        JSONObject json = new JSONObject();
+        if (labels != null) {
+            for (Map.Entry<String, String> entry : labels.entrySet()) {
+                String name = entry.getKey();
+                String label = entry.getValue();
+                if (name == null || name.isEmpty() || label == null || label.isEmpty()
+                        || label.equals(name)) {
+                    continue;
+                }
+                try {
+                    json.put(name, label);
+                } catch (JSONException ignored) {
+                }
+            }
+        }
+        prefs.edit()
+            .putString(key, json.toString())
+            .putLong(KEY_PROVIDER_LABELS_TS_PREFIX + safeAccountId(accountId),
+                    System.currentTimeMillis())
+            .apply();
+    }
+
+    /**
+     * 取 provider 的展示名
+     *
+     * 该账号的缓存里有这条记录时返回展示名，否则原样返回模块名 —— 调用方拿到的
+     * 永远是"可以显示的文字"，不需要自己兜底。模块名仍是所有接口的主键。
+     *
+     * @param accountId    provider 所属账号（不同服务器的 provider 列表互相独立）
+     * @param providerName provider 模块名
+     */
+    public String getProviderDisplayName(String accountId, String providerName) {
+        if (providerName == null || providerName.isEmpty()) {
+            return providerName != null ? providerName : "";
+        }
+        String raw = prefs.getString(KEY_PROVIDER_LABELS_PREFIX + safeAccountId(accountId), "");
+        if (raw == null || raw.isEmpty()) {
+            return providerName;
+        }
+        try {
+            String label = new JSONObject(raw).optString(providerName, "");
+            return label.isEmpty() ? providerName : label;
+        } catch (JSONException e) {
+            return providerName;
+        }
+    }
+
+    /**
+     * 该账号的 provider 展示名缓存是否已经过期（从未拉取过也算过期）
+     */
+    public boolean isProviderDisplayNamesStale(String accountId) {
+        long ts = prefs.getLong(KEY_PROVIDER_LABELS_TS_PREFIX + safeAccountId(accountId), 0L);
+        return System.currentTimeMillis() - ts > PROVIDER_LABELS_TTL_MS;
+    }
+
+    private static String safeAccountId(String accountId) {
+        return accountId != null ? accountId : "";
     }
     
     /**

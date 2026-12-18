@@ -74,6 +74,7 @@ all from your phone.
 - Session list with search, pin/unpin, swipe actions, and live session count
 - Session trash - deleted sessions land in the server-side recycle bin; browse it across all accounts, restore a snapshot, or purge it permanently
 - Session settings - edit title, provider, model, cwd, bridge integrations, and per-session reasoning effort on the fly
+- Provider display names - `GET /providers` may expose a `display_name` per provider; the session list, the chat toolbar and the Provider spinner render it while the module name stays the value used by every request
 - Per-session reasoning effort (`low` / `medium` / `high`, or Default to fall back to the provider's own setting), applied to the next request
 - Subscription quota display - provider-reported rolling-window meters (5h / 7d) with a manual refresh and a snapshot age hint, independent from Nova's own token usage numbers
 - Automatic model selection - choosing a provider without a model lets the server pick that provider's first available model, so a session can be configured even while the model list is still loading
@@ -605,6 +606,7 @@ Nova/
 │   ├── MessageAdapter.java            # Message adapter (DiffUtil, fingerprints, reasoning cards, usage badges)
 │   ├── AccountAdapter.java            # Account list adapter (color bar, badges, row actions)
 │   ├── SkillAdapter.java              # Skills autocomplete popup adapter
+│   ├── ProviderLabelAdapter.java      # Provider spinner adapter (renders display_name, keeps module name)
 │   ├── TagColorPicker.java            # Shared account tag color picker (five-color palette)
 │   ├── VoskSpeechRecognizer.java      # Offline speech recognition
 │   ├── MarkdownUtils.java             # Markdown preprocessing

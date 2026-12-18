@@ -259,8 +259,14 @@ public class SessionSettingsActivity extends AppCompatActivity {
         providerModelsMap = new HashMap<>();
         
         // Provider / Model 选择器共用同一份 item 布局，视觉完全一致
-        providerAdapter = new ArrayAdapter<>(this,
-            R.layout.item_selector_spinner, providerNames);
+        // Provider 选择器只把"画出来的文字"换成展示名（display_name），
+        // 列表里的数据仍是模块名 —— providerNames.get(position) 会被写进会话、
+        // 提交给 PUT /session/:id/provider，并作为 GET /quota?provider= 的参数。
+        providerAdapter = new ProviderLabelAdapter(this,
+            R.layout.item_selector_spinner, providerNames,
+            name -> settingsManager != null
+                    ? settingsManager.getProviderDisplayName(accountId, name)
+                    : name);
         providerAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerProvider.setAdapter(providerAdapter);
         
@@ -942,6 +948,13 @@ public class SessionSettingsActivity extends AppCompatActivity {
                     for (Provider provider : providers) {
                         providerNames.add(provider.name);
                         providerModelsMap.put(provider.name, provider.models);
+                    }
+                    
+                    // 顺手刷新该账号的展示名缓存：本页已经拿到 display_name，
+                    // 会话列表 / 聊天页顶部就能直接复用，不必各自再请求一次
+                    if (settingsManager != null) {
+                        settingsManager.saveProviderDisplayNames(accountId,
+                                Provider.toDisplayNameMap(providers));
                     }
                     
                     providerAdapter.notifyDataSetChanged();

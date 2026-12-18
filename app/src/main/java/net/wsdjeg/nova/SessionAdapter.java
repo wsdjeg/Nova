@@ -95,14 +95,20 @@ public class SessionAdapter extends RecyclerView.Adapter<SessionAdapter.SessionV
         holder.textTitle.setText(session.getTitle());
         
         // 第二行：provider | model | token用量（用量为 0 时不显示）
+        // provider 显示服务端声明的展示名（display_name），未声明时回退到模块名；
+        // 会话里保存的 provider 与所有接口参数仍是模块名，这里只影响这一行文字
+        if (settingsManager == null) {
+            settingsManager = new SettingsManager(holder.itemView.getContext());
+        }
         String provider = session.getProvider();
+        String providerLabel = settingsManager.getProviderDisplayName(session.getAccountId(), provider);
         String model = session.getModel();
         String usage = session.getFormattedUsage();
         String info = "";
-        if (provider != null && !provider.isEmpty() && model != null && !model.isEmpty()) {
-            info = provider + " | " + model;
-        } else if (provider != null && !provider.isEmpty()) {
-            info = provider;
+        if (providerLabel != null && !providerLabel.isEmpty() && model != null && !model.isEmpty()) {
+            info = providerLabel + " | " + model;
+        } else if (providerLabel != null && !providerLabel.isEmpty()) {
+            info = providerLabel;
         } else if (model != null && !model.isEmpty()) {
             info = model;
         }

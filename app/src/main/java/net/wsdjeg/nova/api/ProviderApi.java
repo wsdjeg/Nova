@@ -71,6 +71,8 @@ public class ProviderApi {
                     for (int i = 0; i < jsonArray.length(); i++) {
                         JSONObject providerObj = jsonArray.getJSONObject(i);
                         String name = providerObj.optString("name", "");
+                        // 展示名（可选）：只影响渲染层，模块名 name 才是所有接口的主键
+                        String displayName = providerObj.optString("display_name", "").trim();
                         JSONArray modelsArray = providerObj.optJSONArray("models");
 
                         if (!name.isEmpty()) {
@@ -80,7 +82,7 @@ public class ProviderApi {
                                     models.add(modelsArray.getString(j));
                                 }
                             }
-                            providers.add(new Provider(name, models));
+                            providers.add(new Provider(name, displayName, models));
                         }
                     }
 
@@ -155,6 +157,8 @@ public class ProviderApi {
                     for (int i = 0; i < jsonArray.length(); i++) {
                         JSONObject providerObj = jsonArray.getJSONObject(i);
                         String name = providerObj.optString("name", "");
+                        // 展示名（可选）：只影响渲染层，模块名 name 才是所有接口的主键
+                        String displayName = providerObj.optString("display_name", "").trim();
                         JSONArray modelsArray = providerObj.optJSONArray("models");
 
                         if (!name.isEmpty()) {
@@ -164,7 +168,7 @@ public class ProviderApi {
                                     models.add(modelsArray.getString(j));
                                 }
                             }
-                            providers.add(new Provider(name, models));
+                            providers.add(new Provider(name, displayName, models));
                         }
                     }
 

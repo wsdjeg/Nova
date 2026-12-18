@@ -349,6 +349,10 @@ public class ChatActivity extends AppCompatActivity {
         apiClient = new ApiClient(baseUrl, apiKey);
         apiClient.setSession(currentSessionId);
         
+        // 先把 provider 展示名缓存刷新一次（过期才真的发请求）：
+        // 工具栏第二行显示的是展示名，缓存未就绪时先回落模块名，拉到后再重绘
+        refreshProviderDisplayNames();
+        
         uploadHelper = new ChatUploadHelper(this, apiClient, settingsManager);
         uploadHelper.setSessionId(currentSessionId);
         
@@ -1085,9 +1089,14 @@ public class ChatActivity extends AppCompatActivity {
      * 出现/消失而左右跳动。
      */
     private void updateSessionMetaDisplay() {
+        // provider 显示服务端声明的展示名（display_name），未声明时回退到模块名。
+        // currentProvider 本身仍是模块名 —— 它会被传给会话设置页与所有接口调用。
         String provider = currentProvider != null ? currentProvider : "";
+        String providerLabel = settingsManager != null
+                ? settingsManager.getProviderDisplayName(accountId, provider)
+                : provider;
         String model = currentModel != null ? currentModel : "";
-        tvSessionInfo.setText(provider + " | " + model);
+        tvSessionInfo.setText(providerLabel + " | " + model);
         
         if (llSessionUsage == null || tvSessionUsageTokens == null || tvSessionCacheHit == null) {
             return;
@@ -1129,6 +1138,40 @@ public class ChatActivity extends AppCompatActivity {
         return Session.cacheHitPercent(usagePromptTokens, usageCachedTokens);
     }
     
+    /**
+     * 刷新 provider 展示名缓存（GET /providers）
+     *
+     * 展示名只影响渲染层：缓存未过期时不发请求；拉回后按账号写入
+     * SettingsManager（10 分钟 TTL），并重绘工具栏第二行。
+     * 失败时静默保留旧缓存 —— 渲染层查不到展示名就回落模块名，不阻断任何功能。
+     */
+    private void refreshProviderDisplayNames() {
+        if (apiClient == null || settingsManager == null) {
+            return;
+        }
+        if (!settingsManager.isProviderDisplayNamesStale(accountId)) {
+            return;
+        }
+        apiClient.getProviders(new ApiClient.ProvidersCallback() {
+            @Override
+            public void onSuccess(List<Provider> providers) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    settingsManager.saveProviderDisplayNames(accountId,
+                            Provider.toDisplayNameMap(providers));
+                    updateSessionMetaDisplay();
+                });
+            }
+
+            @Override
+            public void onError(String error) {
+                Log.d(TAG, "provider display names unavailable: " + error);
+            }
+        });
+    }
+
     private void updateSessionInfoDisplay() {
         if (currentProvider != null && currentModel != null) {
             updateSessionMetaDisplay();

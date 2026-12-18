@@ -491,7 +491,54 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
         
         for (Account account : accounts) {
             refreshSessionsFromServer(account);
+            refreshProviderDisplayNames(account);
         }
+    }
+    
+    /**
+     * 刷新某个账号的 provider 展示名缓存（GET /providers）
+     *
+     * 会话列表只能从 /sessions 拿到 provider 模块名，要显示展示名（display_name）
+     * 就必须先拿到该账号的 provider 列表。缓存有 10 分钟 TTL，
+     * isProviderDisplayNamesStale() 未过期时直接返回，因此 5 秒一次自动刷新
+     * 不会造成请求风暴。拿到新映射后重绘列表，已渲染的行立刻换成展示名。
+     *
+     * 拉取失败时静默保留旧缓存：渲染层查不到展示名会回落模块名，
+     * 不应该因为展示名拿不到就在会话列表上弹任何错误。
+     */
+    private void refreshProviderDisplayNames(Account account) {
+        if (account == null || settingsManager == null) {
+            return;
+        }
+        final String accountId = account.getId();
+        if (!settingsManager.isProviderDisplayNamesStale(accountId)) {
+            return;
+        }
+        String baseUrl = account.getUrl();
+        String apiKey = account.getApiKey();
+        if (baseUrl == null || baseUrl.isEmpty() || apiKey == null || apiKey.isEmpty()) {
+            return;
+        }
+        
+        ApiClient accountApiClient = new ApiClient(baseUrl, apiKey);
+        accountApiClient.getProviders(new ApiClient.ProvidersCallback() {
+            @Override
+            public void onSuccess(List<Provider> providers) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    settingsManager.saveProviderDisplayNames(accountId,
+                            Provider.toDisplayNameMap(providers));
+                    adapter.notifyDataSetChanged();
+                });
+            }
+            
+            @Override
+            public void onError(String error) {
+                // 静默降级：没有展示名时第二行回落到模块名
+            }
+        });
     }
     
     /**
