@@ -1,5 +1,8 @@
 package net.wsdjeg.nova;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
@@ -21,6 +24,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import com.google.android.material.card.MaterialCardView;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -67,6 +71,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     
     private Toolbar toolbar;
     private TextView tvSessionId;
+    private ImageView btnCopySessionId;
     private EditText etTitle;
     private EditText etCwd;
     private EditText etUploadPath;
@@ -76,8 +81,8 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private ProgressBar progressBar;
     private TextView tvStatus;
     
-    // Token 用量卡片（数据卡片，与表单配置项区分）
-    private LinearLayout llTokenUsageCard;
+    // Token 用量卡片（卡片外壳是 MaterialCardView，与其它卡片外观一致）
+    private MaterialCardView llTokenUsageCard;
     private TextView tvTokenTotal;
     private TextView tvTokenInput;
     private TextView tvTokenOutput;
@@ -99,6 +104,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private TextView tvAiStatusBadge;
     private ImageView ivProviderArrow;
     private ImageView ivModelArrow;
+    private ImageView ivEffortArrow;
 
     // 配额刷新中标记：防止重复点击，同时驱动刷新按钮与加载圈的切换
     private boolean quotaRefreshing = false;
@@ -214,6 +220,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         getSupportActionBar().setTitle(R.string.title_session_settings);
         
         tvSessionId = findViewById(R.id.tv_session_id);
+        btnCopySessionId = findViewById(R.id.btn_copy_session_id);
         etTitle = findViewById(R.id.et_title);
         etCwd = findViewById(R.id.et_cwd);
         etUploadPath = findViewById(R.id.et_upload_path);
@@ -240,10 +247,11 @@ public class SessionSettingsActivity extends AppCompatActivity {
         btnQuotaRefresh = findViewById(R.id.btn_quota_refresh);
         ivQuotaUpdated = findViewById(R.id.iv_quota_updated);
 
-        // AI 设置卡片头部 + 两个选择器的下拉箭头
+        // AI 设置卡片头部 + 三个选择器的下拉箭头
         tvAiStatusBadge = findViewById(R.id.tv_ai_status_badge);
         ivProviderArrow = findViewById(R.id.iv_provider_arrow);
         ivModelArrow = findViewById(R.id.iv_model_arrow);
+        ivEffortArrow = findViewById(R.id.iv_effort_arrow);
         
         // 初始化 Spinner adapters
         providerNames = new ArrayList<>();
@@ -264,6 +272,10 @@ public class SessionSettingsActivity extends AppCompatActivity {
         // 下拉箭头：点击等同于点击 Spinner（箭头本身不拦截触摸，交给 Spinner 处理）
         ivProviderArrow.setOnClickListener(v -> spinnerProvider.performClick());
         ivModelArrow.setOnClickListener(v -> spinnerModel.performClick());
+        ivEffortArrow.setOnClickListener(v -> spinnerReasoningEffort.performClick());
+
+        // 会话 ID 复制按钮：把完整 ID 放进剪贴板（界面上 ID 过长会中间省略）
+        btnCopySessionId.setOnClickListener(v -> copySessionIdToClipboard());
 
         // 额度刷新按钮：独立触发一次强制拉取（force=true 跳过服务端 60s TTL）
         btnQuotaRefresh.setOnClickListener(v -> refreshQuota());
@@ -279,8 +291,8 @@ public class SessionSettingsActivity extends AppCompatActivity {
             getString(R.string.reasoning_effort_high)
         };
         ArrayAdapter<String> effortAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, new ArrayList<>(Arrays.asList(effortLabels)));
-        effortAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            R.layout.item_selector_spinner, new ArrayList<>(Arrays.asList(effortLabels)));
+        effortAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerReasoningEffort.setAdapter(effortAdapter);
         spinnerReasoningEffort.setSelection(0);
         
@@ -346,9 +358,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
         
         currentBridges = new ArrayList<>();
         bridgePlatformAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item,
+            R.layout.item_selector_spinner,
             new ArrayList<>(Arrays.asList(AVAILABLE_PLATFORMS)));
-        bridgePlatformAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        bridgePlatformAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerBridgePlatform.setAdapter(bridgePlatformAdapter);
         
         btnBridgeAdd.setOnClickListener(v -> {
@@ -377,9 +389,30 @@ public class SessionSettingsActivity extends AppCompatActivity {
         return true;
     }
     
+    /**
+     * 复制会话 ID 到剪贴板。
+     *
+     * 界面上 ID 过长时会中间省略（ellipsize="middle"），这里始终复制完整值，
+     * 因此不能直接用 tvSessionId.getText()。
+     */
+    private void copySessionIdToClipboard() {
+        if (sessionId == null || sessionId.isEmpty()) {
+            return;
+        }
+        ClipboardManager clipboard =
+                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.session_id_caption), sessionId));
+        Toast.makeText(this, getString(R.string.session_id_copied), Toast.LENGTH_SHORT).show();
+    }
+    
     private void loadSessionInfo() {
         // 显示会话基本信息
-        tvSessionId.setText(getString(R.string.session_id_label, sessionId));
+        // 会话 ID：标签已是独立一行（session_id_caption），这里只放裸 ID，
+        // 过长时由 TextView 的 ellipsize="middle" 中间省略，复制按钮始终取完整值。
+        tvSessionId.setText(sessionId != null ? sessionId : "");
         etCwd.setText(cwd != null ? cwd : "");
         etTitle.setText(title != null ? title : "");
         originalCwd = cwd;

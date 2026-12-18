@@ -87,8 +87,6 @@
     <color name="trash_snapshot_text">#FFB74D</color>
 
     <!-- Token usage card (session settings) -->
-    <color name="token_usage_card_bg">#1C2733</color>
-    <color name="token_usage_card_stroke">#2A3A4D</color>
     <color name="cache_hit_badge_bg">#1B3A1E</color>
     <color name="cache_hit_badge_text">#66BB6A</color>
     <color name="cache_hit_track">#2E3A46</color>

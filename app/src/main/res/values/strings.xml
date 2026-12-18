@@ -260,7 +260,8 @@
 
     <!-- Session settings -->
     <string name="session_info">会话信息</string>
-    <string name="session_id_label">会话 ID: %s</string>
+    <string name="session_id_caption">会话 ID</string>
+    <string name="session_id_copied">会话 ID 已复制</string>
     <!-- Token usage card -->
     <string name="token_usage_title">Token 用量</string>
     <string name="token_usage_total_caption">总 Token</string>

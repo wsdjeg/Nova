@@ -261,7 +261,8 @@
 
     <!-- Session settings -->
     <string name="session_info">Session Info</string>
-    <string name="session_id_label">Session ID: %s</string>
+    <string name="session_id_caption">Session ID</string>
+    <string name="session_id_copied">Session ID copied</string>
     <!-- Token usage card -->
     <string name="token_usage_title">Token Usage</string>
     <string name="token_usage_total_caption">Total Tokens</string>
