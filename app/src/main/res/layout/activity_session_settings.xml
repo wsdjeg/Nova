@@ -48,18 +48,25 @@
                 android:textColor="?android:attr/textColorSecondary"
                 android:layout_marginBottom="8dp" />
             
-            <!-- Token usage card (hidden when no usage data) -->
+            <!-- Token 用量卡片（紧凑版，无用量数据时整体隐藏）
+                 设计：头部一行（标题 + 缓存命中率徽标），下面三列并排（总 / 输入 / 输出，
+                 标签 11sp + 数值 15sp），最后一行缓存命中数值与进度条同行。
+                 旧版是「32sp 大号总量 + 独立说明行 + 双列 + 独占一段缓存行」，高度约 220dp，
+                 现在压到约 100dp，只保留数值层级差异，不再用超大字号占位。 -->
             <LinearLayout
                 android:id="@+id/ll_token_usage_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:background="@drawable/token_usage_card_bg"
-                android:padding="16dp"
-                android:layout_marginBottom="16dp"
+                android:paddingStart="12dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="10dp"
+                android:layout_marginBottom="12dp"
                 android:visibility="gone">
                 
-                <!-- 卡片头部：标题 + 缓存命中率 Badge -->
+                <!-- 卡片头部：标题 + 缓存命中率徽标 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -71,46 +78,28 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/token_usage_title"
-                        android:textSize="13sp"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
                     
                     <TextView
                         android:id="@+id/tv_cache_hit_badge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/cache_hit_badge_bg"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         android:textStyle="bold"
                         android:fontFamily="monospace"
                         android:textColor="@color/cache_hit_badge_text"
                         android:maxLines="1" />
                 </LinearLayout>
                 
-                <!-- 总 Token 数量 -->
-                <TextView
-                    android:id="@+id/tv_token_total"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:textSize="32sp"
-                    android:fontFamily="monospace"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:maxLines="1" />
-                
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/token_usage_total_caption"
-                    android:textSize="12sp"
-                    android:textColor="?android:attr/textColorSecondary" />
-                
-                <!-- 输入 / 输出：双列布局 -->
+                <!-- 三列统计：总 Token / 输入 / 输出 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:layout_marginTop="14dp">
+                    android:layout_marginTop="8dp">
                     
                     <LinearLayout
                         android:layout_width="0dp"
@@ -121,8 +110,34 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:text="@string/token_usage_total_caption"
+                            android:textSize="11sp"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:maxLines="1" />
+                        
+                        <TextView
+                            android:id="@+id/tv_token_total"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:fontFamily="monospace"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+                    </LinearLayout>
+                    
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:orientation="vertical">
+                        
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
                             android:text="@string/token_usage_input"
-                            android:textSize="12sp"
+                            android:textSize="11sp"
                             android:textColor="?android:attr/textColorSecondary"
                             android:maxLines="1" />
                         
@@ -130,8 +145,7 @@
                             android:id="@+id/tv_token_input"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:fontFamily="monospace"
                             android:textColor="?android:attr/textColorPrimary"
                             android:maxLines="1" />
@@ -141,14 +155,14 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="8dp"
                         android:orientation="vertical">
                         
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/token_usage_output"
-                            android:textSize="12sp"
+                            android:textSize="11sp"
                             android:textColor="?android:attr/textColorSecondary"
                             android:maxLines="1" />
                         
@@ -156,37 +170,37 @@
                             android:id="@+id/tv_token_output"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:fontFamily="monospace"
                             android:textColor="?android:attr/textColorPrimary"
                             android:maxLines="1" />
                     </LinearLayout>
                 </LinearLayout>
                 
-                <!-- 缓存命中：独占一行 + 进度条 -->
+                <!-- 缓存命中：数值与进度条共用一行，进度条吃掉剩余宽度 -->
                 <LinearLayout
                     android:id="@+id/ll_token_cached"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:layout_marginTop="14dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="8dp"
                     android:visibility="gone">
                     
                     <TextView
-                        android:layout_width="match_parent"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/token_usage_cached"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         android:textColor="?android:attr/textColorSecondary"
                         android:maxLines="1" />
                     
                     <TextView
                         android:id="@+id/tv_token_cached"
-                        android:layout_width="match_parent"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textSize="16sp"
+                        android:layout_marginStart="6dp"
+                        android:textSize="12sp"
                         android:fontFamily="monospace"
                         android:textColor="?android:attr/textColorPrimary"
                         android:maxLines="1" />
@@ -196,9 +210,10 @@
                     <ProgressBar
                         android:id="@+id/pb_cache_hit"
                         style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="6dp"
-                        android:layout_marginTop="8dp"
+                        android:layout_width="0dp"
+                        android:layout_height="4dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
                         android:max="100"
                         android:progressDrawable="@drawable/token_usage_progress"
                         android:progressTint="@color/success"
