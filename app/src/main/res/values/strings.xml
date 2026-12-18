@@ -233,7 +233,8 @@
     <string name="no_accounts_hint">点击右下方 + 添加账号</string>
     <string name="add_account">添加账号</string>
     <string name="default_account">默认账号</string>
-    <string name="set_default_account">设为默认账号</string>
+    <string name="account_current_badge">当前</string>
+    <string name="set_default_account">设为当前账号</string>
     <string name="edit_account">编辑账号</string>
     <string name="just_used">刚刚使用</string>
     <string name="minutes_ago">%d分钟前</string>

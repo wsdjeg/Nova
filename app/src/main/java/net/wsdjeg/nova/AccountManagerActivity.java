@@ -14,46 +14,53 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import org.json.JSONArray;
-import org.json.JSONObject;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import net.wsdjeg.nova.api.ServerApi;
 
 /**
  * 账号管理页面
  * 显示所有账号列表，支持添加、编辑、删除账号
  * 添加功能通过右下角 FAB 按钮实现
+ *
+ * 每一行的三个按钮（见 item_account.xml）：
+ *   星标 → 设为当前账号（已是当前账号时实心并禁用）
+ *   铅笔 → 编辑账号
+ *   垃圾桶 → 删除账号
+ *
+ * 连接状态：进入页面 / 账号列表变化时对每个账号探测一次
+ * （ServerApi#testConnection，GET /sessions），结果写到适配器的徽标上。
  */
 public class AccountManagerActivity extends AppCompatActivity implements AccountAdapter.OnAccountClickListener {
-    
+
     public static final String EXTRA_ACCOUNT_ID = "account_id";
     private static final int REQUEST_ADD_ACCOUNT = 1;
     private static final int REQUEST_EDIT_ACCOUNT = 2;
-    
+
     private RecyclerView recyclerView;
     private AccountAdapter adapter;
     private LinearLayout emptyView;
     private AccountManager accountManager;
-    
+
     // 导出文件选择器
     private ActivityResultLauncher<String> exportLauncher;
     // 导入文件选择器
     private ActivityResultLauncher<String[]> importLauncher;
-    
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_account_manager);
-        
+
         accountManager = AccountManager.getInstance(this);
-        
+
         initLaunchers();
         initViews();
         loadAccounts();
     }
-    
+
     /**
      * 初始化文件选择器
      */
@@ -67,7 +74,7 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
                 }
             }
         );
-        
+
         // 导入文件选择器
         importLauncher = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
@@ -78,48 +85,88 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
             }
         );
     }
-    
+
     private void initViews() {
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         getSupportActionBar().setTitle(R.string.title_account_manager);
-        
+
         recyclerView = findViewById(R.id.recycler_accounts);
         emptyView = findViewById(R.id.empty_view);
-        
+
         adapter = new AccountAdapter(this);
         adapter.setOnAccountClickListener(this);
         adapter.setAccounts(new ArrayList<>());
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         recyclerView.setAdapter(adapter);
-        
+
         // FAB 添加按钮
         findViewById(R.id.fab_add_account).setOnClickListener(v -> {
             Intent intent = new Intent(this, AccountEditActivity.class);
             startActivityForResult(intent, REQUEST_ADD_ACCOUNT);
         });
     }
-    
+
     private void loadAccounts() {
         List<Account> accounts = accountManager.getAccounts();
         adapter.setAccounts(accounts);
-        
+
         if (accounts.isEmpty()) {
             emptyView.setVisibility(View.VISIBLE);
             recyclerView.setVisibility(View.GONE);
         } else {
             emptyView.setVisibility(View.GONE);
             recyclerView.setVisibility(View.VISIBLE);
+            checkAllConnections(accounts);
         }
     }
-    
+
+    /**
+     * 对列表里尚未探测过的账号发起连接探测
+     * 已在探测中 / 已出结果的账号不重复请求
+     */
+    private void checkAllConnections(List<Account> accounts) {
+        for (Account account : accounts) {
+            if (account == null) {
+                continue;
+            }
+            String id = account.getId();
+            if (id == null || !adapter.isStatusUnknown(id)) {
+                continue;
+            }
+            checkConnection(account);
+        }
+    }
+
+    /**
+     * 探测单个账号的连接状态
+     * GET /sessions 成功 → 已连接；失败 → 连接异常
+     */
+    private void checkConnection(Account account) {
+        final String accountId = account.getId();
+        adapter.setConnectionStatus(accountId, AccountAdapter.STATUS_CHECKING);
+
+        String url = account.getUrl();
+        ServerApi.testConnection(url, account.getApiKey(), new ApiClient.ApiCallback() {
+            @Override
+            public void onSuccess(String response) {
+                adapter.setConnectionStatus(accountId, AccountAdapter.STATUS_CONNECTED);
+            }
+
+            @Override
+            public void onError(String error) {
+                adapter.setConnectionStatus(accountId, AccountAdapter.STATUS_ERROR);
+            }
+        });
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         loadAccounts();
     }
-    
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -127,13 +174,13 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
             loadAccounts();
         }
     }
-    
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.account_manager_menu, menu);
         return true;
     }
-    
+
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
@@ -149,7 +196,7 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
         }
         return super.onOptionsItemSelected(item);
     }
-    
+
     /**
      * 导出账号到 JSON 文件
      */
@@ -159,24 +206,24 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
             Toast.makeText(this, getString(R.string.no_accounts_to_export), Toast.LENGTH_SHORT).show();
             return;
         }
-        
+
         // 使用 Storage Access Framework 让用户选择保存位置
         String fileName = "nova_accounts_" + System.currentTimeMillis() + ".json";
         exportLauncher.launch(fileName);
     }
-    
+
     /**
      * 将账号导出到指定文件
      */
     private void exportAccountsToFile(Uri uri) {
         try {
             String json = accountManager.toJson();
-            
+
             if (json == null) {
                 Toast.makeText(this, getString(R.string.export_failed_no_data), Toast.LENGTH_SHORT).show();
                 return;
             }
-            
+
             try (OutputStream os = getContentResolver().openOutputStream(uri)) {
                 if (os != null) {
                     os.write(json.getBytes("UTF-8"));
@@ -189,7 +236,7 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
             e.printStackTrace();
         }
     }
-    
+
     /**
      * 从 JSON 文件导入账号
      */
@@ -197,7 +244,7 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
         // 使用 Storage Access Framework 让用户选择文件
         importLauncher.launch(new String[]{"application/json", "text/*"});
     }
-    
+
     /**
      * 从指定文件导入账号
      */
@@ -213,29 +260,45 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
                     }
                 }
             }
-            
+
             String json = sb.toString();
             int importedCount = accountManager.importFromJson(json);
-            
+
             loadAccounts();
             Toast.makeText(this, getString(R.string.import_success, importedCount), Toast.LENGTH_SHORT).show();
-            
+
         } catch (Exception e) {
             Toast.makeText(this, getString(R.string.import_failed, e.getMessage()), Toast.LENGTH_SHORT).show();
             e.printStackTrace();
         }
     }
-    
+
     // ========== AccountAdapter.OnAccountClickListener ==========
-    
+
     @Override
     public void onAccountClick(Account account) {
-        // 点击账号，设为默认账号
+        // 点击账号，设为当前账号
+        setAsCurrentAccount(account);
+    }
+
+    @Override
+    public void onDefaultClick(Account account) {
+        // 星标按钮，设为当前账号
+        setAsCurrentAccount(account);
+    }
+
+    /**
+     * 将账号设为当前（默认）账号并提示
+     */
+    private void setAsCurrentAccount(Account account) {
+        if (account.isDefault()) {
+            return;
+        }
         accountManager.setDefaultAccount(account.getId());
         loadAccounts();
         Toast.makeText(this, getString(R.string.set_as_default, account.getDisplayName()), Toast.LENGTH_SHORT).show();
     }
-    
+
     @Override
     public void onAccountLongClick(Account account) {
         // 长按账号，编辑
@@ -243,7 +306,7 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
         intent.putExtra(EXTRA_ACCOUNT_ID, account.getId());
         startActivityForResult(intent, REQUEST_EDIT_ACCOUNT);
     }
-    
+
     @Override
     public void onEditClick(Account account) {
         // 编辑按钮，编辑账号
@@ -251,7 +314,7 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
         intent.putExtra(EXTRA_ACCOUNT_ID, account.getId());
         startActivityForResult(intent, REQUEST_EDIT_ACCOUNT);
     }
-    
+
     @Override
     public void onDeleteClick(Account account) {
         // 删除账号
@@ -259,3 +322,4 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
         loadAccounts();
     }
 }
+

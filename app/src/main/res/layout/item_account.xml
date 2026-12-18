@@ -1,116 +1,183 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+账号列表条目（AccountManagerActivity）
+
+布局说明（所有账号行结构完全一致，当前账号不再特殊排布）：
+
+  左侧 4dp 色条：账号标签颜色（账号自定义颜色 > 全局设置），
+                 与 SessionAdapter / TrashAdapter 的账号标签取色逻辑一致
+  第一行：账号名称 + 徽标组（当前账号 / 连接状态）
+  第二行：服务器地址
+  第三行：最后使用时间（所有账号都显示，包括当前账号）
+  右侧：三个操作按钮（设为当前账号 / 编辑 / 删除），整行等高居中
+
+徽标组刻意用可整体 GONE 的容器：名称的 end 锚定容器 start，
+容器 GONE 时靠 goneMarginEnd=0 让名称贴到按钮左侧；否则名称直接锚在
+某个可隐藏的徽标上，徽标一隐一显会让名称与另一个徽标重叠。
+-->
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:padding="16dp"
-    android:gravity="center_vertical"
+    android:minHeight="72dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="4dp"
+    android:paddingBottom="10dp"
     android:background="?attr/selectableItemBackground">
 
-    <!-- Status indicator -->
+    <!-- 左侧账号颜色条（颜色在代码里按账号标签颜色着色） -->
+    <View
+        android:id="@+id/account_color_bar"
+        android:layout_width="4dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginBottom="14dp"
+        android:background="@color/primary"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- 右侧操作区：设为当前账号 / 编辑 / 删除 -->
     <LinearLayout
+        android:id="@+id/account_actions"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:gravity="center_horizontal"
-        android:layout_marginEnd="16dp">
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
 
-        <!-- Default status dot -->
-        <View
-            android:id="@+id/account_status_dot"
-            android:layout_width="12dp"
-            android:layout_height="12dp"
-            android:background="@drawable/session_icon_bg" />
+        <!-- 设为当前账号（星标：已是当前账号时实心并禁用） -->
+        <ImageButton
+            android:id="@+id/account_default_button"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/set_default_account"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_account_star_border"
+            android:tint="@color/primary" />
 
-        <!-- Last used time -->
-        <TextView
-            android:id="@+id/account_last_used"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textSize="11sp"
-            android:textColor="@color/text_secondary"
-            android:layout_marginTop="4dp"
-            android:text="@string/yesterday" />
+        <!-- 编辑账号 -->
+        <ImageButton
+            android:id="@+id/account_edit_button"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/edit_account"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_account_edit"
+            android:tint="@color/text_secondary" />
+
+        <!-- 删除账号 -->
+        <ImageButton
+            android:id="@+id/account_delete_button"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/delete_account"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_account_delete"
+            android:tint="@color/error" />
 
     </LinearLayout>
 
-    <!-- Account info -->
-    <LinearLayout
+    <!-- 第一行：账号名称 -->
+    <TextView
+        android:id="@+id/account_name"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_marginStart="12dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:textColor="@color/text_primary"
+        app:layout_constraintEnd_toStartOf="@id/account_badges"
+        app:layout_constraintStart_toEndOf="@id/account_color_bar"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_goneMarginEnd="8dp" />
 
-        <!-- Account name -->
+    <!-- 徽标组：当前账号徽标 + 连接状态徽标（都隐藏时整组 GONE） -->
+    <LinearLayout
+        android:id="@+id/account_badges"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_marginEnd="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/account_name"
+        app:layout_constraintEnd_toStartOf="@id/account_actions"
+        app:layout_constraintTop_toTopOf="@id/account_name">
+
+        <!-- 当前账号徽标 -->
         <TextView
-            android:id="@+id/account_name"
+            android:id="@+id/account_badge_current"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Home"
-            android:textSize="16sp"
-            android:textColor="@color/text_primary"
-            android:textStyle="bold" />
+            android:background="@drawable/ai_status_badge_bg"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="1dp"
+            android:text="@string/account_current_badge"
+            android:textColor="@color/ai_status_checking_text"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
-        <!-- Server address -->
+        <!-- 连接状态徽标 -->
         <TextView
-            android:id="@+id/account_url"
+            android:id="@+id/account_badge_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="192.168.1.100"
-            android:textSize="13sp"
-            android:textColor="@color/text_secondary"
-            android:layout_marginTop="2dp" />
-
-        <!-- Status label -->
-        <TextView
-            android:id="@+id/account_status_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/default_account"
-            android:textSize="11sp"
-            android:textColor="@color/primary"
-            android:layout_marginTop="4dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/ai_status_badge_bg"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="1dp"
+            android:text="@string/ai_status_disconnected"
+            android:textColor="@color/ai_status_disconnected_text"
+            android:textSize="10sp"
+            android:textStyle="bold"
             android:visibility="gone" />
 
     </LinearLayout>
 
-    <!-- Action buttons -->
-    <LinearLayout
-        android:layout_width="wrap_content"
+    <!-- 第二行：服务器地址 -->
+    <TextView
+        android:id="@+id/account_url"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textSize="13sp"
+        android:textColor="@color/text_secondary"
+        app:layout_constraintEnd_toStartOf="@id/account_actions"
+        app:layout_constraintStart_toEndOf="@id/account_color_bar"
+        app:layout_constraintTop_toBottomOf="@id/account_name" />
 
-        <!-- Set default button -->
-        <ImageButton
-            android:id="@+id/account_default_button"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@android:drawable/ic_menu_agenda"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/set_default_account"
-            android:padding="8dp" />
+    <!-- 第三行：最后使用时间（所有账号都显示，含当前账号） -->
+    <TextView
+        android:id="@+id/account_last_used"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textSize="11sp"
+        android:textColor="@color/text_hint"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/account_actions"
+        app:layout_constraintStart_toEndOf="@id/account_color_bar"
+        app:layout_constraintTop_toBottomOf="@id/account_url" />
 
-        <!-- Edit button -->
-        <ImageButton
-            android:id="@+id/account_edit_button"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@android:drawable/ic_menu_edit"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/edit_account"
-            android:padding="8dp" />
-
-        <!-- Delete button -->
-        <ImageButton
-            android:id="@+id/account_delete_button"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@android:drawable/ic_menu_delete"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/delete_account"
-            android:padding="8dp" />
-
-    </LinearLayout>
-
-</LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>
 

@@ -234,7 +234,8 @@
     <string name="no_accounts_hint">Tap the + button below to add an account</string>
     <string name="add_account">Add Account</string>
     <string name="default_account">Default</string>
-    <string name="set_default_account">Set as default account</string>
+    <string name="account_current_badge">Current</string>
+    <string name="set_default_account">Set as current account</string>
     <string name="edit_account">Edit Account</string>
     <string name="just_used">Just used</string>
     <string name="minutes_ago">%d min ago</string>
