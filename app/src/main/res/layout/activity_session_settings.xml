@@ -30,14 +30,18 @@
             android:padding="16dp">
             
             <!-- ==== 本页四张卡片（会话信息 / Token 用量 / AI 设置 / 集成）====
-                 外观参数完全一致，新增卡片请照抄，不要另起一套背景色 / 圆角 / 内边距：
+                 外观参数要求一致，新增卡片请照抄，不要另起一套背景色 / 圆角 / 内边距：
                    MaterialCardView: cardBackgroundColor=@color/ai_card_bg
                                      cardCornerRadius=14dp, cardElevation=2dp
                                      strokeColor=@color/ai_selector_stroke, strokeWidth=1dp
                    内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
                    卡片头部: 20dp 图标 + 15sp 粗体标题 (+ 右侧徽标)
                    字段标签: 12sp 次要色, marginTop 14dp, marginBottom 6dp
-                   输入框 / 选择器: 48dp 高, 背景 @drawable/ai_selector_bg, 14sp 文字 -->
+                   输入框 / 选择器: 48dp 高, 背景 @drawable/ai_selector_bg, 14sp 文字
+                 例外：卡片 1（会话信息）只有 4 个"标签 + 输入框"堆叠、没有其他内容，
+                 纵向过长，因此采用紧凑尺寸：卡片上下内边距 10dp / 12dp，
+                 字段标签 marginTop 8dp / marginBottom 4dp，输入框 44dp 高。
+                 背景 / 圆角 / 描边 / 头部图标与标题（20dp + 15sp 粗体）仍与其它卡片一致。 -->
             
             <!-- ==== 卡片 1：会话信息 ====
                  把会话 ID（带复制按钮）、会话标题、工作目录、上传路径收进同一张卡片。
@@ -58,9 +62,9 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:paddingStart="14dp"
-                    android:paddingTop="12dp"
+                    android:paddingTop="10dp"
                     android:paddingEnd="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="12dp">
                     
                     <!-- 卡片头部：图标 + 标题 -->
                     <LinearLayout
@@ -92,8 +96,8 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:layout_marginBottom="6dp"
+                        android:layout_marginTop="8dp"
+                        android:layout_marginBottom="4dp"
                         android:text="@string/session_id_caption"
                         android:textSize="12sp"
                         android:textColor="?android:attr/textColorSecondary"
@@ -119,9 +123,9 @@
                         
                         <ImageView
                             android:id="@+id/btn_copy_session_id"
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:padding="6dp"
+                            android:layout_width="28dp"
+                            android:layout_height="28dp"
+                            android:padding="5dp"
                             android:layout_marginStart="4dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:scaleType="fitCenter"
@@ -133,8 +137,8 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:layout_marginBottom="6dp"
+                        android:layout_marginTop="8dp"
+                        android:layout_marginBottom="4dp"
                         android:text="@string/session_title"
                         android:textSize="12sp"
                         android:textColor="?android:attr/textColorSecondary"
@@ -143,7 +147,7 @@
                     <EditText
                         android:id="@+id/et_title"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="44dp"
                         android:hint="@string/session_title_hint"
                         android:textSize="14sp"
                         android:gravity="center_vertical"
@@ -159,8 +163,8 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:layout_marginBottom="6dp"
+                        android:layout_marginTop="8dp"
+                        android:layout_marginBottom="4dp"
                         android:text="@string/cwd"
                         android:textSize="12sp"
                         android:textColor="?android:attr/textColorSecondary"
@@ -169,7 +173,7 @@
                     <EditText
                         android:id="@+id/et_cwd"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="44dp"
                         android:hint="@string/cwd_hint"
                         android:textSize="14sp"
                         android:gravity="center_vertical"
@@ -184,8 +188,8 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:layout_marginBottom="6dp"
+                        android:layout_marginTop="8dp"
+                        android:layout_marginBottom="4dp"
                         android:text="@string/session_upload_path"
                         android:textSize="12sp"
                         android:textColor="?android:attr/textColorSecondary"
@@ -194,7 +198,7 @@
                     <EditText
                         android:id="@+id/et_upload_path"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="44dp"
                         android:hint="@string/session_upload_path_hint"
                         android:textSize="14sp"
                         android:gravity="center_vertical"
