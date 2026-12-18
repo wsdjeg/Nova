@@ -41,6 +41,7 @@
                  例外：卡片 1（会话信息）只有 4 个"标签 + 输入框"堆叠、没有其他内容，
                  纵向过长，因此采用紧凑尺寸：卡片上下内边距 10dp / 12dp，
                  字段标签 marginTop 8dp / marginBottom 4dp，输入框 44dp 高。
+                 会话 ID 为只读值，标签 / 值 / 复制按钮合并为同一行（不再占两行）。
                  背景 / 圆角 / 描边 / 头部图标与标题（20dp + 15sp 粗体）仍与其它卡片一致。 -->
             
             <!-- ==== 卡片 1：会话信息 ====
@@ -92,31 +93,33 @@
                             android:maxLines="1" />
                     </LinearLayout>
                     
-                    <!-- 会话 ID：只读，右侧一个复制按钮（ID 过长时中间省略，不撑破卡片） -->
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:layout_marginBottom="4dp"
-                        android:text="@string/session_id_caption"
-                        android:textSize="12sp"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:maxLines="1" />
-                    
+                    <!-- 会话 ID：只读值，标签 / ID / 复制按钮压在同一行（ID 过长时中间省略，不撑破卡片）。
+                         相比「标签一行 + 值一行」省掉一整行高度。 -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:gravity="center_vertical">
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="6dp">
+                        
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/session_id_caption"
+                            android:textSize="12sp"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:maxLines="1" />
                         
                         <TextView
                             android:id="@+id/tv_session_id"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:layout_marginStart="8dp"
                             android:text=""
                             android:textSize="13sp"
                             android:fontFamily="monospace"
+                            android:gravity="end|center_vertical"
                             android:textColor="?android:attr/textColorPrimary"
                             android:maxLines="1"
                             android:ellipsize="middle" />
