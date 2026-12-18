@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 日历图标（7d Window 额度行） -->
+<!-- 日历图标（7d Window 额度行）
+     用 Material calendar_today 的纯线框路径：外框 + 顶部横条，中间不再有实心方块。
+     旧版本用的是带「日期格」实心块的日历，16dp 下那块实心块会被压成一坨模糊色斑
+     （看起来像右下角有个奇怪的小方块），且与旁边 ic_quota_clock 的线框风格不一致。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -8,6 +11,6 @@
     android:tint="@color/ai_icon_muted">
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M17,12h-5v5h5v-5zM16,1v2L8,3L8,1L6,1v2L5,3c-1.11,0 -1.99,0.9 -1.99,2L3,19c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2L21,5c0,-1.1 -0.9,-2 -2,-2h-1L18,1h-2zM19,19L5,19L5,8h14v11z" />
+        android:pathData="M20,3h-1V1h-2v2H7V1H5v2H4c-1.1,0 -2,0.89 -2,2v16c0,1.11 0.9,2 2,2h16c1.11,0 2,-0.89 2,-2V5c0,-1.11 -0.89,-2 -2,-2zM20,21H4V8h16v13z" />
 </vector>
 
