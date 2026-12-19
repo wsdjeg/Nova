@@ -200,6 +200,11 @@ public class ChatActivity extends AppCompatActivity {
     // 加载更早消息的状态标志
     private boolean isLoadingOlder = false;
     private long lastLoadTriggerTime = 0;
+    // “跳到上一条用户消息”补拉标志：已加载区间内没有 user 消息（初始只拉最后一页，
+    // 可能整页都是 assistant / tool 消息），正在向上补拉更早的页
+    private boolean prevUserJumpLoading = false;
+    // 一次 loadOlderMessages 返回后是否要接着走“找上一条 user 消息”的流程
+    private boolean pendingPrevUserJump = false;
     
     // 消息指纹缓存（格式：created:role:toolcallid:content）
     private Set<String> messageFingerprints = new HashSet<>();
@@ -1788,6 +1793,8 @@ public class ChatActivity extends AppCompatActivity {
     private void loadOlderMessages() {
         if (!canLoadMore()) {
             isLoadingOlder = false;
+            pendingPrevUserJump = false;
+            prevUserJumpLoading = false;
             hideLoadMoreHint();
             Toast.makeText(this, getString(R.string.reached_first_message), Toast.LENGTH_SHORT).show();
             return;
@@ -1802,6 +1809,9 @@ public class ChatActivity extends AppCompatActivity {
                     if (chatMessages.isEmpty()) {
                         currentSince = 1;
                         isLoadingOlder = false;
+                        // 已无更早的页：无论是否在等“上一条用户消息”，都到此为止
+                        pendingPrevUserJump = false;
+                        prevUserJumpLoading = false;
                         hideLoadMoreHint();
                         Toast.makeText(ChatActivity.this, getString(R.string.reached_first_message), Toast.LENGTH_SHORT).show();
                         startAutoRefresh();
@@ -1842,6 +1852,12 @@ public class ChatActivity extends AppCompatActivity {
                     if (newTotalCount == 0) {
                         currentSince = newSince;
                         isLoadingOlder = false;
+                        if (pendingPrevUserJump) {
+                            // 整页都已在列表里（新消息数为 0）：直接继续跳转流程，
+                            // 由 jumpToPrevUserMessage 决定是否还要再补拉一页
+                            resumePendingPrevUserJump();
+                            return;
+                        }
                         if (canLoadMore()) {
                             showLoadMoreHint(getString(R.string.continue_loading_hint));
                             rvMessages.postDelayed(() -> triggerLoadOlder(), 200);
@@ -1883,6 +1899,12 @@ public class ChatActivity extends AppCompatActivity {
                         
                         isLoadingOlder = false;
                         
+                        if (pendingPrevUserJump) {
+                            // 这次补拉是为了“跳到上一条用户消息”：先把跳转流程走完
+                            resumePendingPrevUserJump();
+                            return;
+                        }
+                        
                         if (canLoadMore()) {
                             showLoadMoreHint(getString(R.string.loaded_visible_messages, loadedVisible));
                             rvMessages.postDelayed(() -> {
@@ -1907,12 +1929,31 @@ public class ChatActivity extends AppCompatActivity {
             public void onError(String error) {
                 runOnUiThread(() -> {
                     isLoadingOlder = false;
+                    pendingPrevUserJump = false;
+                    prevUserJumpLoading = false;
                     hideLoadMoreHint();
                     Toast.makeText(ChatActivity.this, getString(R.string.load_failed, error), Toast.LENGTH_SHORT).show();
                     startAutoRefresh();
                 });
             }
         });
+    }
+    
+    /**
+     * 走完“跳到上一条用户消息”的补拉流程
+     *
+     * 一次向上补拉结束后调用：清掉在途标志，然后重新尝试跳转。
+     * 若新加载的页里仍然没有 user 消息，jumpToPrevUserMessage 会再补拉一页
+     * （currentSince 每次递减 PAGE_SIZE，因此必然终止）。
+     */
+    private void resumePendingPrevUserJump() {
+        if (!pendingPrevUserJump) return;
+        pendingPrevUserJump = false;
+        prevUserJumpLoading = false;
+        hideLoadMoreHint();
+        // 等布局跑完再找目标：此时新加载的项已经进入 visibleItems
+        rvMessages.post(this::jumpToPrevUserMessage);
+        startAutoRefresh();
     }
     
     private void checkLastMessageUpdate() {
@@ -2120,7 +2161,11 @@ public class ChatActivity extends AppCompatActivity {
             fabScrollBottom.setVisibility(isAtBottom ? View.GONE : View.VISIBLE);
         }
         if (fabScrollPrevUser != null) {
-            boolean showPrevUser = !isAtBottom && prevUserMessageTarget() >= 0;
+            // 已加载区间内没有 user 消息时仍要显示：初始只拉最后一页（PAGE_SIZE 条），
+            // 整页可能全是 assistant / tool 消息，此时上方还有未加载的用户消息，
+            // 点击由 jumpToPrevUserMessage 先向上补拉再跳转。
+            boolean showPrevUser = !isAtBottom
+                    && (prevUserMessageTarget() >= 0 || canLoadMore());
             fabScrollPrevUser.setVisibility(showPrevUser ? View.VISIBLE : View.GONE);
         }
     }
@@ -2155,11 +2200,30 @@ public class ChatActivity extends AppCompatActivity {
 
     /**
      * 跳到当前消息之前最近的 user 消息（顶部可见项 = 当前阅读位置）
+     *
+     * 已加载区间里找不到 user 消息时不能直接返回：初始只拉最后一页（PAGE_SIZE 条），
+     * 整页可能全是 assistant / tool 消息，而上方还有未加载的用户消息。
+     * 此时先向上补拉一页，加载完成后（见 loadOlderMessages 里的 pendingPrevUserJump）
+     * 再回来重试，直到找到 user 消息或确实到达第一条消息。
      */
     private void jumpToPrevUserMessage() {
         if (adapter == null || rvMessages == null) return;
         int pos = prevUserMessageTarget();
-        if (pos < 0) return;
+        if (pos < 0) {
+            if (canLoadMore()) {
+                // 在途加载已在进行：设置标志即可，由该次加载的回调接着重试
+                pendingPrevUserJump = true;
+                if (!prevUserJumpLoading && !isLoadingOlder && !searchJumpLoading) {
+                    prevUserJumpLoading = true;
+                    triggerLoadOlder();
+                }
+            } else {
+                prevUserJumpLoading = false;
+                pendingPrevUserJump = false;
+                Toast.makeText(this, getString(R.string.reached_first_message), Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         LinearLayoutManager lm = (LinearLayoutManager) rvMessages.getLayoutManager();
         if (lm == null) return;
 
