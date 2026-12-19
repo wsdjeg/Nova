@@ -38,7 +38,7 @@ app/src/main/java/net/wsdjeg/nova/
 │   ├── ChatApi.java                  # Send message (POST /)
 │   ├── MessageApi.java               # Message fetch / pagination / delete / search
 │   ├── ProviderApi.java              # Provider / skill list endpoints
-│   ├── QuotaApi.java                 # Subscription quota snapshot (GET /quota)
+│   ├── QuotaApi.java                 # Account meters snapshot (GET /quota: meters + balance)
 │   ├── ServerApi.java                # Server logs / connection test / HTML preview
 │   ├── SessionActionApi.java         # Stop / clear / retry session actions
 │   ├── SessionApi.java               # Session list / create / delete / detail
@@ -62,8 +62,9 @@ app/src/main/java/net/wsdjeg/nova/
 ├── ToolCallFunction.java             # Tool call function DTO
 ├── ToolCallState.java                # Tool call state DTO
 ├── Provider.java                     # Provider DTO (name / displayName / models)
-├── ProviderQuota.java                # Subscription quota snapshot for one provider
+├── ProviderQuota.java                # Account meters snapshot for one provider (meters + balance)
 ├── QuotaMeter.java                   # Single quota window ("5h 30%")
+├── QuotaBalance.java                 # Account balance ("¥110.00", currency symbol / available flag)
 ├── Skill.java                        # Skill DTO
 ├── UsageStats.java                   # Usage stats aggregate model
 ├── UsageRecord.java                  # Single provider / model usage record
@@ -136,7 +137,7 @@ Rules to keep when touching this code path:
 - DiffUtil comparison for `ReasoningItem` must include the "still thinking" flag,
   otherwise the title will not switch from `thinking…` to `thinking`.
 
-### Reasoning Effort & Subscription Quota
+### Reasoning Effort & Account Meters
 
 Both live in `SessionSettingsActivity` (Material cards) and are independent of
 Nova's own token usage numbers:
@@ -150,8 +151,10 @@ PUT /session/:id/reasoning   {"reasoning_effort": "low"|"medium"|"high"|null}
       and re-seeded from session detail + StreamSnapshot.reasoningEffort
 
 GET /quota[?provider=<name>][&refresh=true]
-      QuotaApi#getQuota -> ProviderQuota (supported / meters / label /
-      age_ms / refreshing / failed) + QuotaMeter (label + percent)
+      QuotaApi#getQuota -> ProviderQuota (supported / meters / balance /
+      label / age_ms / refreshing / failed)
+      + QuotaMeter (label + percent)      -- subscription allowance windows
+      + QuotaBalance (available / currency / total / granted? / topped_up?)
       server polls upstream asynchronously: first reply is often
       refreshing=true with meters=null -> short delayed retry
       refresh=true bypasses the server's 60s TTL
@@ -159,14 +162,50 @@ GET /quota[?provider=<name>][&refresh=true]
       failed=true with stale meters          -> keep meters, show stale hint
 ```
 
+Two kinds of meters, one endpoint, one rhythm (mirrors the server's `chat.quota`):
+
+| Meter | Declared by | Shape | Title example |
+|-------|-------------|-------|---------------|
+| Quota windows | provider `M.usage` | `[{ label, percent }]` | `5h 30% · 7d 50%` |
+| Account balance | provider `M.balance` | `{ available, currency, total, granted?, topped_up? }` | `¥110.00` |
+
+A provider may declare one, the other, or both; `supported` means "at least one".
+`refreshing` / `failed` / `age_ms` are per provider, not per kind - both kinds
+are fetched together, so a client waiting on "anything still loading" is served
+by one answer. When both are declared the windows win the title pill (they are
+what actually stops a request) and the pill is rendered as two rows in the card.
+
 Rules to keep when touching this code path:
 
 - Never treat `supported: false` / 404 as an error to show; the card is simply hidden.
+- Empty-data checks use `ProviderQuota#hasData()` (meters OR balance), never
+  `hasMeters()` - a balance-only provider (DeepSeek) has no windows at all, and
+  `hasMeters()` would wrongly show the loading placeholder forever.
 - Each meter renders through `item_quota_meter.xml` (icon / label / ProgressBar /
   percent, fixed column widths) so the 5h and 7d rows stay aligned; the icon is
   picked by window name (`ic_quota_clock` for `5h`, `ic_quota_calendar` otherwise).
 - `QuotaMeter.percent` direction (used vs. remaining) is provider-defined - do
   not invert it; keep rendering identical to the Neovim statusline pill.
+- Balance amounts stay the strings the endpoint wrote (`"110.00"`): never parse
+  them into a numeric type, or trailing zeros vanish and the monospace column
+  wobbles as the value changes. Currency symbol lookup mirrors the server
+  (`CNY ¥ / USD $ / EUR € / GBP £ / JPY ¥`), unknown currencies fall back to the
+  bare ISO code (`HKD 110.00`) instead of a missing glyph.
+- `QuotaBalance.available` is forwarded, never inferred from the amount: DeepSeek
+  uses it to say "calls are refused with 402", which must stay visible even while
+  a topped-up amount is still printed. `false` keeps the amount on screen and
+  turns the detail line into a warning.
+
+### Account Balance Row (`item_quota_balance.xml`)
+
+One row, laid out beside the window rows inside `ll_quota_meters`:
+
+| Part | Content |
+|------|---------|
+| Left | 16dp wallet icon (`ic_quota_wallet`), same column as the window icons |
+| Label | `Account Balance` |
+| Amount | `¥110.00`, right-aligned monospace, `error` color when `available: false` |
+| Detail | `Granted ¥100.00 · Topped up ¥10.00` (only the parts the server sent); `GONE` when empty, replaced by the refusal hint when `available: false` |
 
 ### Account Row Layout (`AccountAdapter` / `item_account.xml`)
 
@@ -455,7 +494,7 @@ When starting a new development cycle:
 
 ## Resource Files
 
-`res/layout/` (39 files)
+`res/layout/` (40 files)
 - activity_chat.xml, activity_session_list.xml, activity_session_settings.xml
 - activity_settings.xml, activity_account_manager.xml, activity_account_edit.xml
 - activity_about.xml, activity_weixin_login.xml, activity_log_viewer.xml
@@ -466,7 +505,7 @@ When starting a new development cycle:
 - item_bridge.xml, item_time_separator.xml, item_about_link.xml
 - item_skill.xml, item_skill_status.xml, item_log_entry.xml, item_server_log.xml
 - item_trash.xml, item_usage_record.xml
-- item_quota_meter.xml, item_selector_spinner.xml, item_selector_dropdown.xml
+- item_quota_meter.xml, item_quota_balance.xml, item_selector_spinner.xml, item_selector_dropdown.xml
 - dialog_account.xml, dialog_download_progress.xml, dialog_update_info.xml
 - dialog_voice_input.xml
 
@@ -476,7 +515,7 @@ When starting a new development cycle:
 - settings_menu.xml, log_viewer_menu.xml, server_log_menu.xml
 - usage_stats_menu.xml
 
-`res/drawable/` (70 files)
+`res/drawable/` (71 files)
 - Bubble / card backgrounds: ai_message_bg.xml, user_message_bg.xml, error_message_bg.xml
 - tool_call_bg.xml, tool_result_bg.xml, reasoning_bg.xml, notice_message_bg.xml
 - about_card_bg.xml, about_icon_bg.xml, usage_record_bg.xml, trash_snapshot_bg.xml
@@ -493,7 +532,8 @@ When starting a new development cycle:
 - ic_search_white.xml, ic_save_white.xml, ic_pin.xml, ic_copy.xml, ic_info.xml
 - ic_account_star.xml, ic_account_star_border.xml, ic_account_edit.xml, ic_account_delete.xml
 - ic_ai_robot.xml, ic_card_bridge.xml, ic_card_session.xml, ic_card_usage.xml
-- ic_quota_clock.xml, ic_quota_calendar.xml, ic_quota_refresh.xml, ic_quota_updated.xml
+- ic_quota_clock.xml, ic_quota_calendar.xml, ic_quota_wallet.xml,
+- ic_quota_refresh.xml, ic_quota_updated.xml
 - ic_selector_arrow.xml
 - ic_trash_restore.xml, ic_trash_delete.xml
 - Other values: colors.xml, strings.xml, themes.xml (values/), values-en/, values-night/

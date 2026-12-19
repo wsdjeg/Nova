@@ -631,7 +631,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         return;
                     }
                     // 异步上游请求：首次响应通常 refreshing=true 且还没有数值
-                    if (!quota.hasMeters() && quota.isRefreshing()) {
+                    if (!quota.hasData() && quota.isRefreshing()) {
                         scheduleQuotaRetry(provider);
                         return;
                     }
@@ -711,7 +711,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         renderUnsupported();
                         return;
                     }
-                    if (!quota.hasMeters() && quota.isRefreshing()) {
+                    if (!quota.hasData() && quota.isRefreshing()) {
                         scheduleQuotaRetry(provider);
                         return;
                     }
@@ -755,7 +755,11 @@ public class SessionSettingsActivity extends AppCompatActivity {
     }
     
     /**
-     * 渲染配额快照：每个窗口一行（图标 + 标签 + 进度条 + 百分比）
+     * 渲染账户计量快照：订阅窗口每个一行（图标 + 标签 + 进度条 + 百分比），
+     * 余额一行（钱包图标 + 标签 + 金额）。
+     *
+     * 两类计量可以只出现其一（订阅型 provider 只报窗口，按量付费 key 只报余额），
+     * 也可以同时出现，因此判空用 hasData()（任一非空）而不是 hasMeters()。
      *
      * 进度条填充固定为绿色（quota_meter_progress），阈值告警体现在百分比文字上
      * （<70% 常规 / <90% 橙 / ≥90% 红）。
@@ -766,7 +770,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         llQuota.setVisibility(View.VISIBLE);
         llQuotaMeters.removeAllViews();
         
-        if (!quota.hasMeters()) {
+        if (!quota.hasData()) {
             // 没有数值：可能是拉取失败，也可能是服务端暂无数据
             showQuotaStatus(getString(quota.isFailed()
                     ? R.string.quota_failed : R.string.quota_loading));
@@ -794,6 +798,12 @@ public class SessionSettingsActivity extends AppCompatActivity {
             llQuotaMeters.addView(row);
         }
         
+        // 账户余额：与窗口行并列，金额保留服务端给的字符串（"110.00"），
+        // 因此不转数值、不做格式化，行宽不会随数值变化而抖动
+        if (quota.hasBalance()) {
+            llQuotaMeters.addView(buildBalanceRow(quota.getBalance()));
+        }
+        
         // 上一次拉取失败但仍保留了旧数值：明确标注，避免误当成实时数据
         if (quota.isFailed()) {
             showQuotaStatus(getString(R.string.quota_stale));
@@ -812,6 +822,53 @@ public class SessionSettingsActivity extends AppCompatActivity {
         } else {
             hideQuotaAge();
         }
+    }
+    
+    /**
+     * 构造账户余额行：钱包图标 + 标签 + 金额，副行显示赠送 / 充值明细。
+     *
+     * 金额与明细里的数值都用服务端原样字符串（"110.00"），不转 float ——
+     * 解析成数值会丢掉末尾的 0，读数会随数值在等宽列里左右抖动。
+     *
+     * available=false 是 provider 直给的状态（DeepSeek：调用会被 402 拒绝），
+     * 不由金额推导，因此金额仍照常显示，只把副行换成不可用提示并染成告警色。
+     */
+    private View buildBalanceRow(QuotaBalance balance) {
+        View row = getLayoutInflater().inflate(R.layout.item_quota_balance, llQuotaMeters, false);
+        TextView tvAmount = row.findViewById(R.id.tv_balance_amount);
+        TextView tvDetail = row.findViewById(R.id.tv_balance_detail);
+        
+        tvAmount.setText(balance.format());
+        tvAmount.setTextColor(balance.isAvailable()
+                ? getColor(R.color.text_primary) : getColor(R.color.error));
+        
+        if (!balance.isAvailable()) {
+            tvDetail.setText(getString(R.string.quota_balance_unavailable));
+            tvDetail.setTextColor(getColor(R.color.error));
+            tvDetail.setVisibility(View.VISIBLE);
+            return row;
+        }
+        
+        // 副行：赠送 / 充值两个分量都是可选的，服务端不给就不打印
+        StringBuilder detail = new StringBuilder();
+        if (balance.hasGranted()) {
+            detail.append(getString(R.string.quota_balance_granted,
+                    balance.formatAmount(balance.getGranted())));
+        }
+        if (balance.hasToppedUp()) {
+            if (detail.length() > 0) {
+                detail.append(" · ");
+            }
+            detail.append(getString(R.string.quota_balance_topped_up,
+                    balance.formatAmount(balance.getToppedUp())));
+        }
+        if (detail.length() > 0) {
+            tvDetail.setText(detail.toString());
+            tvDetail.setVisibility(View.VISIBLE);
+        } else {
+            tvDetail.setVisibility(View.GONE);
+        }
+        return row;
     }
     
     /**

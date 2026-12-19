@@ -18,22 +18,31 @@ import java.util.Map;
 
 import net.wsdjeg.nova.ApiClient.QuotaCallback;
 import net.wsdjeg.nova.ProviderQuota;
+import net.wsdjeg.nova.QuotaBalance;
 import net.wsdjeg.nova.QuotaMeter;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * 订阅配额 API
+ * 账户计量 API（订阅配额窗口 + 账户余额）
  *
- * - GET /quota               所有支持配额的 provider 快照
+ * - GET /quota               所有支持计量的 provider 快照
  * - GET /quota?provider=name 只查一个 provider
  * - GET /quota?...&refresh=true 跳过服务端 60s TTL 立即重取
  *
  * 响应格式:
- * { "providers": { "<name>": { "supported": true, "meters": [...],
+ * { "providers": { "<name>": { "supported": true,
+ *                              "meters": [ { "label": "5h", "percent": 30 } ],
+ *                              "balance": { "available": true, "currency": "CNY",
+ *                                           "total": "110.00", "granted": "100.00",
+ *                                           "topped_up": "10.00" },
  *                              "label": "...", "age_ms": 12400,
  *                              "refreshing": false, "failed": false } } }
+ *
+ * 两类计量互斥也可共存：订阅型 provider 只给 meters，按量付费的 key 只给
+ * balance（DeepSeek），一个 provider 也可以两者都声明。因此 `supported` 的
+ * 含义是「至少声明了一类」，两个字段各自独立判空。
  *
  * 注意服务端是异步拉取上游的：首次请求通常拿到
  * `meters: null` + `refreshing: true`，需要调用方稍后重试一次。
@@ -48,11 +57,11 @@ public class QuotaApi {
     }
 
     /**
-     * 查询订阅配额快照
+     * 查询账户计量快照
      *
      * @param provider 只查该 provider；null 或空串表示查询全部支持的 provider
      * @param force    true 时带 refresh=true 跳过服务端 TTL（仍为异步，本轮可能拿到旧值）
-     * @param callback 回调，结果为 provider 名 -> 配额快照（保持服务端顺序）
+     * @param callback 回调，结果为 provider 名 -> 计量快照（保持服务端顺序）
      */
     public void getQuota(String provider, boolean force, QuotaCallback callback) {
         String baseUrl = config.getBaseUrl();
@@ -151,12 +160,12 @@ public class QuotaApi {
     }
 
     /**
-     * 解析单个 provider 的配额对象
+     * 解析单个 provider 的计量对象（窗口列表 + 余额 + 元信息）
      */
     private static ProviderQuota parseQuota(JSONObject obj) {
         boolean supported = obj.optBoolean("supported", false);
         if (!supported) {
-            return new ProviderQuota(false, null, null, -1, false, false);
+            return new ProviderQuota(false, null, null, null, -1, false, false);
         }
 
         List<QuotaMeter> meters = new ArrayList<>();
@@ -175,6 +184,8 @@ public class QuotaApi {
             }
         }
 
+        QuotaBalance balance = parseBalance(obj.optJSONObject("balance"));
+
         // age_ms 在首次拉取前不存在；服务端用 vim.NIL 表示，JSON 里即缺省
         long ageMs = obj.has("age_ms") && !obj.isNull("age_ms")
                 ? obj.optLong("age_ms", -1) : -1;
@@ -182,10 +193,46 @@ public class QuotaApi {
         return new ProviderQuota(
                 true,
                 meters,
+                balance,
                 obj.optString("label", ""),
                 ageMs,
                 obj.optBoolean("refreshing", false),
                 obj.optBoolean("failed", false));
+    }
+
+    /**
+     * 解析账户余额；字段不全（没有币种或没有金额）时返回 null，
+     * 与服务端 parse_balance 的校验口径一致 —— 半成形对象不进 UI。
+     *
+     * 金额保持服务端给的字符串（"110.00"），不解析成数值，
+     * 否则末尾的 0 会丢，行的宽度会随数值变化而抖动。
+     */
+    private static QuotaBalance parseBalance(JSONObject obj) {
+        if (obj == null) {
+            return null;
+        }
+        String currency = obj.optString("currency", "");
+        String total = str(obj, "total");
+        if (currency.isEmpty() || total.isEmpty()) {
+            return null;
+        }
+        // available 缺省视为可用（与 lua 侧 `raw.available ~= false` 一致），
+        // 从不根据金额正负推导 —— DeepSeek 用它表示「调用会被 402 拒绝」。
+        boolean available = obj.optBoolean("available", true);
+        return new QuotaBalance(available, currency, total,
+                str(obj, "granted"), str(obj, "topped_up"));
+    }
+
+    /**
+     * 读取字符串字段：JSON 里可能写成数字（"110.00" 被写成 110.00），
+     * optString 会把它转成文本，null/缺省一律得到空串。
+     */
+    private static String str(JSONObject obj, String key) {
+        if (!obj.has(key) || obj.isNull(key)) {
+            return "";
+        }
+        String value = obj.optString(key, "");
+        return value != null ? value.trim() : "";
     }
 
     /**

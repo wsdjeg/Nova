@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 钱包图标（账户余额行）
+     Material account_balance_wallet（24dp 视口），与 ic_quota_clock /
+     ic_quota_calendar 同样的 16dp 显示尺寸，三行图标因此在同一条竖线上。
+
+     几何数据（viewport 24×24）：
+       第一段  钱包主体，右侧留出缺口（y 6..18 / x 10..21）作为卡位
+       第二段  缺口里的卡位矩形 x 13..20 / y 9..15
+       两段之间因此留出 3 单位的间隙，形成卡位轮廓 —— 单段填充在 16dp 下
+       会糊成一坨实心块。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/ai_icon_muted">
+
+    <!-- 钱包主体 + 右侧卡位缺口 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M21,18v1c0,1.11 -0.9,2 -2,2H5c-1.11,0 -2,-0.89 -2,-2V5c0,-1.1 0.89,-2 2,-2h14c1.1,0 2,0.9 2,2v1h-9c-1.11,0 -2,0.9 -2,2v8c0,1.11 0.89,2 2,2h9z" />
+
+    <!-- 卡位矩形（与主体之间留 3 单位间隙） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20,9v6h-7V9h7z" />
+</vector>
+

@@ -76,7 +76,7 @@ all from your phone.
 - Session settings - edit title, provider, model, cwd, bridge integrations, and per-session reasoning effort on the fly
 - Provider display names - `GET /providers` may expose a `display_name` per provider; the session list, the chat toolbar and the Provider spinner render it while the module name stays the value used by every request
 - Per-session reasoning effort (`low` / `medium` / `high`, or Default to fall back to the provider's own setting), applied to the next request
-- Subscription quota display - provider-reported rolling-window meters (5h / 7d) with a manual refresh and a snapshot age hint, independent from Nova's own token usage numbers
+- Account meters display - provider-reported rolling-window quota meters (5h / 7d) and/or a pay-as-you-go account balance (e.g. `¥110.00` with granted / topped-up detail), with a manual refresh and a snapshot age hint, independent from Nova's own token usage numbers
 - Automatic model selection - choosing a provider without a model lets the server pick that provider's first available model, so a session can be configured even while the model list is still loading
 - Session-level token usage shown in the session list, the chat toolbar, and session settings (compact k/M units, plus cache hit ratio)
 - Per-request token usage badge after each assistant reply (`↑in ↓out ⚡cache%`), including rounds that used tool calls
@@ -197,7 +197,7 @@ the badge group collapses so the name can use the full row width.
 | Create session | FAB button in the session list |
 | Session settings | Chat -> menu -> **Settings** (title / provider / model / cwd / bridge / reasoning effort) |
 | Reasoning effort | Session settings -> **Reasoning Effort** spinner (Default / Low / Medium / High) |
-| Subscription quota | Session settings -> **Subscription Quota** card (5h / 7d meters + refresh button) |
+| Account meters | Session settings -> **Quota & Balance** card (5h / 7d meters and/or account balance + refresh button) |
 | Pin / Unpin | Swipe right to pin, swipe left to unpin (or use session settings) |
 | Delete session | Chat -> menu -> **Delete session** (or long-press in the list) |
 | Clear session | Chat -> menu -> **Clear session** |
@@ -230,29 +230,42 @@ from the session detail and from the SSE snapshot, so the spinner always shows
 what the server is actually using. A change is refused with `409` while the
 session is generating - stop generation first.
 
-#### Subscription quota
+#### Quota & Balance
 
-Session settings also shows a **Subscription Quota** card. It is a completely
+Session settings also shows a **Quota & Balance** card. It is a completely
 separate data source from Nova's token usage numbers: the provider itself
-reports rolling-window allowances (e.g. `5h` and `7d`), and Nova renders each
-window as one row - a window icon (clock for `5h`, calendar for `7d`), the
-window label, a horizontal meter, and the percentage.
+reports its account state, and Nova renders each meter as one row.
+
+Two kinds of meter exist (matching the server's `chat.quota`), and a provider
+may report one, the other, or both:
+
+| Meter | Shape | Row |
+| ----- | ----- | --- |
+| Subscription windows | `meters: [{ label, percent }]` | window icon (clock for `5h`, calendar for `7d`), window label, horizontal meter, percentage |
+| Account balance | `balance: { available, currency, total, granted?, topped_up? }` | wallet icon, `Account Balance`, right-aligned monospace amount (`¥110.00`), optional `Granted ¥100.00 · Topped up ¥10.00` detail line |
 
 - The quota is fetched for the session's current provider: once when the page
   opens and again - forced - whenever the provider changes.
 - The server polls the provider asynchronously, so the first response is often
-  `refreshing: true` with no meters yet. Nova retries shortly after (a small
+  `refreshing: true` with no data yet. Nova retries shortly after (a small
   bounded number of attempts) instead of showing an empty card.
 - The refresh button re-fetches with `refresh=true`, bypassing the server's 60s
   TTL. While a refresh is in flight, the button turns into a small progress
   ring.
 - Next to the refresh button the card shows how old the snapshot is
   (`data from N seconds / minutes ago`). If the last fetch failed but an older
-  snapshot exists, the meters stay visible together with a stale-data hint
+  snapshot exists, the values stay visible together with a stale-data hint
   instead of being wiped.
-- A provider that does not report quota (`supported: false`), and a server that
-  does not implement the endpoint at all (404) hide the whole card - no error is
-  shown, because that is a normal configuration, not a failure.
+- A provider that does not report any meter (`supported: false`), and a server
+  that does not implement the endpoint at all (404) hide the whole card - no
+  error is shown, because that is a normal configuration, not a failure.
+- Balance amounts are rendered exactly as the endpoint wrote them (`110.00`),
+  never re-parsed, so trailing zeros survive and the monospace column stays
+  put. Currency codes map to a symbol (`CNY ¥`, `USD $`, `EUR €`, `GBP £`,
+  `JPY ¥`); an unknown currency falls back to the bare ISO code (`HKD 110.00`).
+- `available: false` (DeepSeek's "calls are refused with 402") is forwarded
+  rather than derived from the amount: the amount stays visible, turns the
+  `error` color, and the detail line is replaced by a refusal hint.
 
 ### Session trash
 
@@ -463,7 +476,7 @@ All requests are authenticated via the `X-API-Key` header.
 | `/session/:id/stop` | POST | Stop AI generation |
 | `/session/:id/clear` | POST | Clear session messages |
 | `/session/:id/retry` | POST | Retry the last message |
-| `/quota` | GET | Subscription quota snapshot per provider (supports `provider` / `refresh`) |
+| `/quota` | GET | Account meters snapshot per provider - quota windows + balance (supports `provider` / `refresh`) |
 | `/session?id={session_id}` | GET | HTML preview page |
 | `/messages?session={session_id}` | GET | Get messages (supports `since` / `limit` / `last`) |
 | `/sessions/:id/stream` | GET | SSE stream of the session's in-progress (not yet persisted) reply |
@@ -500,7 +513,10 @@ The server stores the raw string and each provider decides whether to forward it
 `400` malformed JSON or unknown level, `404` session missing, `409` session is currently
 generating.
 
-`GET /quota` returns per-provider subscription quota snapshots:
+`GET /quota` returns per-provider account-meter snapshots. Two kinds of meter
+share one endpoint: subscription allowance windows (`meters`) and a
+pay-as-you-go account balance (`balance`). A provider may report one, the other,
+or both - `supported` means "at least one":
 
 ```json
 {
@@ -508,8 +524,22 @@ generating.
     "anthropic": {
       "supported": true,
       "meters": [{ "label": "5h", "percent": 30 }, { "label": "7d", "percent": 12 }],
-      "label": "Claude",
+      "label": "5h 30% · 7d 12%",
       "age_ms": 12400,
+      "refreshing": false,
+      "failed": false
+    },
+    "deepseek": {
+      "supported": true,
+      "balance": {
+        "available": true,
+        "currency": "CNY",
+        "total": "110.00",
+        "granted": "100.00",
+        "topped_up": "10.00"
+      },
+      "label": "¥110.00",
+      "age_ms": 8200,
       "refreshing": false,
       "failed": false
     }
@@ -525,6 +555,14 @@ asynchronous, so the first response is commonly `meters: null` with
 rather than an error message. Each meter's `percent` is 0..100 and its direction
 (used vs. remaining) is defined by the provider; Nova renders it as-is, matching
 the pills shown in the Neovim statusline.
+
+Balance amounts stay strings on purpose: the endpoint writes `"110.00"` and
+Nova prints it verbatim, so trailing zeros survive and the monospace column does
+not wobble when the value changes. `available` is forwarded rather than derived
+from the amount - DeepSeek uses it to say "calls are refused with 402", a state
+worth showing even while a topped-up amount is still printed. `refreshing`,
+`failed` and `age_ms` are per provider, not per kind: both kinds are fetched
+together, so one answer says whether anything is still loading.
 
 Reasoning models expose a second text channel. `GET /messages` returns
 `reasoning_content` on assistant messages (absent or empty for models that do not
@@ -569,7 +607,7 @@ Nova/
 │   │   ├── ChatApi.java               # Send message (POST /)
 │   │   ├── MessageApi.java            # Message fetch, pagination, delete, in-session search
 │   │   ├── ProviderApi.java           # Provider / skill list endpoints
-│   │   ├── QuotaApi.java              # Subscription quota snapshot (GET /quota)
+│   │   ├── QuotaApi.java              # Account meters snapshot (GET /quota: meters + balance)
 │   │   ├── ServerApi.java             # Server logs, connection test, HTML preview
 │   │   ├── SessionActionApi.java      # Stop / clear / retry session actions
 │   │   ├── SessionApi.java            # Session list / create / delete / detail
@@ -594,8 +632,9 @@ Nova/
 │   ├── ToolCallFunction.java          # Tool call function DTO (top-level)
 │   ├── ToolCallState.java             # Tool call state DTO (top-level)
 │   ├── Provider.java                  # Provider DTO (top-level)
-│   ├── ProviderQuota.java             # Subscription quota snapshot for one provider (top-level)
+│   ├── ProviderQuota.java             # Account meters snapshot for one provider (top-level)
 │   ├── QuotaMeter.java                # Single quota window ("5h 30%") (top-level)
+│   ├── QuotaBalance.java              # Account balance ("¥110.00", currency symbol / available flag) (top-level)
 │   ├── Skill.java                     # Skill DTO (top-level)
 │   ├── UsageStats.java                # Usage stats aggregate model (provider -> model -> record)
 │   ├── UsageRecord.java               # Single provider / model usage record
@@ -616,9 +655,9 @@ Nova/
 │   ├── TimeUtils.java                 # Time formatting
 │   └── NovaApplication.java           # Application entry
 ├── app/src/main/res/
-│   ├── layout/                        # 39 layout XMLs (incl. item_reasoning.xml, item_quota_meter.xml)
+│   ├── layout/                        # 40 layout XMLs (incl. item_reasoning.xml, item_quota_meter.xml, item_quota_balance.xml)
 │   ├── menu/                          # 11 menu XMLs
-│   ├── drawable/                      # 70 drawable resources (incl. reasoning_bg.xml, quota_meter_progress.xml)
+│   ├── drawable/                      # 71 drawable resources (incl. reasoning_bg.xml, quota_meter_progress.xml, ic_quota_wallet.xml)
 │   ├── values/                        # colors, strings, themes
 │   ├── values-en/                     # English string resources
 │   ├── values-night/                  # dark theme overrides
@@ -675,7 +714,7 @@ Nova/
 - [x] WeChat login (in-app QR code)
 - [x] Bridge (integration) settings
 - [x] Per-session reasoning effort (low / medium / high, Default falls back to the provider)
-- [x] Provider subscription quota display (5h / 7d meters with manual refresh and snapshot age)
+- [x] Provider account meters display (5h / 7d quota windows and/or account balance with manual refresh and snapshot age)
 - [x] Account rows with connection status badges and inline actions (set current / edit / delete)
 - [x] Auto model selection when a provider is set without a model
 - [x] In-app update checker

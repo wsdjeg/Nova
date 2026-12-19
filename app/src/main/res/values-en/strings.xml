@@ -469,9 +469,9 @@
     <string name="weixin_credentials_saved">Credentials saved</string>
     <string name="weixin_credentials_save_failed">Failed to save credentials: %s</string>
 
-    <!-- Subscription quota（provider 侧滚动窗口配额） -->
-    <string name="quota_section_title">Subscription Quota</string>
-    <string name="quota_hint">Rolling window allowance reported by the provider; unrelated to the token usage above.</string>
+    <!-- Account meters (GET /quota): subscription windows + pay-as-you-go balance -->
+    <string name="quota_section_title">Quota &amp; Balance</string>
+    <string name="quota_hint">Rolling window allowance or account balance reported by the provider; unrelated to the token usage above.</string>
     <string name="quota_loading">Fetching quota...</string>
     <string name="quota_failed">Failed to fetch quota</string>
     <string name="quota_stale">Quota fetch failed, showing the last successful data</string>
@@ -479,6 +479,11 @@
     <string name="quota_age_minutes">Data from %d minutes ago</string>
     <string name="quota_window_label">%s Window</string>
     <string name="quota_refresh">Refresh quota</string>
+    <!-- Account balance row -->
+    <string name="quota_balance_label">Account Balance</string>
+    <string name="quota_balance_granted">Granted %s</string>
+    <string name="quota_balance_topped_up">Topped up %s</string>
+    <string name="quota_balance_unavailable">Balance unavailable, requests will be refused</string>
 
     <!-- AI settings card -->
     <string name="ai_status_connected">Connected</string>
