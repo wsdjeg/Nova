@@ -1330,6 +1330,30 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     }
 
     /**
+     * 查找指定位置之前（严格向上）最近的一条用户消息
+     *
+     * 用于“跳到上一条用户消息”按钮：assistant 消息会被拆成 reasoning /
+     * content / tool_call / usage 等多个 visibleItem，因此必须逐个 visibleItem
+     * 判断是不是 user 气泡，而不能只看 messages 列表。
+     *
+     * @param fromPosition 起点 position（通常取首个可见项位置），只往上找不包含它
+     * @return 用户消息的 position，找不到返回 -1
+     */
+    public int findUserMessagePositionAbove(int fromPosition) {
+        int start = Math.min(fromPosition, visibleItems.size()) - 1;
+        for (int i = start; i >= 0; i--) {
+            Object item = visibleItems.get(i);
+            if (item instanceof Message) {
+                Message msg = (Message) item;
+                if (msg.isUser() && msg.shouldDisplay()) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /**
      * 获取 visibleItem 对应的服务端消息索引
      * 时间分隔节点不属于任何消息，返回 -1
      */

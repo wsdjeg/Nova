@@ -189,6 +189,7 @@
     <string name="voice_recognize_ended">语音识别结束</string>
     <string name="voice_start_error">启动失败: %s</string>
     <string name="scroll_to_bottom">滚动到底部</string>
+    <string name="scroll_to_prev_user_message">跳到上一条用户消息</string>
 
     <!-- Session list -->
     <string name="search_session_hint">搜索会话标题</string>

@@ -180,6 +180,7 @@
     <string name="voice_recognize_ended">Speech recognition ended</string>
     <string name="voice_start_error">Start failed: %s</string>
     <string name="scroll_to_bottom">Scroll to bottom</string>
+    <string name="scroll_to_prev_user_message">Jump to previous user message</string>
 
     <!-- Session list -->
     <string name="search_session_hint">Search session titles</string>

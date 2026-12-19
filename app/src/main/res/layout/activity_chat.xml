@@ -251,6 +251,22 @@
         app:backgroundTint="@color/fab_background"
         app:fabSize="mini" />
 
+    <!-- Jump to Previous User Message FAB
+         与“回到底部”按钮同一列，叠在它上方；只在离开底部时显示。 -->
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/fab_scroll_prev_user"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_above="@id/fab_scroll_bottom"
+        android:layout_alignParentEnd="true"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="8dp"
+        android:src="@drawable/ic_arrow_up"
+        android:visibility="gone"
+        android:contentDescription="@string/scroll_to_prev_user_message"
+        app:backgroundTint="@color/fab_background"
+        app:fabSize="mini" />
+
 
     <!-- Input Area Container -->
     <RelativeLayout

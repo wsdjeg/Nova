@@ -141,6 +141,7 @@ public class ChatActivity extends AppCompatActivity {
     private EditText etMessage;
     private ImageButton btnSend;
     private FloatingActionButton fabScrollBottom;
+    private FloatingActionButton fabScrollPrevUser;
     private MessageAdapter adapter;
     private List<Message> messages;
     private ApiClient apiClient;
@@ -360,6 +361,7 @@ public class ChatActivity extends AppCompatActivity {
         etMessage = findViewById(R.id.et_message);
         btnSend = findViewById(R.id.btn_send);
         fabScrollBottom = findViewById(R.id.fab_scroll_bottom);
+        fabScrollPrevUser = findViewById(R.id.fab_scroll_prev_user);
         
         // 输入层面即时规范化：输入法输出的斜杠变体（全角／分数⁄除号∕）
         // 直接转为半角 /，确保输入 / 立即触发 skills 补全，所见即所得
@@ -486,6 +488,8 @@ public class ChatActivity extends AppCompatActivity {
             // [FIX] 用户回到底部后立即刷新，追回漏掉的新消息
             refreshMessages();
         });
+        
+        fabScrollPrevUser.setOnClickListener(v -> jumpToPrevUserMessage());
         
         btnSend.setOnClickListener(v -> {
             if (buttonState == STATE_SENDING) {
@@ -807,7 +811,7 @@ public class ChatActivity extends AppCompatActivity {
                 // 用索引判定会误开启自动跟随，把用户反复拽回底部
                 boolean isAtBottom = isAtBottomByPixels();
 
-                fabScrollBottom.setVisibility(isAtBottom ? View.GONE : View.VISIBLE);
+                applyScrollFabVisibility(isAtBottom);
                 
                 int scrollState = recyclerView.getScrollState();
                 boolean userDriven = (scrollState == RecyclerView.SCROLL_STATE_DRAGGING
@@ -2103,6 +2107,74 @@ public class ChatActivity extends AppCompatActivity {
         bottomPinRetry = 0;
         pinBottomNow(true);
         installBottomAlignWatcher(600L);
+    }
+
+    /**
+     * 同步两个滚动辅助按钮的显隐
+     *
+     * 向下按钮跟随“是否停在底部”；向上按钮与它同进同退，但上方确实没有
+     * 用户消息时隐藏，避免出现一个点了没反应的按钮。
+     */
+    private void applyScrollFabVisibility(boolean isAtBottom) {
+        if (fabScrollBottom != null) {
+            fabScrollBottom.setVisibility(isAtBottom ? View.GONE : View.VISIBLE);
+        }
+        if (fabScrollPrevUser != null) {
+            boolean showPrevUser = !isAtBottom && prevUserMessageTarget() >= 0;
+            fabScrollPrevUser.setVisibility(showPrevUser ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /**
+     * “当前消息之前最近的 user 消息”所在 position
+     *
+     * 当前消息以首个可见项为准：若它本身就是一条被滚出屏幕上缘的用户消息，
+     * 那它才是用户想跳回去的那条；否则往上找最近的一条用户消息。
+     *
+     * @return 可见项 position，找不到返回 -1
+     */
+    private int prevUserMessageTarget() {
+        if (adapter == null || rvMessages == null) return -1;
+        LinearLayoutManager lm = (LinearLayoutManager) rvMessages.getLayoutManager();
+        if (lm == null) return -1;
+        int firstVisible = lm.findFirstVisibleItemPosition();
+        if (firstVisible < 0) return -1;
+
+        Object item = adapter.getVisibleItemAt(firstVisible);
+        if (item instanceof Message) {
+            Message msg = (Message) item;
+            if (msg.isUser() && msg.shouldDisplay()) {
+                View firstChild = lm.findViewByPosition(firstVisible);
+                if (firstChild != null && firstChild.getTop() < rvMessages.getPaddingTop()) {
+                    return firstVisible;
+                }
+            }
+        }
+        return adapter.findUserMessagePositionAbove(firstVisible);
+    }
+
+    /**
+     * 跳到当前消息之前最近的 user 消息（顶部可见项 = 当前阅读位置）
+     */
+    private void jumpToPrevUserMessage() {
+        if (adapter == null || rvMessages == null) return;
+        int pos = prevUserMessageTarget();
+        if (pos < 0) return;
+        LinearLayoutManager lm = (LinearLayoutManager) rvMessages.getLayoutManager();
+        if (lm == null) return;
+
+        int offset = rvMessages.getPaddingTop();
+        // 程序化跳转视为离开底部：避免后续自动刷新把画面拉回底部
+        userAtBottom = false;
+        // 更新滚动锚点，避免增量刷新后 restoreScrollPosition 跳回旧位置
+        String anchorKey = adapter.getStableKeyAt(pos);
+        if (anchorKey != null) {
+            anchorStableKey = anchorKey;
+            offsetToRestore = offset;
+        }
+        lm.scrollToPositionWithOffset(pos, offset);
+        // 布局下一帧才完成，按钮显隐先按跳转后的状态同步一次
+        rvMessages.post(() -> applyScrollFabVisibility(isAtBottomByPixels()));
     }
 
     /**
