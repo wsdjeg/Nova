@@ -20,7 +20,13 @@
         app:navigationIcon="@drawable/ic_arrow_back"
         app:navigationIconTint="@android:color/white">
 
-        <!-- Session Info embedded in Toolbar - 3 lines (hidden while searching) -->
+        <!-- Session Info embedded in Toolbar - 3 lines (hidden while searching)
+             Width budget ≈ 240dp after the navigation icon, overflow menu and
+             marginEnd. Each line owns ONE kind of information, so nothing has
+             to fight for the same row:
+               line 1 = title          + usage summary (right-aligned)
+               line 2 = provider · model
+               line 3 = cwd path -->
         <LinearLayout
             android:id="@+id/session_info_container"
             android:layout_width="match_parent"
@@ -28,66 +34,48 @@
             android:orientation="vertical"
             android:layout_marginEnd="16dp">
 
-            <!-- Line 1: Session Title (bold, white) -->
-            <TextView
-                android:id="@+id/tv_session_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/new_session"
-                android:textColor="@android:color/white"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:maxLines="1"
-                android:ellipsize="end" />
-
-            <!-- Line 2: Provider | Model + 轻量级用量摘要（101.8M ⚡ 82%）
-                 用量摘要内联展示，不使用独立卡片；两者用细分隔符区分。
-                 Provider/Model 用 weight 收缩，空间不足时优先省略它，
-                 用量摘要（固定最小宽度 + tnum 等宽数字）始终保持可读，
-                 且数值更新时不会改变整行宽度。 -->
+            <!-- Line 1: Session Title (bold, white) + inline usage summary
+                 Title takes the remaining width and is ellipsized first;
+                 the usage summary (fixed minWidth + tnum digits) keeps its
+                 width stable so streaming token updates never make the row
+                 jump. The summary is inline text, not a card. -->
             <LinearLayout
-                android:id="@+id/ll_session_meta"
+                android:id="@+id/ll_session_title_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
                 <TextView
-                    android:id="@+id/tv_session_info"
+                    android:id="@+id/tv_session_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="unknown | unknown"
-                    android:textColor="#CCCCCC"
-                    android:textSize="13sp"
+                    android:text="@string/new_session"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
                     android:maxLines="1"
-                    android:ellipsize="middle" />
+                    android:ellipsize="end" />
 
                 <LinearLayout
                     android:id="@+id/ll_session_usage"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:visibility="gone">
-
-                    <!-- 与 Provider | Model 之间的细分隔符 -->
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="11dp"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="#4DFFFFFF" />
 
                     <!-- 当前会话累计 Token 用量（tnum 等宽数字，避免流式更新抖动） -->
                     <TextView
                         android:id="@+id/tv_session_usage_tokens"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:minWidth="58dp"
+                        android:minWidth="52dp"
                         android:gravity="end"
                         android:textColor="#CCCCCC"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:maxLines="1"
                         android:fontFeatureSettings="tnum" />
 
@@ -97,21 +85,67 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
-                        android:minWidth="48dp"
+                        android:minWidth="44dp"
                         android:gravity="end"
                         android:textColor="#CCCCCC"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:maxLines="1"
                         android:fontFeatureSettings="tnum" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Line 3: Cwd path -->
+            <!-- Line 2: Provider · Model
+                 Provider stays wrap_content -- it is short and must never be
+                 truncated (it is the account-level routing key the user checks
+                 first). The model name takes the remaining width and is the
+                 only part that can be ellipsized, at its tail, so the family
+                 name stays readable. -->
+            <LinearLayout
+                android:id="@+id/ll_session_meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/tv_session_provider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="unknown"
+                    android:textColor="#CCCCCC"
+                    android:textSize="13sp"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/tv_session_meta_sep"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:text="·"
+                    android:textColor="#80FFFFFF"
+                    android:textSize="13sp"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/tv_session_info"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="unknown"
+                    android:textColor="#CCCCCC"
+                    android:textSize="13sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <!-- Line 3: Cwd path (raw path, no "cwd:" prefix -- the line is
+                 already unambiguous and the prefix ate the leading directories) -->
             <TextView
                 android:id="@+id/tv_session_path"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="CWD: unknown"
+                android:text=""
                 android:textColor="#CCCCCC"
                 android:textSize="12sp"
                 android:maxLines="1"

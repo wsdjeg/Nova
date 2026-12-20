@@ -132,6 +132,8 @@ public class ChatActivity extends AppCompatActivity {
     private Toolbar toolbar;
     private TextView tvSessionTitle;
     private TextView tvSessionInfo;
+    private TextView tvSessionProvider;
+    private TextView tvSessionMetaSep;
     private TextView tvSessionPath;
     private LinearLayout llSessionUsage;
     private TextView tvSessionUsageTokens;
@@ -288,6 +290,8 @@ public class ChatActivity extends AppCompatActivity {
         
         tvSessionTitle = findViewById(R.id.tv_session_title);
         tvSessionInfo = findViewById(R.id.tv_session_info);
+        tvSessionProvider = findViewById(R.id.tv_session_provider);
+        tvSessionMetaSep = findViewById(R.id.tv_session_meta_sep);
         tvSessionPath = findViewById(R.id.tv_session_path);
         llSessionUsage = findViewById(R.id.ll_session_usage);
         tvSessionUsageTokens = findViewById(R.id.tv_session_usage_tokens);
@@ -1072,7 +1076,8 @@ public class ChatActivity extends AppCompatActivity {
             currentProvider = intentProvider;
             currentModel = intentModel;
             updateSessionMetaDisplay();
-            tvSessionPath.setText("cwd: " + (intentCwd != null ? intentCwd : ""));
+            // 路径行直接显示裸路径：这一行本身已无歧义，前缀只会吃掉开头的目录名
+            tvSessionPath.setText(intentCwd != null ? intentCwd : "");
             return;
         }
         
@@ -1080,17 +1085,21 @@ public class ChatActivity extends AppCompatActivity {
             currentProvider = localSession.getProvider();
             currentModel = localSession.getModel();
             updateSessionMetaDisplay();
-            tvSessionPath.setText("cwd: " + (localSession.getCwd() != null ? localSession.getCwd() : ""));
+            tvSessionPath.setText(localSession.getCwd() != null ? localSession.getCwd() : "");
         }
     }
     
     /**
-     * 刷新工具栏第二行：Provider | Model 与轻量级用量摘要（101.8M ⚡ 82%）
+     * 刷新工具栏三行内容
      *
-     * 结构：tvSessionInfo 以 weight 占据剩余宽度（空间不足时先省略它），
-     * 右侧 llSessionUsage 内联展示用量（非卡片），容器内首个元素是与
-     * Provider/Model 之间的细分隔符 —— 分隔符属于容器，容器隐藏时一并消失，
-     * 不会留下孤立的分隔线。
+     * 行分配（每行只放一类信息，互不争抢宽度）：
+     *   行 1 = 标题（weight=1，空间不足时先省略它）+ 右侧内联用量摘要（101.8M ⚡ 82%）
+     *   行 2 = Provider · Model
+     *   行 3 = cwd 路径（裸路径，不带前缀）
+     *
+     * 行 2 拆成两个 TextView：provider 是 wrap_content（短且是路由关键信息，
+     * 永不截断），model 占剩余宽度且只在尾部省略 —— 相比把两者拼成一个字符串
+     * 再 ellipsize="middle"，截断位置更可控，也不会出现两段同时被切的效果。
      *
      * 数据全部来自当前会话的真实累计统计，本方法只负责呈现，不做任何计算。
      * 缺失数据时逐项隐藏：总量为 0（新会话）隐藏整个用量容器；缓存命中率为 0
@@ -1105,7 +1114,17 @@ public class ChatActivity extends AppCompatActivity {
                 ? settingsManager.getProviderDisplayName(accountId, provider)
                 : provider;
         String model = currentModel != null ? currentModel : "";
-        tvSessionInfo.setText(providerLabel + " | " + model);
+        if (tvSessionProvider != null) {
+            tvSessionProvider.setText(providerLabel);
+        }
+        // tvSessionInfo 现在只承载 model 一段，分隔符是独立的 tvSessionMetaSep
+        tvSessionInfo.setText(model);
+        // 任一侧为空时把分隔符藏起来：否则会留下一个悬空的 “·”，
+        // 而 ll_session_meta 里三个子 View 会各占自己那份宽度，看起来像排版错位
+        if (tvSessionMetaSep != null) {
+            tvSessionMetaSep.setVisibility(
+                    providerLabel.isEmpty() || model.isEmpty() ? View.GONE : View.VISIBLE);
+        }
         
         if (llSessionUsage == null || tvSessionUsageTokens == null || tvSessionCacheHit == null) {
             return;
@@ -1193,7 +1212,7 @@ public class ChatActivity extends AppCompatActivity {
                 usagePromptTokens = session.getUsagePromptTokens();
                 usageCachedTokens = session.getUsageCachedTokens();
                 updateSessionMetaDisplay();
-                tvSessionPath.setText("cwd: " + (session.getCwd() != null ? session.getCwd() : ""));
+                tvSessionPath.setText(session.getCwd() != null ? session.getCwd() : "");
             }
         }
     }
@@ -1218,7 +1237,7 @@ public class ChatActivity extends AppCompatActivity {
             updateSessionMetaDisplay();
         }
         if (cwd != null) {
-            tvSessionPath.setText("cwd: " + cwd);
+            tvSessionPath.setText(cwd);
         }
         
         Session session = sessionManager.getSession(currentSessionId);
