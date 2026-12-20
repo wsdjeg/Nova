@@ -7,6 +7,22 @@
 
     <!-- Lark login page -->
     <string name="lark_title">Lark User Authorization</string>
+
+    <!-- Card titles -->
+    <string name="lark_card_status">Authorization Status</string>
+    <string name="lark_card_steps">Authorization Steps</string>
+    <string name="lark_card_detail">Details</string>
+
+    <!-- Status badge (short word, color only - the sentence lives in tv_status) -->
+    <string name="lark_badge_idle">Not authorized</string>
+    <string name="lark_badge_starting">Starting</string>
+    <string name="lark_badge_wait">Waiting</string>
+    <string name="lark_badge_exchanging">Exchanging</string>
+    <string name="lark_badge_connected">Authorized</string>
+    <string name="lark_badge_failed">Failed</string>
+    <string name="lark_badge_config_error">Not configured</string>
+    <string name="lark_badge_clearing">Clearing</string>
+
     <string name="lark_authorize_hint">Open the link below, consent on the Feishu site, then submit the whole redirect URL (or just its code) back here.</string>
     <string name="lark_url_placeholder">Authorization link is not ready yet</string>
     <string name="lark_url_expired">Authorization link expired, waiting for the server to issue a new one</string>
@@ -27,11 +43,16 @@
     <string name="lark_status_wait">Please consent on the Feishu site</string>
     <string name="lark_wait_hint">The link is valid for 5 minutes; an expired one is reissued on the next poll</string>
     <string name="lark_status_exchanging">Exchanging token...</string>
-    <string name="lark_status_connected">✅ Lark user authorization already exists</string>
-    <string name="lark_status_confirmed">✅ Lark user authorization succeeded</string>
+    <string name="lark_status_connected">Lark user authorization already exists</string>
+    <string name="lark_status_confirmed">Lark user authorization succeeded</string>
     <string name="lark_status_failed">Authorization failed</string>
     <string name="lark_status_config_error">Lark app_id is not configured on the server</string>
     <string name="lark_status_unknown">Unknown status: %s</string>
+
+    <!-- Extra context for connected / confirmed (replaces the server\'s synonymous message) -->
+    <string name="lark_connected_hint">This authorization was saved earlier, so no flow ran this time. Tapping Re-authorize clears the old one and starts over.</string>
+    <string name="lark_confirmed_hint">The authorization is stored on the server behind this account; the bot\'s own tenant_access_token is unaffected.</string>
+
     <string name="lark_connected_expires">access_token expires in %d s</string>
     <string name="lark_scope_format">Scope: %s</string>
     <string name="lark_redirect_uri_format">Redirect URI: %s</string>

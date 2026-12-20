@@ -7,6 +7,22 @@
 
     <!-- Lark login page -->
     <string name="lark_title">飞书用户授权</string>
+
+    <!-- 卡片标题 -->
+    <string name="lark_card_status">授权状态</string>
+    <string name="lark_card_steps">授权步骤</string>
+    <string name="lark_card_detail">详细信息</string>
+
+    <!-- 状态 Badge（短词，只染色不说话；正文由 tv_status 负责） -->
+    <string name="lark_badge_idle">未授权</string>
+    <string name="lark_badge_starting">启动中</string>
+    <string name="lark_badge_wait">等待同意</string>
+    <string name="lark_badge_exchanging">换取中</string>
+    <string name="lark_badge_connected">已授权</string>
+    <string name="lark_badge_failed">失败</string>
+    <string name="lark_badge_config_error">缺少配置</string>
+    <string name="lark_badge_clearing">清除中</string>
+
     <string name="lark_authorize_hint">打开下面的链接，在飞书站点上同意授权，然后把跳转后的整条地址（或其中的 code）提交回来。</string>
     <string name="lark_url_placeholder">授权链接尚未就绪</string>
     <string name="lark_url_expired">授权链接已过期，等待服务端换发新链接</string>
@@ -27,11 +43,16 @@
     <string name="lark_status_wait">请在飞书站点上同意授权</string>
     <string name="lark_wait_hint">链接 5 分钟内有效，过期后下一次轮询会自动换发新链接</string>
     <string name="lark_status_exchanging">正在换取 token...</string>
-    <string name="lark_status_connected">✅ 飞书用户授权已存在</string>
-    <string name="lark_status_confirmed">✅ 飞书用户授权成功</string>
+    <string name="lark_status_connected">飞书用户授权已存在</string>
+    <string name="lark_status_confirmed">飞书用户授权成功</string>
     <string name="lark_status_failed">授权失败</string>
     <string name="lark_status_config_error">服务端缺少飞书 app_id 配置</string>
     <string name="lark_status_unknown">未知状态: %s</string>
+
+    <!-- connected / confirmed 的补充说明（替代服务端同义的 message，避免两行说同一件事） -->
+    <string name="lark_connected_hint">这份授权是之前保存的，本次没有重新走授权流程。点「重新授权」会先清除旧授权再重新开始。</string>
+    <string name="lark_confirmed_hint">授权已保存到账号对应的服务端，bot 自身的 tenant_access_token 不受影响。</string>
+
     <string name="lark_connected_expires">access_token 剩余 %d 秒</string>
     <string name="lark_scope_format">授权范围: %s</string>
     <string name="lark_redirect_uri_format">回调地址: %s</string>

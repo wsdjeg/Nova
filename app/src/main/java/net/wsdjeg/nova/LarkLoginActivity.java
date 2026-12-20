@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -35,6 +36,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 3. POST /lark/login/code    提交 code，服务端后台换取 token（202）
  * 4. 继续轮询 GET /lark/login/status 直到 confirmed / failed
  *
+ * 页面分三张卡片：
+ * - 授权状态：卡片头部的 Badge（短词 + 颜色）说当前处于哪个阶段，正文是一句完整的话，
+ *   副标题只在能补足上下文时出现（等待提示 / 失败原因）。
+ *   「已授权（connected）」与「授权成功（confirmed）」是两件不同的事：
+ *   前者说明这次没有走流程、用的是之前保存的授权，后者说明本次流程刚刚完成。
+ *   服务端的 message 在这两个状态下与本地正文同义，不再照抄成第二行。
+ * - 授权步骤：授权链接 + 打开 / 复制 / 提交授权码；已授权时整张卡片隐藏。
+ * - 详细信息：scope / 回调地址 / 有效期；没有内容时整张卡片隐藏。
+ *
  * 用户授权保存在服务端，因此本页始终作用于「某一个账号」：
  * 入口在账号编辑页，通过 {@link #EXTRA_ACCOUNT_ID} 指定账号；
  * 未传 EXTRA_ACCOUNT_ID 时回退到当前活跃账号，兼容旧调用方。
@@ -48,6 +58,7 @@ public class LarkLoginActivity extends AppCompatActivity {
     /** 目标账号 ID：飞书用户授权属于该账号对应的服务端（与其他账号通用同一 key） */
     public static final String EXTRA_ACCOUNT_ID = "account_id";
 
+    private TextView tvStatusBadge;
     private TextView tvAuthorizeUrl;
     private TextView tvStatus;
     private TextView tvSubStatus;
@@ -57,6 +68,8 @@ public class LarkLoginActivity extends AppCompatActivity {
     private Button btnCopyUrl;
     private Button btnSubmitCode;
     private Button btnStartLogin;
+    private View cardSteps;
+    private View cardDetail;
 
     private ApiClient apiClient;
     private AccountManager accountManager;
@@ -88,7 +101,12 @@ public class LarkLoginActivity extends AppCompatActivity {
             apiClient = new ApiClient(account.getUrl(), account.getApiKey());
             startLoginFlow();
         } else {
+            setStatusBadge(R.string.lark_badge_idle,
+                    R.color.ai_status_disconnected_bg, R.color.ai_status_disconnected_text);
             tvStatus.setText(R.string.please_add_account);
+            tvSubStatus.setText("");
+            setDetail("");
+            cardSteps.setVisibility(View.GONE);
             btnStartLogin.setEnabled(false);
             btnSubmitCode.setEnabled(false);
         }
@@ -112,6 +130,7 @@ public class LarkLoginActivity extends AppCompatActivity {
     }
 
     private void initViews() {
+        tvStatusBadge = findViewById(R.id.tv_status_badge);
         tvAuthorizeUrl = findViewById(R.id.tv_authorize_url);
         tvStatus = findViewById(R.id.tv_status);
         tvSubStatus = findViewById(R.id.tv_sub_status);
@@ -121,6 +140,8 @@ public class LarkLoginActivity extends AppCompatActivity {
         btnCopyUrl = findViewById(R.id.btn_copy_url);
         btnSubmitCode = findViewById(R.id.btn_submit_code);
         btnStartLogin = findViewById(R.id.btn_start_login);
+        cardSteps = findViewById(R.id.card_steps);
+        cardDetail = findViewById(R.id.card_detail);
 
         btnOpenUrl.setOnClickListener(v -> openAuthorizeUrl());
         btnCopyUrl.setOnClickListener(v -> copyAuthorizeUrl());
@@ -140,6 +161,29 @@ public class LarkLoginActivity extends AppCompatActivity {
     }
 
     /**
+     * 渲染状态 Badge：同一个 drawable 用 tint 着色，短词由调用方给出
+     * 完整句子留在 tv_status，两者不重复同一段文字。
+     */
+    private void setStatusBadge(int textRes, int bgColorRes, int textColorRes) {
+        if (tvStatusBadge == null) {
+            return;
+        }
+        tvStatusBadge.setText(textRes);
+        tvStatusBadge.setBackgroundTintList(
+                ColorStateList.valueOf(getColor(bgColorRes)));
+        tvStatusBadge.setTextColor(getColor(textColorRes));
+    }
+
+    /**
+     * 渲染详细信息：空内容时把整张卡片隐藏，不留一个大空白块
+     */
+    private void setDetail(CharSequence detail) {
+        boolean hasDetail = detail != null && detail.length() > 0;
+        tvDetail.setText(hasDetail ? detail : "");
+        cardDetail.setVisibility(hasDetail ? View.VISIBLE : View.GONE);
+    }
+
+    /**
      * 启动授权流程
      * 第一次调用 GET /lark/login/status 会启动流程并返回 authorize_url；
      * 若服务端已有用户授权，直接返回 connected。
@@ -156,10 +200,13 @@ public class LarkLoginActivity extends AppCompatActivity {
         isPolling.set(true);
         btnStartLogin.setText(R.string.lark_stop_polling);
         progressBar.setVisibility(View.VISIBLE);
+        cardSteps.setVisibility(View.VISIBLE);
         tvAuthorizeUrl.setText(R.string.lark_url_placeholder);
+        setStatusBadge(R.string.lark_badge_starting,
+                R.color.ai_status_checking_bg, R.color.ai_status_checking_text);
         tvStatus.setText(R.string.lark_status_starting);
         tvSubStatus.setText("");
-        tvDetail.setText("");
+        setDetail("");
 
         pollLoginStatus();
     }
@@ -176,6 +223,7 @@ public class LarkLoginActivity extends AppCompatActivity {
         pollCount = 0;
         btnStartLogin.setText(R.string.lark_stop_polling);
         progressBar.setVisibility(View.VISIBLE);
+        cardSteps.setVisibility(View.VISIBLE);
         pollHandler.postDelayed(this::pollLoginStatus, POLL_INTERVAL_MS);
     }
 
@@ -185,6 +233,13 @@ public class LarkLoginActivity extends AppCompatActivity {
         progressBar.setVisibility(View.GONE);
         btnSubmitCode.setEnabled(true);
         btnStartLogin.setText(isConnected ? R.string.lark_relogin : R.string.lark_start_login);
+        if (isConnected) {
+            setStatusBadge(R.string.lark_badge_connected,
+                    R.color.ai_status_connected_bg, R.color.ai_status_connected_text);
+        } else {
+            setStatusBadge(R.string.lark_badge_idle,
+                    R.color.ai_status_disconnected_bg, R.color.ai_status_disconnected_text);
+        }
     }
 
     /**
@@ -198,9 +253,11 @@ public class LarkLoginActivity extends AppCompatActivity {
 
         btnStartLogin.setEnabled(false);
         progressBar.setVisibility(View.VISIBLE);
+        setStatusBadge(R.string.lark_badge_clearing,
+                R.color.ai_status_checking_bg, R.color.ai_status_checking_text);
         tvStatus.setText(R.string.lark_deleting_credentials);
         tvSubStatus.setText("");
-        tvDetail.setText("");
+        setDetail("");
 
         apiClient.deleteLarkCredentials(new ApiClient.LarkCredentialsCallback() {
             @Override
@@ -215,7 +272,10 @@ public class LarkLoginActivity extends AppCompatActivity {
             public void onError(String error) {
                 btnStartLogin.setEnabled(true);
                 progressBar.setVisibility(View.GONE);
-                tvStatus.setText(getString(R.string.lark_delete_credentials_failed, error));
+                setStatusBadge(R.string.lark_badge_failed,
+                        R.color.ai_status_error_bg, R.color.ai_status_error_text);
+                tvStatus.setText(R.string.lark_status_failed);
+                tvSubStatus.setText(getString(R.string.lark_delete_credentials_failed, error));
                 btnStartLogin.setText(R.string.lark_relogin);
             }
         });
@@ -230,8 +290,10 @@ public class LarkLoginActivity extends AppCompatActivity {
             isPolling.set(false);
             progressBar.setVisibility(View.GONE);
             btnStartLogin.setText(R.string.lark_start_login);
-            tvStatus.setText(R.string.lark_poll_timeout);
-            tvSubStatus.setText("");
+            setStatusBadge(R.string.lark_badge_failed,
+                    R.color.ai_status_error_bg, R.color.ai_status_error_text);
+            tvStatus.setText(R.string.lark_status_failed);
+            tvSubStatus.setText(R.string.lark_poll_timeout);
             return;
         }
 
@@ -252,6 +314,8 @@ public class LarkLoginActivity extends AppCompatActivity {
                     return;
                 }
                 Log.e(TAG, "Poll error: " + error);
+                setStatusBadge(R.string.lark_badge_failed,
+                        R.color.ai_status_error_bg, R.color.ai_status_error_text);
                 tvStatus.setText(getString(R.string.lark_poll_error, error));
                 pollHandler.postDelayed(() -> pollLoginStatus(), POLL_INTERVAL_MS);
             }
@@ -260,6 +324,10 @@ public class LarkLoginActivity extends AppCompatActivity {
 
     /**
      * 处理授权状态
+     *
+     * 副标题只在能补足上下文时出现：等待提示、失败原因、换取中的说明。
+     * connected / confirmed 用本地补充说明，不照抄服务端同义的 message，
+     * 否则 Badge + 正文 + 副标题会三次说同一件事。
      */
     private void handleLoginStatus(LarkLoginResult result) {
         if (result.isConnected()) {
@@ -268,8 +336,12 @@ public class LarkLoginActivity extends AppCompatActivity {
             progressBar.setVisibility(View.GONE);
             btnSubmitCode.setEnabled(false);
             btnStartLogin.setText(R.string.lark_relogin);
+            setStatusBadge(R.string.lark_badge_connected,
+                    R.color.ai_status_connected_bg, R.color.ai_status_connected_text);
             tvStatus.setText(R.string.lark_status_connected);
-            tvSubStatus.setText(result.message);
+            tvSubStatus.setText(R.string.lark_connected_hint);
+            // 已有授权，没有要做的步骤
+            cardSteps.setVisibility(View.GONE);
 
             StringBuilder detail = new StringBuilder();
             if (result.expiresIn > 0) {
@@ -278,12 +350,14 @@ public class LarkLoginActivity extends AppCompatActivity {
             if (!TextUtils.isEmpty(result.scope)) {
                 appendLine(detail, getString(R.string.lark_scope_format, result.scope));
             }
-            tvDetail.setText(detail.toString());
+            setDetail(detail);
 
         } else if (result.isWaiting()) {
+            setStatusBadge(R.string.lark_badge_wait,
+                    R.color.ai_status_checking_bg, R.color.ai_status_checking_text);
             tvStatus.setText(R.string.lark_status_wait);
-            tvSubStatus.setText(TextUtils.isEmpty(result.message)
-                    ? getString(R.string.lark_wait_hint) : result.message);
+            // 等待阶段只讲「链接 5 分钟内有效」这件事；服务端 message 与本行同义
+            tvSubStatus.setText(R.string.lark_wait_hint);
             // authorize_url 有 5 分钟有效期；过期后下一次轮询会换发新的链接
             if (!TextUtils.isEmpty(result.authorizeUrl) && result.isFresh) {
                 currentAuthorizeUrl = result.authorizeUrl;
@@ -298,8 +372,10 @@ public class LarkLoginActivity extends AppCompatActivity {
             pollHandler.postDelayed(() -> pollLoginStatus(), POLL_INTERVAL_MS);
 
         } else if (result.isExchanging()) {
+            setStatusBadge(R.string.lark_badge_exchanging,
+                    R.color.ai_status_checking_bg, R.color.ai_status_checking_text);
             tvStatus.setText(R.string.lark_status_exchanging);
-            tvSubStatus.setText(result.message);
+            tvSubStatus.setText(R.string.lark_submit_code_success);
             progressBar.setVisibility(View.VISIBLE);
             updateDetail(result);
             pollHandler.postDelayed(() -> pollLoginStatus(), POLL_INTERVAL_MS);
@@ -310,8 +386,11 @@ public class LarkLoginActivity extends AppCompatActivity {
             progressBar.setVisibility(View.GONE);
             btnSubmitCode.setEnabled(false);
             btnStartLogin.setText(R.string.lark_relogin);
+            setStatusBadge(R.string.lark_badge_connected,
+                    R.color.ai_status_connected_bg, R.color.ai_status_connected_text);
             tvStatus.setText(R.string.lark_status_confirmed);
-            tvSubStatus.setText(result.message);
+            tvSubStatus.setText(R.string.lark_confirmed_hint);
+            cardSteps.setVisibility(View.GONE);
             Toast.makeText(this, R.string.lark_status_confirmed, Toast.LENGTH_LONG).show();
 
         } else if (result.isFailed()) {
@@ -320,18 +399,22 @@ public class LarkLoginActivity extends AppCompatActivity {
             progressBar.setVisibility(View.GONE);
             btnSubmitCode.setEnabled(true);
             btnStartLogin.setText(R.string.lark_start_login);
+            setStatusBadge(R.string.lark_badge_failed,
+                    R.color.ai_status_error_bg, R.color.ai_status_error_text);
             tvStatus.setText(R.string.lark_status_failed);
             tvSubStatus.setText(result.error);
-            tvDetail.setText("");
+            setDetail("");
 
         } else if (result.isConfigError()) {
             isPolling.set(false);
             progressBar.setVisibility(View.GONE);
             btnSubmitCode.setEnabled(false);
             btnStartLogin.setText(R.string.lark_start_login);
+            setStatusBadge(R.string.lark_badge_config_error,
+                    R.color.ai_status_error_bg, R.color.ai_status_error_text);
             tvStatus.setText(R.string.lark_status_config_error);
             tvSubStatus.setText(result.error);
-            tvDetail.setText("");
+            setDetail("");
 
         } else {
             tvStatus.setText(getString(R.string.lark_status_unknown, result.status));
@@ -351,7 +434,7 @@ public class LarkLoginActivity extends AppCompatActivity {
             appendLine(detail, getString(R.string.lark_redirect_uri_format, result.redirectUri));
             appendLine(detail, getString(R.string.lark_redirect_hint));
         }
-        tvDetail.setText(detail.toString());
+        setDetail(detail);
     }
 
     private static void appendLine(StringBuilder sb, String line) {
@@ -419,6 +502,8 @@ public class LarkLoginActivity extends AppCompatActivity {
 
     private void submitCode(String code) {
         btnSubmitCode.setEnabled(false);
+        setStatusBadge(R.string.lark_badge_exchanging,
+                R.color.ai_status_checking_bg, R.color.ai_status_checking_text);
         tvStatus.setText(R.string.lark_status_exchanging);
         tvSubStatus.setText("");
         progressBar.setVisibility(View.VISIBLE);
@@ -437,7 +522,10 @@ public class LarkLoginActivity extends AppCompatActivity {
             public void onError(String error) {
                 btnSubmitCode.setEnabled(true);
                 progressBar.setVisibility(View.GONE);
-                tvStatus.setText(getString(R.string.lark_submit_code_failed, error));
+                setStatusBadge(R.string.lark_badge_failed,
+                        R.color.ai_status_error_bg, R.color.ai_status_error_text);
+                tvStatus.setText(R.string.lark_status_failed);
+                tvSubStatus.setText(getString(R.string.lark_submit_code_failed, error));
             }
         });
     }
