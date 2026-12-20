@@ -63,6 +63,12 @@
             android:exported="false"
             android:label="@string/weixin_login" />
 
+        <!-- LarkLoginActivity: 飞书用户授权（按账号，入口在账号编辑页） -->
+        <activity
+            android:name=".LarkLoginActivity"
+            android:exported="false"
+            android:label="@string/lark_login" />
+
         <!-- AboutActivity -->
         <activity
             android:name=".AboutActivity"

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lark (Feishu) user authorization, per account -->
+    <string name="lark_integration">飞书集成</string>
+    <string name="lark_integration_hint">在飞书站点上完成用户授权。授权保存在账号对应的服务端上，与 bot 自身的 app_id / app_secret 生成的 tenant_access_token 无关；清除授权不会影响 bot 继续工作。</string>
+    <string name="lark_login">飞书登录</string>
+
+    <!-- Lark login page -->
+    <string name="lark_title">飞书用户授权</string>
+    <string name="lark_authorize_hint">打开下面的链接，在飞书站点上同意授权，然后把跳转后的整条地址（或其中的 code）提交回来。</string>
+    <string name="lark_url_placeholder">授权链接尚未就绪</string>
+    <string name="lark_url_expired">授权链接已过期，等待服务端换发新链接</string>
+    <string name="lark_open_url">打开授权链接</string>
+    <string name="lark_copy_url">复制链接</string>
+    <string name="lark_url_copied">授权链接已复制</string>
+    <string name="lark_no_url">暂无授权链接</string>
+    <string name="lark_submit_code">提交授权码</string>
+    <string name="lark_submit_code_title">提交飞书授权码</string>
+    <string name="lark_submit_code_hint">粘贴 code，或整条重定向 URL</string>
+    <string name="lark_submit_code_required">请粘贴 code 或重定向 URL</string>
+    <string name="lark_submit_code_success">授权码已提交，正在等待服务端换取 token</string>
+    <string name="lark_submit_code_failed">提交授权码失败: %s</string>
+    <string name="lark_start_login">开始授权</string>
+    <string name="lark_relogin">重新授权</string>
+    <string name="lark_stop_polling">停止轮询</string>
+    <string name="lark_status_starting">正在启动授权流程...</string>
+    <string name="lark_status_wait">请在飞书站点上同意授权</string>
+    <string name="lark_wait_hint">链接 5 分钟内有效，过期后下一次轮询会自动换发新链接</string>
+    <string name="lark_status_exchanging">正在换取 token...</string>
+    <string name="lark_status_connected">✅ 飞书用户授权已存在</string>
+    <string name="lark_status_confirmed">✅ 飞书用户授权成功</string>
+    <string name="lark_status_failed">授权失败</string>
+    <string name="lark_status_config_error">服务端缺少飞书 app_id 配置</string>
+    <string name="lark_status_unknown">未知状态: %s</string>
+    <string name="lark_connected_expires">access_token 剩余 %d 秒</string>
+    <string name="lark_scope_format">授权范围: %s</string>
+    <string name="lark_redirect_uri_format">回调地址: %s</string>
+    <string name="lark_redirect_hint">若授权页报 20029，说明服务端的 redirect_uri 未在飞书后台「安全设置 → 重定向 URL」里登记。</string>
+    <string name="lark_deleting_credentials">正在清除授权...</string>
+    <string name="lark_delete_credentials_success">授权已清除，正在重新开始授权</string>
+    <string name="lark_delete_credentials_failed">清除授权失败: %s</string>
+    <string name="lark_poll_error">轮询出错: %s</string>
+    <string name="lark_poll_timeout">轮询超时，请重新开始</string>
+</resources>
+

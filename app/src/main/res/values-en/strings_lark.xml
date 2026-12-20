@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lark (Feishu) user authorization, per account -->
+    <string name="lark_integration">Lark Integration</string>
+    <string name="lark_integration_hint">Authorize as a Lark user on the Feishu site. The authorization is stored on the server behind this account and is independent of the tenant_access_token generated from the bot\'s app_id / app_secret; clearing it leaves the bot working.</string>
+    <string name="lark_login">Lark Login</string>
+
+    <!-- Lark login page -->
+    <string name="lark_title">Lark User Authorization</string>
+    <string name="lark_authorize_hint">Open the link below, consent on the Feishu site, then submit the whole redirect URL (or just its code) back here.</string>
+    <string name="lark_url_placeholder">Authorization link is not ready yet</string>
+    <string name="lark_url_expired">Authorization link expired, waiting for the server to issue a new one</string>
+    <string name="lark_open_url">Open Authorization Link</string>
+    <string name="lark_copy_url">Copy Link</string>
+    <string name="lark_url_copied">Authorization link copied</string>
+    <string name="lark_no_url">No authorization link yet</string>
+    <string name="lark_submit_code">Submit Code</string>
+    <string name="lark_submit_code_title">Submit Lark Authorization Code</string>
+    <string name="lark_submit_code_hint">Paste the code, or the whole redirect URL</string>
+    <string name="lark_submit_code_required">Paste the code or the redirect URL</string>
+    <string name="lark_submit_code_success">Code submitted, waiting for the server to exchange the token</string>
+    <string name="lark_submit_code_failed">Failed to submit code: %s</string>
+    <string name="lark_start_login">Start Authorization</string>
+    <string name="lark_relogin">Re-authorize</string>
+    <string name="lark_stop_polling">Stop Polling</string>
+    <string name="lark_status_starting">Starting authorization flow...</string>
+    <string name="lark_status_wait">Please consent on the Feishu site</string>
+    <string name="lark_wait_hint">The link is valid for 5 minutes; an expired one is reissued on the next poll</string>
+    <string name="lark_status_exchanging">Exchanging token...</string>
+    <string name="lark_status_connected">✅ Lark user authorization already exists</string>
+    <string name="lark_status_confirmed">✅ Lark user authorization succeeded</string>
+    <string name="lark_status_failed">Authorization failed</string>
+    <string name="lark_status_config_error">Lark app_id is not configured on the server</string>
+    <string name="lark_status_unknown">Unknown status: %s</string>
+    <string name="lark_connected_expires">access_token expires in %d s</string>
+    <string name="lark_scope_format">Scope: %s</string>
+    <string name="lark_redirect_uri_format">Redirect URI: %s</string>
+    <string name="lark_redirect_hint">If the consent page reports 20029, the server\'s redirect_uri is not registered under Security Settings → Redirect URLs in the Feishu admin console.</string>
+    <string name="lark_deleting_credentials">Clearing authorization...</string>
+    <string name="lark_delete_credentials_success">Authorization cleared, restarting</string>
+    <string name="lark_delete_credentials_failed">Failed to clear authorization: %s</string>
+    <string name="lark_poll_error">Poll error: %s</string>
+    <string name="lark_poll_timeout">Polling timed out, please restart</string>
+</resources>
+

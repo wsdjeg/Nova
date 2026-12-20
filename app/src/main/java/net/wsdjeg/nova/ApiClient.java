@@ -5,6 +5,7 @@ import java.util.Map;
 import net.wsdjeg.nova.api.ApiConfig;
 import net.wsdjeg.nova.api.BridgeApi;
 import net.wsdjeg.nova.api.ChatApi;
+import net.wsdjeg.nova.api.LarkApi;
 import net.wsdjeg.nova.api.MessageApi;
 import net.wsdjeg.nova.api.ProviderApi;
 import net.wsdjeg.nova.api.QuotaApi;
@@ -32,6 +33,7 @@ import net.wsdjeg.nova.api.WeChatApi;
  * - UsageStatsApi     用量统计查询/清空
  * - TrashApi          会话回收站（列表/恢复/永久清除）
  * - WeChatApi         微信登录
+ * - LarkApi           飞书用户授权（登录状态 / 提交 code / 清除授权）
  * - BridgeApi         集成桥接
  * - QuotaApi          订阅配额快照（GET /quota）
  * - StreamSubscription SSE 订阅（GET /sessions/{id}/stream）
@@ -51,6 +53,7 @@ public class ApiClient {
     private final UsageStatsApi usageStatsApi;
     private final TrashApi trashApi;
     private final WeChatApi weChatApi;
+    private final LarkApi larkApi;
     private final BridgeApi bridgeApi;
     private final QuotaApi quotaApi;
     private String sessionId;
@@ -209,6 +212,36 @@ public class ApiClient {
     }
 
     /**
+     * 飞书用户授权状态轮询的回调接口
+     * 用于 GET /lark/login/status API
+     */
+    public interface LarkLoginCallback {
+        void onSuccess(LarkLoginResult result);
+        void onError(String error);
+    }
+
+    /**
+     * 提交飞书授权码的回调接口
+     * 用于 POST /lark/login/code API
+     *
+     * 成功（202）只代表服务端已接受授权码并在后台换取 token，
+     * 最终结果要从下一次 GET /lark/login/status 轮询读取。
+     */
+    public interface LarkCodeCallback {
+        void onSuccess(String message);
+        void onError(String error);
+    }
+
+    /**
+     * 清除飞书用户授权的回调接口
+     * 用于 DELETE /lark/credentials API
+     */
+    public interface LarkCredentialsCallback {
+        void onSuccess(String message);
+        void onError(String error);
+    }
+
+    /**
      * 获取会话已绑定集成列表的回调接口
      * 用于 GET /session/:id/bridge API
      */
@@ -297,6 +330,7 @@ public class ApiClient {
         this.usageStatsApi = new UsageStatsApi(config);
         this.trashApi = new TrashApi(config);
         this.weChatApi = new WeChatApi(config);
+        this.larkApi = new LarkApi(config);
         this.bridgeApi = new BridgeApi(config);
         this.quotaApi = new QuotaApi(config);
     }
@@ -314,6 +348,7 @@ public class ApiClient {
         this.usageStatsApi = new UsageStatsApi(config);
         this.trashApi = new TrashApi(config);
         this.weChatApi = new WeChatApi(config);
+        this.larkApi = new LarkApi(config);
         this.bridgeApi = new BridgeApi(config);
         this.quotaApi = new QuotaApi(config);
     }
@@ -582,6 +617,41 @@ public class ApiClient {
 
     public void deleteWeChatCredentials(WeChatCredentialsCallback callback) {
         weChatApi.deleteWeChatCredentials(callback);
+    }
+
+    // ===== LarkApi =====
+
+    /**
+     * 轮询飞书用户授权状态
+     * API 端点: GET /lark/login/status
+     *
+     * 首次调用会启动授权流程并返回 authorize_url（而不是二维码）；
+     * 已有用户授权时直接返回 connected。
+     */
+    public void getLarkLoginStatus(LarkLoginCallback callback) {
+        larkApi.getLarkLoginStatus(callback);
+    }
+
+    /**
+     * 提交飞书授权码
+     * API 端点: POST /lark/login/code
+     *
+     * @param code        裸 code，或整条重定向 URL（服务端会自动抽取 code= 参数）
+     * @param redirectUri 覆盖服务端的 redirect_uri；不需要时传 null
+     */
+    public void submitLarkCode(String code, String redirectUri, LarkCodeCallback callback) {
+        larkApi.submitLarkCode(code, redirectUri, callback);
+    }
+
+    /**
+     * 清除飞书用户授权
+     * API 端点: DELETE /lark/credentials
+     *
+     * 只清除用户授权；bot 自身的 tenant_access_token 由 config 里的
+     * app_id / app_secret 生成，不受影响。
+     */
+    public void deleteLarkCredentials(LarkCredentialsCallback callback) {
+        larkApi.deleteLarkCredentials(callback);
     }
 
     // ===== BridgeApi =====

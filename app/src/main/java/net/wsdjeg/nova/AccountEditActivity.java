@@ -43,6 +43,8 @@ public class AccountEditActivity extends AppCompatActivity {
     private Button btnDelete;
     private LinearLayout llWeixinSection;
     private Button btnWeixinLogin;
+    private LinearLayout llLarkSection;
+    private Button btnLarkLogin;
     
     private AccountManager accountManager;
     private String accountId;  // 如果是编辑模式，保存账号ID
@@ -78,6 +80,8 @@ public class AccountEditActivity extends AppCompatActivity {
         btnDelete = findViewById(R.id.btn_delete);
         llWeixinSection = findViewById(R.id.ll_weixin_section);
         btnWeixinLogin = findViewById(R.id.btn_weixin_login);
+        llLarkSection = findViewById(R.id.ll_lark_section);
+        btnLarkLogin = findViewById(R.id.btn_lark_login);
     }
     
     /**
@@ -138,6 +142,8 @@ public class AccountEditActivity extends AppCompatActivity {
         
         // 微信登录需要已保存的 account_id：新建账号保存后才显示入口
         llWeixinSection.setVisibility(isEditMode ? View.VISIBLE : View.GONE);
+        // 飞书用户授权同理：授权保存在本账号对应的服务端上，新建时无处可授权
+        llLarkSection.setVisibility(isEditMode ? View.VISIBLE : View.GONE);
     }
     
     private void setupListeners() {
@@ -145,6 +151,7 @@ public class AccountEditActivity extends AppCompatActivity {
         btnTest.setOnClickListener(v -> testConnection());
         btnDelete.setOnClickListener(v -> showDeleteConfirmDialog());
         btnWeixinLogin.setOnClickListener(v -> openWeChatLogin());
+        btnLarkLogin.setOnClickListener(v -> openLarkLogin());
     }
     
     /**
@@ -161,6 +168,23 @@ public class AccountEditActivity extends AppCompatActivity {
         }
         Intent intent = new Intent(this, WeChatLoginActivity.class);
         intent.putExtra(WeChatLoginActivity.EXTRA_ACCOUNT_ID, accountId);
+        startActivity(intent);
+    }
+    
+    /**
+     * 打开飞书用户授权页（按当前账号）
+     * 同样明确传入 account_id：飞书用户授权保存在本账号对应的服务端上，
+     * 放在全局设置里会指向恰好处于活跃状态的那个账号，多账号下是错的。
+     */
+    private void openLarkLogin() {
+        if (TextUtils.isEmpty(accountId)) {
+            // 防御：入口在新建模式下是 GONE，正常不会走到这里
+            Toast.makeText(this, getString(R.string.please_add_account),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(this, LarkLoginActivity.class);
+        intent.putExtra(LarkLoginActivity.EXTRA_ACCOUNT_ID, accountId);
         startActivity(intent);
     }
     

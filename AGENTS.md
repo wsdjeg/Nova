@@ -24,7 +24,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── SessionSettingsActivity.java      # Session settings (title / provider / model / cwd / bridge / reasoning effort / quota)
 ├── SettingsActivity.java             # App settings (theme / language / session defaults) - no WeChat entry
 ├── AccountManagerActivity.java       # Account list (connection probing, default / edit / delete)
-├── AccountEditActivity.java          # Account editor (+ per-account WeChat login entry)
+├── AccountEditActivity.java          # Account editor (+ per-account WeChat / Lark login entries)
 ├── AboutActivity.java                # About + update checker
 ├── LogViewerActivity.java            # In-app log viewer
 ├── ServerLogActivity.java            # Server runtime log viewer (/logs API)
@@ -32,10 +32,12 @@ app/src/main/java/net/wsdjeg/nova/
 ├── TrashActivity.java                # Session trash (cross-account list, restore / purge)
 ├── ShareActivity.java                # Share target (image / text)
 ├── WeChatLoginActivity.java          # WeChat QR code login (per account, EXTRA_ACCOUNT_ID)
+├── LarkLoginActivity.java            # Lark user authorization (per account, authorize_url + code)
 ├── api/                              # HTTP API modules (split from ApiClient, each under 500 lines)
 │   ├── ApiConfig.java                # Per-account base URL / API key holder
 │   ├── BridgeApi.java                # Bridge / integration endpoints
 │   ├── ChatApi.java                  # Send message (POST /)
+│   ├── LarkApi.java                  # Lark user authorization (status / code / credentials)
 │   ├── MessageApi.java               # Message fetch / pagination / delete / search
 │   ├── ProviderApi.java              # Provider / skill list endpoints
 │   ├── QuotaApi.java                 # Account meters snapshot (GET /quota: meters + balance)
@@ -71,6 +73,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── TrashEntry.java                   # Trash snapshot model (addressed by file name)
 ├── Account.java                      # Account model
 ├── WeChatLoginResult.java            # WeChat login result model
+├── LarkLoginResult.java              # Lark user authorization result model
 ├── SessionAdapter.java               # Session list adapter (swipe, pin)
 ├── MessageAdapter.java               # Message adapter (DiffUtil, fingerprints, reasoning cards, usage badges)
 ├── AccountAdapter.java               # Account list adapter (color bar, badges, row actions)
@@ -261,6 +264,60 @@ Rules to keep when touching this code path:
   before the account exists.
 - `EXTRA_ACCOUNT_ID` is the same string key the other account-scoped intents use,
   so it must not be renamed to something WeChat-specific.
+
+### Lark User Authorization Entry (per account)
+
+Lark (Feishu) user authorization lives on the **server** behind an account
+(`{storage_dir}/integration/lark_user.json`), so the entry is a second
+per-account section in `AccountEditActivity` right next to WeChat:
+
+```
+AccountEditActivity  ──► ll_lark_section (VISIBLE only in edit mode)
+                         btn_lark_login -> openLarkLogin()
+                         intent.putExtra(LarkLoginActivity.EXTRA_ACCOUNT_ID, accountId)
+LarkLoginActivity    ──► resolveAccount(): EXTRA_ACCOUNT_ID -> AccountManager#getAccountById
+                         falls back to getActiveAccount() when the extra is absent
+                         new ApiClient(account.getUrl(), account.getApiKey())
+```
+
+Unlike WeChat (QR image + phone confirmation), consent happens on the Feishu
+site, so the server hands back an `authorize_url` instead of a QR code and the
+code travels back in a second request:
+
+```
+GET  /lark/login/status  first call starts the flow, returns authorize_url
+                         later calls return the current state
+POST /lark/login/code    submit the `code` from the redirect (202, token
+                         exchange runs in the background)
+GET  /lark/login/status  poll until confirmed / failed
+DELETE /lark/credentials forget the stored user authorization
+```
+
+States: `wait` → `exchanging` → `confirmed`, with `failed` (retryable),
+`connected` (a token is already stored, no flow starts) and `config_error`
+(`integrations.lark.app_id` missing) as terminal answers.
+
+Rules to keep when touching this code path:
+
+- `authorize_url` is valid for 5 minutes (`is_fresh`). When `is_fresh` is
+  `false`, drop the cached URL and show that the link expired - the next status
+  poll reissues a fresh one. Never offer an expired URL for opening.
+- `POST /lark/login/code` answers `202` **before** the token exists, so the
+  success callback only means "accepted": resume polling
+  (`ensurePolling()`) instead of declaring success. A `400` carries the server's
+  reason (missing `app_secret`, `curl` unavailable) and must be shown verbatim.
+- The `code` field accepts a bare code or the whole redirect URL (the server
+  extracts the `code=` parameter), so the input field takes URI text - do not
+  try to parse the code client-side.
+- `DELETE /lark/credentials` clears the **user** authorization only; the bot's
+  `tenant_access_token` comes from `app_id` / `app_secret` in the config and
+  keeps working - do not describe the action as "logging out the bot".
+- `redirect_uri` must be registered in the Feishu admin console (Security
+  Settings → Redirect URLs) or the consent page fails with `20029`. The default
+  is `https://localhost/callback`; `LarkLoginActivity` surfaces the server's
+  value from the status response so the mismatch is visible.
+- Same rule as WeChat: no global entry in `SettingsActivity`, and
+  `EXTRA_ACCOUNT_ID` keeps the shared `account_id` key.
 
 ### Provider Display Name (`display_name`)
 
@@ -529,11 +586,11 @@ When starting a new development cycle:
 
 ## Resource Files
 
-`res/layout/` (40 files)
+`res/layout/` (41 files)
 - activity_chat.xml, activity_session_list.xml, activity_session_settings.xml
 - activity_settings.xml, activity_account_manager.xml, activity_account_edit.xml
-- activity_about.xml, activity_weixin_login.xml, activity_log_viewer.xml
-- activity_server_log.xml, activity_usage_stats.xml, activity_trash.xml
+- activity_about.xml, activity_weixin_login.xml, activity_lark_login.xml
+- activity_log_viewer.xml, activity_server_log.xml, activity_usage_stats.xml, activity_trash.xml
 - item_message.xml, item_message_bot.xml, item_message_user.xml, item_message_error.xml
 - item_message_notice.xml, item_reasoning.xml, item_round_usage.xml
 - item_session.xml, item_account.xml, item_tool_call.xml, item_tool_result.xml
@@ -593,4 +650,8 @@ When starting a new development cycle:
 9. The WeChat login entry lives in the account editor (`AccountEditActivity`), not in
    the app settings: credentials are stored per server, so each account logs in
    separately - see "WeChat Login Entry (per account)" above.
+10. Lark user authorization is the second per-account entry in `AccountEditActivity`
+   (`ll_lark_section`). It uses an `authorize_url` + `POST /lark/login/code` instead
+   of a QR code, and `202` only means "code accepted" - see "Lark User Authorization
+   Entry (per account)" above.
 

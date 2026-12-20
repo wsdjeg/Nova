@@ -167,6 +167,44 @@
 
             </LinearLayout>
 
+            <!-- ==== 飞书用户授权（按账号）====
+                 与微信同一个道理：用户授权保存在账号对应的服务端上（lark_user.json），
+                 因此入口属于账号而不是全局设置。新建账号时还没有 ID、
+                 也还没有服务端可授权，本区块由 AccountEditActivity 隐藏。 -->
+            <LinearLayout
+                android:id="@+id/ll_lark_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginTop="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/lark_integration"
+                    android:textSize="14sp"
+                    android:textColor="@color/text_secondary"/>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/lark_integration_hint"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/text_hint"
+                    android:layout_marginTop="2dp"/>
+
+                <Button
+                    android:id="@+id/btn_lark_login"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/lark_login"
+                    android:layout_marginTop="8dp"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"/>
+
+            </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
