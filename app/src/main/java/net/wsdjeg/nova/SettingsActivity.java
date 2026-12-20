@@ -1,6 +1,7 @@
 package net.wsdjeg.nova;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,10 +12,9 @@ import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.ProgressBar;
-import android.widget.RadioGroup;
-import android.widget.RadioButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,12 +23,22 @@ import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.Toolbar;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 应用设置页面（新建会话默认 provider/model、外观、语言等）
+ *
+ * 版式与 SessionSettingsActivity 一致：四张 MaterialCardView 卡片
+ * （新建会话默认设置 / 外观 / 会话列表 / 微信集成），卡片头部为
+ * "20dp 图标 + 15sp 粗体标题（+ 右侧徽标）"，字段标签 12sp 次要色，
+ * 选择器统一 48dp 高 + @drawable/ai_selector_bg，item 用 item_selector_spinner
+ * 与 item_selector_dropdown，因此本页与会话设置页的选择器视觉完全一致。
+ *
+ * 主题模式 / 语言都是少数固定选项，用下拉选择器代替原来的一列 RadioButton，
+ * 省下纵向空间，也不必再造一套单选样式。
  *
  * 模型列表延迟加载：chat.nvim 服务端的模型列表为异步加载，首次请求 GET /providers 时
  * 部分 provider 的 models 为空数组。选中此类 provider 时，model 下拉框显示占位项并
@@ -46,13 +56,26 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String EXTRA_COLOR_CHANGED = "color_changed";
     public static final String EXTRA_LANGUAGE_CHANGED = "language_changed";
     
+    /** 主题选择器的项顺序：与 SettingsManager.THEME_* 一致，可直接当索引用 */
+    private static final int[] THEME_VALUES = {
+        SettingsManager.THEME_SYSTEM,
+        SettingsManager.THEME_LIGHT,
+        SettingsManager.THEME_DARK
+    };
+    
+    /** 语言选择器的项顺序：与 SettingsManager.LANGUAGE_* 一致，可直接当索引用 */
+    private static final int[] LANGUAGE_VALUES = {
+        SettingsManager.LANGUAGE_SYSTEM,
+        SettingsManager.LANGUAGE_ENGLISH,
+        SettingsManager.LANGUAGE_CHINESE
+    };
+    
     // 表示"留空/服务端默认"的占位字符串
     private String getEmptyOption() { return getString(R.string.empty_option); } // Localized "empty" option
     
-    private RadioGroup rgTheme;
-    private RadioButton rbSystem, rbLight, rbDark;
-    private RadioGroup rgLanguage;
-    private RadioButton rbLangSystem, rbLangEnglish, rbLangChinese;
+    private Spinner spinnerTheme, spinnerLanguage;
+    private ImageView ivThemeArrow, ivLanguageArrow, ivProviderArrow, ivModelArrow;
+    private TextView tvAiStatusBadge;
     private LinearLayout colorPickerContainer;
     private Spinner spinnerProvider, spinnerModel;
     private ProgressBar progressBar;
@@ -73,9 +96,16 @@ public class SettingsActivity extends AppCompatActivity {
     private ArrayAdapter<String> providerAdapter;
     private ArrayAdapter<String> modelAdapter;
     
+    /** 当前活跃账号 ID：provider 展示名缓存按账号隔离，无账号时为 null */
+    private String accountId;
+    
     private boolean isProviderLoaded = false;
     private boolean isInitializingSpinner = false;
-    private boolean isInitializingLanguage = false;
+    // 两个选择器的适配器在 initViews 里就会触发一次 onItemSelected（选中第 0 项），
+    // 此刻还没读 SharedPreferences，必须先在初始化态，否则会把「跟随系统」写回设置。
+    // loadSettings 设置完真实选中项后才把它们置回 false。
+    private boolean isInitializingLanguage = true;
+    private boolean isInitializingTheme = true;
     private int selectedProviderIndex = -1;
     private int selectedModelIndex = -1;
     
@@ -113,19 +143,18 @@ public class SettingsActivity extends AppCompatActivity {
     }
     
     private void initViews() {
-        rgTheme = findViewById(R.id.rg_theme);
-        rbSystem = findViewById(R.id.rb_theme_system);
-        rbLight = findViewById(R.id.rb_theme_light);
-        rbDark = findViewById(R.id.rb_theme_dark);
-        rgLanguage = findViewById(R.id.rg_language);
-        rbLangSystem = findViewById(R.id.rb_language_system);
-        rbLangEnglish = findViewById(R.id.rb_language_english);
-        rbLangChinese = findViewById(R.id.rb_language_chinese);
+        spinnerTheme = findViewById(R.id.spinner_theme);
+        spinnerLanguage = findViewById(R.id.spinner_language);
+        ivThemeArrow = findViewById(R.id.iv_theme_arrow);
+        ivLanguageArrow = findViewById(R.id.iv_language_arrow);
         colorPickerContainer = findViewById(R.id.color_picker_container);
         spinnerProvider = findViewById(R.id.spinner_provider);
         spinnerModel = findViewById(R.id.spinner_model);
+        ivProviderArrow = findViewById(R.id.iv_provider_arrow);
+        ivModelArrow = findViewById(R.id.iv_model_arrow);
         progressBar = findViewById(R.id.progress_bar);
         tvProviderStatus = findViewById(R.id.tv_provider_status);
+        tvAiStatusBadge = findViewById(R.id.tv_ai_status_badge);
         btnWeChatLogin = findViewById(R.id.btn_weixin_login);
 
         // 微信登录按钮
@@ -134,48 +163,82 @@ public class SettingsActivity extends AppCompatActivity {
             startActivity(intent);
         });
         
-        // 主题选择监听
-        rgTheme.setOnCheckedChangeListener((group, checkedId) -> {
-            int themeMode;
-            if (checkedId == R.id.rb_theme_system) {
-                themeMode = SettingsManager.THEME_SYSTEM;
-            } else if (checkedId == R.id.rb_theme_light) {
-                themeMode = SettingsManager.THEME_LIGHT;
-            } else {
-                themeMode = SettingsManager.THEME_DARK;
+        // 下拉箭头：点击等同于点击 Spinner（与 SessionSettingsActivity 一致）
+        ivThemeArrow.setOnClickListener(v -> spinnerTheme.performClick());
+        ivLanguageArrow.setOnClickListener(v -> spinnerLanguage.performClick());
+        ivProviderArrow.setOnClickListener(v -> spinnerProvider.performClick());
+        ivModelArrow.setOnClickListener(v -> spinnerModel.performClick());
+        
+        // 连接状态初始为「未连接」，loadProviders 在途时会切到「检测中」
+        setAiStatusDisconnected();
+        
+        // 主题选择器（项顺序与 SettingsManager.THEME_* 一致）
+        String[] themeLabels = {
+            getString(R.string.theme_system),
+            getString(R.string.theme_light),
+            getString(R.string.theme_dark)
+        };
+        ArrayAdapter<String> themeAdapter = new ArrayAdapter<>(this,
+            R.layout.item_selector_spinner, new ArrayList<>(Arrays.asList(themeLabels)));
+        themeAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
+        spinnerTheme.setAdapter(themeAdapter);
+        spinnerTheme.setSelection(0);
+        
+        spinnerTheme.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (isInitializingTheme) return;
+                if (position < 0 || position >= THEME_VALUES.length) return;
+                int themeMode = THEME_VALUES[position];
+                settingsManager.setThemeMode(themeMode);
+                applyTheme(themeMode);
+                
+                // 通知需要重建界面
+                Intent resultIntent = new Intent();
+                resultIntent.putExtra(EXTRA_THEME_CHANGED, true);
+                setResult(RESULT_OK, resultIntent);
             }
-            settingsManager.setThemeMode(themeMode);
-            applyTheme(themeMode);
             
-            // 通知需要重建界面
-            Intent resultIntent = new Intent();
-            resultIntent.putExtra(EXTRA_THEME_CHANGED, true);
-            setResult(RESULT_OK, resultIntent);
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
         });
         
-        // 语言选择监听
-        rgLanguage.setOnCheckedChangeListener((group, checkedId) -> {
-            if (isInitializingLanguage) return;
-            int language;
-            if (checkedId == R.id.rb_language_system) {
-                language = SettingsManager.LANGUAGE_SYSTEM;
-            } else if (checkedId == R.id.rb_language_english) {
-                language = SettingsManager.LANGUAGE_ENGLISH;
-            } else {
-                language = SettingsManager.LANGUAGE_CHINESE;
+        // 语言选择器（项顺序与 SettingsManager.LANGUAGE_* 一致）
+        String[] languageLabels = {
+            getString(R.string.language_system),
+            getString(R.string.language_english),
+            getString(R.string.language_chinese)
+        };
+        ArrayAdapter<String> languageAdapter = new ArrayAdapter<>(this,
+            R.layout.item_selector_spinner, new ArrayList<>(Arrays.asList(languageLabels)));
+        languageAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
+        spinnerLanguage.setAdapter(languageAdapter);
+        spinnerLanguage.setSelection(0);
+        
+        spinnerLanguage.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (isInitializingLanguage) return;
+                if (position < 0 || position >= LANGUAGE_VALUES.length) return;
+                int language = LANGUAGE_VALUES[position];
+                settingsManager.setLanguage(language);
+                
+                // 通知需要重建界面
+                Intent resultIntent = new Intent();
+                resultIntent.putExtra(EXTRA_LANGUAGE_CHANGED, true);
+                setResult(RESULT_OK, resultIntent);
+                
+                // applyLanguage 内部调用 AppCompatDelegate.setApplicationLocales()
+                // 该方法会自动触发 Activity 重建，无需手动调用 recreate()
+                // 手动 recreate() 会与 setApplicationLocales() 的重建冲突，
+                // 导致重建时 locale 尚未更新，UI 仍显示旧语言
+                SettingsManager.applyLanguage(language);
             }
-            settingsManager.setLanguage(language);
             
-            // 通知需要重建界面
-            Intent resultIntent = new Intent();
-            resultIntent.putExtra(EXTRA_LANGUAGE_CHANGED, true);
-            setResult(RESULT_OK, resultIntent);
-            
-            // applyLanguage 内部调用 AppCompatDelegate.setApplicationLocales()
-            // 该方法会自动触发 Activity 重建，无需手动调用 recreate()
-            // 手动 recreate() 会与 setApplicationLocales() 的重建冲突，
-            // 导致重建时 locale 尚未更新，UI 仍显示旧语言
-            SettingsManager.applyLanguage(language);
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
         });
         
         // 初始化 Spinner adapters
@@ -183,14 +246,19 @@ public class SettingsActivity extends AppCompatActivity {
         currentModels = new ArrayList<>();
         providerModelsMap = new HashMap<>();
         
-        providerAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, providerNames);
-        providerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        // Provider / Model 选择器共用同一份 item 布局，视觉完全一致；
+        // Provider 只把"画出来的文字"换成展示名（display_name），数据仍是模块名
+        providerAdapter = new ProviderLabelAdapter(this,
+            R.layout.item_selector_spinner, providerNames,
+            name -> settingsManager != null
+                    ? settingsManager.getProviderDisplayName(accountId, name)
+                    : name);
+        providerAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerProvider.setAdapter(providerAdapter);
         
         modelAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, currentModels);
-        modelAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            R.layout.item_selector_spinner, currentModels);
+        modelAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerModel.setAdapter(modelAdapter);
         
         // Provider 选择监听
@@ -263,34 +331,14 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void loadSettings() {
-        // 加载主题设置
-        int themeMode = settingsManager.getThemeMode();
-        switch (themeMode) {
-            case SettingsManager.THEME_LIGHT:
-                rbLight.setChecked(true);
-                break;
-            case SettingsManager.THEME_DARK:
-                rbDark.setChecked(true);
-                break;
-            default:
-                rbSystem.setChecked(true);
-                break;
-        }
+        // 加载主题设置（项顺序与 THEME_VALUES 一致，值本身即索引）
+        isInitializingTheme = true;
+        spinnerTheme.setSelection(themeIndex(settingsManager.getThemeMode()));
+        isInitializingTheme = false;
         
         // 加载语言设置
         isInitializingLanguage = true;
-        int language = settingsManager.getLanguage();
-        switch (language) {
-            case SettingsManager.LANGUAGE_ENGLISH:
-                rbLangEnglish.setChecked(true);
-                break;
-            case SettingsManager.LANGUAGE_CHINESE:
-                rbLangChinese.setChecked(true);
-                break;
-            default:
-                rbLangSystem.setChecked(true);
-                break;
-        }
+        spinnerLanguage.setSelection(languageIndex(settingsManager.getLanguage()));
         isInitializingLanguage = false;
         
         // 加载账户标签颜色设置
@@ -303,6 +351,7 @@ public class SettingsActivity extends AppCompatActivity {
         // 获取当前活跃账号，创建 ApiClient 从服务器获取 provider/model 列表
         Account account = accountManager.getActiveAccount();
         if (account != null) {
+            accountId = account.getId();
             apiClient = new ApiClient(account.getUrl(), account.getApiKey());
             loadProviders();
         } else {
@@ -310,6 +359,26 @@ public class SettingsActivity extends AppCompatActivity {
             tvProviderStatus.setText(getString(R.string.no_account_no_list));
             setupSpinnersWithoutApi();
         }
+    }
+    
+    /** 主题值 -> 选择器项下标（未知值回落到「跟随系统」） */
+    private static int themeIndex(int themeMode) {
+        for (int i = 0; i < THEME_VALUES.length; i++) {
+            if (THEME_VALUES[i] == themeMode) {
+                return i;
+            }
+        }
+        return 0;
+    }
+    
+    /** 语言值 -> 选择器项下标（未知值回落到「跟随系统」） */
+    private static int languageIndex(int language) {
+        for (int i = 0; i < LANGUAGE_VALUES.length; i++) {
+            if (LANGUAGE_VALUES[i] == language) {
+                return i;
+            }
+        }
+        return 0;
     }
     
     /**
@@ -361,6 +430,8 @@ public class SettingsActivity extends AppCompatActivity {
     private void loadProviders() {
         progressBar.setVisibility(View.VISIBLE);
         tvProviderStatus.setText(getString(R.string.loading_providers_models));
+        // provider 列表请求在途：连接状态先置为检测中，结果回来后再切换
+        setAiStatusChecking();
         
         apiClient.getProviders(new ApiClient.ProvidersCallback() {
             @Override
@@ -368,6 +439,7 @@ public class SettingsActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressBar.setVisibility(View.GONE);
                     tvProviderStatus.setText("");
+                    setAiStatusConnected();
                     
                     providers = providersList;
                     providerNames.clear();
@@ -379,6 +451,13 @@ public class SettingsActivity extends AppCompatActivity {
                     for (Provider provider : providers) {
                         providerNames.add(provider.name);
                         providerModelsMap.put(provider.name, provider.models);
+                    }
+                    
+                    // 顺手刷新该账号的展示名缓存：本页已经拿到 display_name，
+                    // 会话列表 / 聊天页顶部就能直接复用，不必各自再请求一次
+                    if (settingsManager != null && accountId != null) {
+                        settingsManager.saveProviderDisplayNames(accountId,
+                                Provider.toDisplayNameMap(providers));
                     }
                     
                     providerAdapter.notifyDataSetChanged();
@@ -393,6 +472,7 @@ public class SettingsActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressBar.setVisibility(View.GONE);
                     tvProviderStatus.setText(getString(R.string.load_providers_models_failed, error));
+                    setAiStatusError();
                     
                     // 使用已保存的值备用
                     setupSpinnersWithoutApi();
@@ -606,6 +686,45 @@ public class SettingsActivity extends AppCompatActivity {
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
                 break;
         }
+    }
+    
+    // ==================== 卡片 1：Provider 列表加载状态 Badge ====================
+    
+    /** 连接状态：列表拉取成功 */
+    private void setAiStatusConnected() {
+        setAiStatusBadge(getString(R.string.ai_status_connected),
+                R.color.ai_status_connected_bg, R.color.ai_status_connected_text);
+    }
+    
+    /** 连接状态：未连接（无账号 / 尚未开始检测） */
+    private void setAiStatusDisconnected() {
+        setAiStatusBadge(getString(R.string.ai_status_disconnected),
+                R.color.ai_status_disconnected_bg, R.color.ai_status_disconnected_text);
+    }
+    
+    /** 连接状态：检测中（请求在途） */
+    private void setAiStatusChecking() {
+        setAiStatusBadge(getString(R.string.ai_status_checking),
+                R.color.ai_status_checking_bg, R.color.ai_status_checking_text);
+    }
+    
+    /** 连接状态：连接异常（列表拉取失败） */
+    private void setAiStatusError() {
+        setAiStatusBadge(getString(R.string.ai_status_error),
+                R.color.ai_status_error_bg, R.color.ai_status_error_text);
+    }
+    
+    /**
+     * 渲染状态 Badge：同一个 drawable 用 tint 着色，文案与配色由调用方给出
+     */
+    private void setAiStatusBadge(String text, int bgColorRes, int textColorRes) {
+        if (tvAiStatusBadge == null) {
+            return;
+        }
+        tvAiStatusBadge.setText(text);
+        tvAiStatusBadge.setBackgroundTintList(
+                ColorStateList.valueOf(getColor(bgColorRes)));
+        tvAiStatusBadge.setTextColor(getColor(textColorRes));
     }
     
     @Override

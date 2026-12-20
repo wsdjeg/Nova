@@ -434,6 +434,7 @@
 
     <!-- WeChat Login -->
     <string name="weixin_integration">微信集成</string>
+    <string name="weixin_integration_hint">扫码登录微信，登录后的 IM 会话可在会话设置中绑定到 Bridge 集成。</string>
     <string name="weixin_login">微信登录</string>
     <string name="weixin_scan_qr">扫码登录微信</string>
     <string name="weixin_qr_code">微信二维码</string>

@@ -11,6 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorPrimary"
+        android:elevation="4dp"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
         app:popupTheme="@style/ToolbarPopupOverlay"
         app:title="@string/title_settings"
@@ -28,213 +29,471 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- New session defaults -->
-            <TextView
+            <!-- ==== 本页四张卡片（新建会话默认设置 / 外观 / 会话列表 / 微信集成）====
+                 外观参数照抄 activity_session_settings.xml，新增卡片请沿用同一套数值：
+                   MaterialCardView: cardBackgroundColor=@color/ai_card_bg
+                                     cardCornerRadius=14dp, cardElevation=2dp
+                                     strokeColor=@color/ai_selector_stroke, strokeWidth=1dp
+                   内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
+                   卡片头部: 20dp 图标 + 15sp 粗体标题 (+ 右侧徽标)
+                   字段标签: 12sp 次要色, marginTop 14dp, marginBottom 6dp
+                   选择器: 48dp 高, 背景 @drawable/ai_selector_bg, item 用
+                           @layout/item_selector_spinner / item_selector_dropdown
+                 -->
+
+            <!-- ==== 卡片 1：新建会话默认设置 ====
+                 Provider / Model 两个下拉选择器与「AI 设置」卡片同款；
+                 头部徽标复用会话设置页的 Provider 连接状态 Badge（同一个 drawable + tint）。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_session_defaults"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/new_session_defaults"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="16dp" />
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
 
-            <!-- Provider selection -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Provider"
-                android:textSize="14sp"
-                android:textColor="?android:attr/textColorSecondary"
-                android:layout_marginBottom="4dp" />
-
-            <Spinner
-                android:id="@+id/spinner_provider"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="16dp" />
-
-            <!-- Model selection -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Model"
-                android:textSize="14sp"
-                android:textColor="?android:attr/textColorSecondary"
-                android:layout_marginBottom="4dp" />
-
-            <Spinner
-                android:id="@+id/spinner_model"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="8dp" />
-
-            <!-- Loading status -->
-            <ProgressBar
-                android:id="@+id/progress_bar"
-                android:layout_width="match_parent"
-                android:layout_height="24dp"
-                android:visibility="gone"
-                android:layout_marginBottom="8dp" />
-
-            <TextView
-                android:id="@+id/tv_provider_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text=""
-                android:textSize="14sp"
-                android:textColor="?android:attr/textColorSecondary"
-                android:gravity="center"
-                android:layout_marginBottom="16dp" />
-
-            <!-- Hint -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_hint"
-                android:textSize="12sp"
-                android:textColor="?android:attr/textColorSecondary"
-                android:layout_marginBottom="24dp" />
-
-            <!-- Appearance settings -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/appearance_settings"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="16dp" />
-
-            <!-- Theme mode -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/theme_mode"
-                android:textSize="16sp"
-                android:layout_marginBottom="8dp" />
-
-            <RadioGroup
-                android:id="@+id/rg_theme"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginBottom="24dp">
-
-                <RadioButton
-                    android:id="@+id/rb_theme_system"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/theme_system"
-                    android:padding="8dp" />
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-                <RadioButton
-                    android:id="@+id/rb_theme_light"
+                    <!-- 卡片头部：图标 + 标题 + Provider 列表加载状态 Badge -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_ai_robot" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/new_session_defaults"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                        <!-- 连接状态：底色 / 文字色由代码按状态着色 -->
+                        <TextView
+                            android:id="@+id/tv_ai_status_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/ai_status_badge_bg"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="3dp"
+                            android:paddingBottom="3dp"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/ai_status_disconnected_text"
+                            android:maxLines="1" />
+                    </LinearLayout>
+
+                    <!-- Provider 标签 + 全宽下拉选择器 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Provider"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/spinner_provider"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <!-- 下拉箭头：点击等同点击 Spinner -->
+                        <ImageView
+                            android:id="@+id/iv_provider_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:layout_marginEnd="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+
+                    <!-- Model 标签 + 全宽下拉选择器 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Model"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/spinner_model"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <ImageView
+                            android:id="@+id/iv_model_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:layout_marginEnd="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+
+                    <!-- Provider/Model 列表加载中 -->
+                    <ProgressBar
+                        android:id="@+id/progress_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="24dp"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone" />
+
+                    <!-- 加载状态 / 失败原因 -->
+                    <TextView
+                        android:id="@+id/tv_provider_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text=""
+                        android:textSize="11sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <!-- 留空说明 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/settings_hint"
+                        android:textSize="11sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 2：外观（主题模式 / 语言）====
+                 两项都是少数固定选项，与「思考强度」一样用 48dp 下拉选择器呈现，
+                 比一列 RadioButton 更省纵向空间，也与其它卡片的字段样式统一。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_appearance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/theme_light"
-                    android:padding="8dp" />
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-                <RadioButton
-                    android:id="@+id/rb_theme_dark"
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_appearance" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/appearance_settings"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+                    </LinearLayout>
+
+                    <!-- 主题模式 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/theme_mode"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/spinner_theme"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <ImageView
+                            android:id="@+id/iv_theme_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:layout_marginEnd="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+
+                    <!-- 语言 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/language"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/spinner_language"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <ImageView
+                            android:id="@+id/iv_language_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:layout_marginEnd="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 3：会话列表（账户标签颜色）====
+                 取色器仍由 TagColorPicker 动态填充，圆点尺寸与账号编辑页保持一致。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_session_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/theme_dark"
-                    android:padding="8dp" />
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-            </RadioGroup>
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-            <!-- Language -->
-            <TextView
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_session" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/session_list"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+                    </LinearLayout>
+
+                    <!-- 账户标签颜色 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/account_tag_color"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <LinearLayout
+                        android:id="@+id/color_picker_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingTop="2dp"
+                        android:paddingBottom="2dp">
+
+                        <!-- Color options added dynamically -->
+
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 4：微信集成 ====
+                 与「Bridge 集成」卡片同位（页面最后一张），内部是单个登录入口按钮。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_weixin"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/language"
-                android:textSize="16sp"
-                android:layout_marginBottom="8dp" />
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
 
-            <RadioGroup
-                android:id="@+id/rg_language"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginBottom="24dp">
-
-                <RadioButton
-                    android:id="@+id/rb_language_system"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/language_system"
-                    android:padding="8dp" />
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-                <RadioButton
-                    android:id="@+id/rb_language_english"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/language_english"
-                    android:padding="8dp" />
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-                <RadioButton
-                    android:id="@+id/rb_language_chinese"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/language_chinese"
-                    android:padding="8dp" />
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_bridge" />
 
-            </RadioGroup>
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/weixin_integration"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+                    </LinearLayout>
 
-            <!-- WeChat Integration -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/weixin_integration"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="16dp" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/weixin_integration_hint"
+                        android:textSize="11sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary" />
 
-            <Button
-                android:id="@+id/btn_weixin_login"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:text="@string/weixin_login"
-                android:layout_marginBottom="24dp" />
+                    <Button
+                        android:id="@+id/btn_weixin_login"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/weixin_login"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-            <!-- Session list settings -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/session_list"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="16dp" />
-
-            <!-- Account tag color -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/account_tag_color"
-                android:textSize="16sp"
-                android:layout_marginBottom="8dp" />
-
-            <LinearLayout
-                android:id="@+id/color_picker_container"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="24dp">
-
-                <!-- Color options added dynamically -->
-
-            </LinearLayout>
-
-            <!-- Hint -->
+            <!-- 底部提示 -->
             <TextView
                 android:id="@+id/tv_status"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textSize="14sp"
-                android:textColor="@color/text_secondary"
-                android:text="@string/account_hint" />
+                android:gravity="center"
+                android:padding="8dp"
+                android:text="@string/account_hint"
+                android:textSize="12sp"
+                android:textColor="?android:attr/textColorSecondary" />
 
         </LinearLayout>
-
     </ScrollView>
 
 </LinearLayout>

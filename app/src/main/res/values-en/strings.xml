@@ -435,6 +435,7 @@
 
     <!-- WeChat Login -->
     <string name="weixin_integration">WeChat Integration</string>
+    <string name="weixin_integration_hint">Scan to log in to WeChat. Once logged in, IM sessions can be bound to a Bridge integration from Session Settings.</string>
     <string name="weixin_login">WeChat Login</string>
     <string name="weixin_scan_qr">Scan QR Code to Login</string>
     <string name="weixin_qr_code">WeChat QR Code</string>
