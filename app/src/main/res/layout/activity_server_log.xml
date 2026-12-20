@@ -69,6 +69,22 @@
         </com.google.android.material.chip.ChipGroup>
     </HorizontalScrollView>
 
+    <!-- 账号筛选：切换服务器（每台服务器各自暴露 /logs，日志互不相同） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="2dp">
+
+        <Spinner
+            android:id="@+id/sp_server_log_account"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:contentDescription="@string/server_log_account" />
+    </LinearLayout>
+
     <!-- 统计栏 -->
     <TextView
         android:id="@+id/tv_server_log_stats"

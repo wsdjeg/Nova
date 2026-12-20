@@ -394,6 +394,7 @@
 
     <!-- Server log viewer -->
     <string name="server_log_stats_format">%1$d lines</string>
+    <string name="server_log_account">Server account</string>
     <string name="server_log_empty">No logs</string>
     <string name="server_log_auto_refresh">Auto refresh</string>
     <string name="server_log_copy_all">Copy all</string>
