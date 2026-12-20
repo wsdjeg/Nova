@@ -11,7 +11,6 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -31,14 +30,18 @@ import java.util.Map;
 /**
  * 应用设置页面（新建会话默认 provider/model、外观、语言等）
  *
- * 版式与 SessionSettingsActivity 一致：四张 MaterialCardView 卡片
- * （新建会话默认设置 / 外观 / 会话列表 / 微信集成），卡片头部为
+ * 版式与 SessionSettingsActivity 一致：三张 MaterialCardView 卡片
+ * （新建会话默认设置 / 外观 / 会话列表），卡片头部为
  * "20dp 图标 + 15sp 粗体标题（+ 右侧徽标）"，字段标签 12sp 次要色，
  * 选择器统一 48dp 高 + @drawable/ai_selector_bg，item 用 item_selector_spinner
  * 与 item_selector_dropdown，因此本页与会话设置页的选择器视觉完全一致。
  *
  * 主题模式 / 语言都是少数固定选项，用下拉选择器代替原来的一列 RadioButton，
  * 省下纵向空间，也不必再造一套单选样式。
+ *
+ * 微信集成入口不在这里：微信凭证保存在账号对应的服务端上，不同账号彼此独立，
+ * 因此入口属于账号编辑页（AccountEditActivity），由它带上 account_id 打开
+ * WeChatLoginActivity。本页只保留与账号无关的全局设置。
  *
  * 模型列表延迟加载：chat.nvim 服务端的模型列表为异步加载，首次请求 GET /providers 时
  * 部分 provider 的 models 为空数组。选中此类 provider 时，model 下拉框显示占位项并
@@ -80,7 +83,6 @@ public class SettingsActivity extends AppCompatActivity {
     private Spinner spinnerProvider, spinnerModel;
     private ProgressBar progressBar;
     private TextView tvProviderStatus;
-    private Button btnWeChatLogin;
     private SettingsManager settingsManager;
     private AccountManager accountManager;
     private ApiClient apiClient;
@@ -155,13 +157,6 @@ public class SettingsActivity extends AppCompatActivity {
         progressBar = findViewById(R.id.progress_bar);
         tvProviderStatus = findViewById(R.id.tv_provider_status);
         tvAiStatusBadge = findViewById(R.id.tv_ai_status_badge);
-        btnWeChatLogin = findViewById(R.id.btn_weixin_login);
-
-        // 微信登录按钮
-        btnWeChatLogin.setOnClickListener(v -> {
-            Intent intent = new Intent(this, WeChatLoginActivity.class);
-            startActivity(intent);
-        });
         
         // 下拉箭头：点击等同于点击 Spinner（与 SessionSettingsActivity 一致）
         ivThemeArrow.setOnClickListener(v -> spinnerTheme.performClick());

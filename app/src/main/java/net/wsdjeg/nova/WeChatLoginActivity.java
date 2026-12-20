@@ -1,9 +1,11 @@
 package net.wsdjeg.nova;
 
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.MenuItem;
 import android.view.View;
@@ -24,12 +26,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 扫码登录：调用 GET /weixin/login/status 轮询状态，显示二维码图片
  * 二维码直接在应用内显示，无需跳转浏览器。
  * API 支持自动检测已登录状态（connected），避免重复扫码。
+ *
+ * 微信凭证保存在服务端，因此本页始终作用于「某一个账号」（即该账号对应的服务端）：
+ * 入口在账号编辑页，通过 {@link #EXTRA_ACCOUNT_ID} 指定账号。
+ * 未传 EXTRA_ACCOUNT_ID 时回退到当前活跃账号，兼容旧调用方。
  */
 public class WeChatLoginActivity extends AppCompatActivity {
 
     private static final String TAG = "WeChatLoginActivity";
     private static final int POLL_INTERVAL_MS = 2000; // 轮询间隔 2 秒
     private static final int MAX_POLL_COUNT = 240;   // 最大轮询次数（约 8 分钟）
+
+    /** 目标账号 ID：微信凭证属于该账号对应的服务端 */
+    public static final String EXTRA_ACCOUNT_ID = "account_id";
 
     private ImageView ivQrCode;
     private ProgressBar progressBar;
@@ -59,9 +68,14 @@ public class WeChatLoginActivity extends AppCompatActivity {
 
         initViews();
 
-        // 获取当前活跃账号创建 ApiClient
-        Account account = accountManager.getActiveAccount();
+        // 解析目标账号：优先 Intent 指定，其次回退当前活跃账号
+        Account account = resolveAccount();
+
         if (account != null) {
+            // 副标题标明本次登录作用于哪个账号，避免在多账号下误操作
+            if (!TextUtils.isEmpty(account.getName())) {
+                getSupportActionBar().setSubtitle(account.getName());
+            }
             apiClient = new ApiClient(account.getUrl(), account.getApiKey());
             // 自动开始登录流程，API 会检测是否已登录
             startLoginFlow();
@@ -69,6 +83,23 @@ public class WeChatLoginActivity extends AppCompatActivity {
             tvStatus.setText(R.string.please_add_account);
             btnStartLogin.setEnabled(false);
         }
+    }
+
+    /**
+     * 解析本次登录的目标账号
+     * Intent 带了 account_id 就用它；否则回退到当前活跃账号（兼容旧入口）
+     */
+    private Account resolveAccount() {
+        Intent intent = getIntent();
+        String accountId = intent != null ? intent.getStringExtra(EXTRA_ACCOUNT_ID) : null;
+        if (!TextUtils.isEmpty(accountId)) {
+            Account account = accountManager.getAccountById(accountId);
+            if (account != null) {
+                return account;
+            }
+            Log.w(TAG, "Account not found for id: " + accountId);
+        }
+        return accountManager.getActiveAccount();
     }
 
     private void initViews() {

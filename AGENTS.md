@@ -22,16 +22,16 @@ app/src/main/java/net/wsdjeg/nova/
 ├── ChatVoiceHelper.java              # Voice recognition helper (Vosk + system fallback)
 ├── ChatStreamHelper.java             # SSE buffer for the in-progress reply (content + reasoning + tool calls)
 ├── SessionSettingsActivity.java      # Session settings (title / provider / model / cwd / bridge / reasoning effort / quota)
-├── SettingsActivity.java             # App settings (theme / language / WeChat login)
+├── SettingsActivity.java             # App settings (theme / language / session defaults) - no WeChat entry
 ├── AccountManagerActivity.java       # Account list (connection probing, default / edit / delete)
-├── AccountEditActivity.java          # Account editor
+├── AccountEditActivity.java          # Account editor (+ per-account WeChat login entry)
 ├── AboutActivity.java                # About + update checker
 ├── LogViewerActivity.java            # In-app log viewer
 ├── ServerLogActivity.java            # Server runtime log viewer (/logs API)
 ├── UsageStatsActivity.java           # Usage stats viewer (window / provider / model filters)
 ├── TrashActivity.java                # Session trash (cross-account list, restore / purge)
 ├── ShareActivity.java                # Share target (image / text)
-├── WeChatLoginActivity.java          # WeChat QR code login
+├── WeChatLoginActivity.java          # WeChat QR code login (per account, EXTRA_ACCOUNT_ID)
 ├── api/                              # HTTP API modules (split from ApiClient, each under 500 lines)
 │   ├── ApiConfig.java                # Per-account base URL / API key holder
 │   ├── BridgeApi.java                # Bridge / integration endpoints
@@ -230,6 +230,37 @@ pushes the result into `AccountAdapter#setConnectionStatus` (`STATUS_UNKNOWN` /
 `STATUS_CHECKING` / `STATUS_CONNECTED` / `STATUS_ERROR`). `STATUS_UNKNOWN` hides
 the badge, and the badge group collapses to `GONE` when both badges are hidden so
 the name can span the full row.
+
+### WeChat Login Entry (per account)
+
+WeChat credentials live on the **server** behind an account (`POST /weixin/credentials`),
+so the login state is per account, never per device. The entry therefore belongs to
+`AccountEditActivity`, not to the global app settings:
+
+```
+AccountEditActivity  ──► ll_weixin_section (VISIBLE only in edit mode)
+                         btn_weixin_login -> openWeChatLogin()
+                         intent.putExtra(WeChatLoginActivity.EXTRA_ACCOUNT_ID, accountId)
+WeChatLoginActivity  ──► resolveAccount(): EXTRA_ACCOUNT_ID -> AccountManager#getAccountById
+                         falls back to getActiveAccount() when the extra is absent
+                         new ApiClient(account.getUrl(), account.getApiKey())
+                         toolbar subtitle shows the account name
+```
+
+Rules to keep when touching this code path:
+
+- `SettingsActivity` / `activity_settings.xml` must stay free of any WeChat entry -
+  a global button silently targets whichever account happens to be active, which is
+  wrong as soon as a second account exists.
+- `WeChatLoginActivity` must never assume the active account: always resolve the
+  account through `EXTRA_ACCOUNT_ID` first, and keep the `getActiveAccount()`
+  fallback only so an old caller (or a restored intent) still works.
+- The section is hidden in "add account" mode: a brand-new account has no
+  `account_id` yet and no saved server address to log in against. Saving the
+  account and re-entering edit mode reveals the entry - do not try to log in
+  before the account exists.
+- `EXTRA_ACCOUNT_ID` is the same string key the other account-scoped intents use,
+  so it must not be renamed to something WeChat-specific.
 
 ### Provider Display Name (`display_name`)
 
@@ -559,4 +590,7 @@ When starting a new development cycle:
    "Account Row Layout" - keep `AccountAdapter` and `item_account.xml` in sync.
 8. Provider `display_name` is render-only; the module name stays the primary key on
    every path - see "Provider Display Name" above before changing any provider text.
+9. The WeChat login entry lives in the account editor (`AccountEditActivity`), not in
+   the app settings: credentials are stored per server, so each account logs in
+   separately - see "WeChat Login Entry (per account)" above.
 

@@ -94,7 +94,7 @@ all from your phone.
 - Offline voice input via Vosk with automatic fallback to system speech recognition
 - Image upload to session working directory with multi-image batch selection and progress dialog
 - Share content from other apps (images / text) with upload confirmation
-- WeChat login - scan QR code in-app to connect your WeChat account
+- WeChat login - scan QR code in-app to connect your WeChat account; the entry lives in the account editor, so each account (each server) logs in separately
 - Bridge (integration) settings per session
 - Markdown rendering with syntax highlighting, tables, task lists, and strikethrough
 - Per-line inline code backgrounds drawn via `LineBackgroundSpan` - a 3dp vertical gap keeps adjacent lines visually separate, with precise positioning inside tables, lists, and quote blocks
@@ -153,6 +153,7 @@ No configuration file is needed - everything is set up inside the app.
 | Setting | Location | Description |
 | ------- | -------- | ----------- |
 | Server URL & API key | Account management | Per-account server address and key |
+| WeChat login | Account management -> edit account | Stored on that account's server, so every account logs in separately |
 | Default provider / model | App settings | Used when creating a new session |
 | Account tag color | App settings | Default color for new accounts (`auto` assigns by account ID) |
 | Theme mode | App settings | `System` / `Light` / `Dark` |
@@ -168,6 +169,7 @@ No configuration file is needed - everything is set up inside the app.
 | Set default | Tap the row, or tap the star button on the right of the row |
 | Edit | Tap the pencil button, or long-press a row |
 | Delete | Tap the trash button on the right of the row |
+| WeChat login | Open the account (pencil) -> **WeChat login** |
 | Import | Account management -> menu -> **Import** (select a JSON file) |
 | Export | Account management -> menu -> **Export** (saves a JSON file) |
 
@@ -438,12 +440,22 @@ When the input box is empty, the send button switches to a microphone icon.
 
 Nova supports WeChat integration via in-app QR code login.
 
+WeChat credentials are stored on the **server** behind the account, so the login
+state is per account - two accounts never share a WeChat session. The entry
+therefore lives in the account editor, not in the app settings, and the login
+screen shows the account name in its toolbar so it is obvious which server is
+being logged in.
+
 | Action | How |
 | ------ | --- |
-| Start WeChat login | App settings -> **WeChat login** |
+| Start WeChat login | Account management -> edit the account (pencil) -> **WeChat login** |
 | Scan QR code | The QR code is generated locally (ZXing) and displayed in-app |
 | Check status | The app polls the server for login status automatically |
-| Re-login | App settings -> **WeChat login** -> **Disconnect** to clear credentials, then reconnect |
+| Re-login | Account management -> edit the account -> **WeChat login** -> **Re-login** to clear credentials, then reconnect |
+
+The entry is only available for an account that has already been saved: a brand
+new account has no id and no stored server address yet. Save it first, then
+re-open the account to log in.
 
 ### App settings
 
@@ -454,7 +466,6 @@ Nova supports WeChat integration via in-app QR code login.
 | Default provider | Fetched from the server |
 | Default model | Depends on the selected provider; leave it empty (or keep the loading placeholder) to let the server auto-select the first available model |
 | Account tag color | Auto (by account ID) or a fixed color from the unified five-color palette |
-| WeChat login | Connect / disconnect WeChat account |
 
 ## API
 
@@ -585,9 +596,9 @@ Nova/
 │   ├── ChatUploadHelper.java          # Image upload helper (batch upload, progress)
 │   ├── ChatVoiceHelper.java           # Voice recognition helper (Vosk + system fallback)
 │   ├── SessionSettingsActivity.java   # Session settings (title / provider / model / cwd / bridge / reasoning effort / quota)
-│   ├── SettingsActivity.java          # App settings (theme / language / WeChat login)
+│   ├── SettingsActivity.java          # App settings (theme / language / session defaults)
 │   ├── AccountManagerActivity.java    # Account list (connection probing, default / edit / delete)
-│   ├── AccountEditActivity.java       # Account editor
+│   ├── AccountEditActivity.java       # Account editor (+ per-account WeChat login entry)
 │   ├── AboutActivity.java             # About + in-app update checker
 │   ├── LogViewerActivity.java         # In-app log viewer (search, level filter, partial copy)
 │   ├── LogAdapter.java                # Log viewer list adapter
@@ -600,7 +611,7 @@ Nova/
 │   ├── TrashAdapter.java              # Trash list adapter (snapshot label, account tag)
 │   ├── TrashEntry.java                # Trash snapshot model (addressed by file name)
 │   ├── ShareActivity.java             # Share target (image upload / text send)
-│   ├── WeChatLoginActivity.java       # WeChat QR code login screen
+│   ├── WeChatLoginActivity.java       # WeChat QR code login screen (per account, EXTRA_ACCOUNT_ID)
 │   ├── api/                           # HTTP API modules (split from ApiClient, each under 500 lines)
 │   │   ├── ApiConfig.java             # Per-account base URL / API key holder
 │   │   ├── BridgeApi.java             # Bridge / integration endpoints
@@ -711,7 +722,7 @@ Nova/
 - [x] Text selection dialog with Markdown rendering
 - [x] Image upload to session working directory
 - [x] Share from other apps (images / text)
-- [x] WeChat login (in-app QR code)
+- [x] WeChat login (in-app QR code, per account)
 - [x] Bridge (integration) settings
 - [x] Per-session reasoning effort (low / medium / high, Default falls back to the provider)
 - [x] Provider account meters display (rolling-window quota meters such as 5h / 7d / 1m and/or account balance with manual refresh and snapshot age)
