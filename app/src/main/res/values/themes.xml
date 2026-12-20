@@ -25,4 +25,28 @@
         <item name="android:colorBackground">@color/popup_bg</item>
         <item name="android:textColorPrimary">@color/popup_text</item>
     </style>
+
+    <!-- 统一 Toolbar 样式：13 个 Activity 布局共用这一份，避免每个布局重复声明
+         background / elevation / popupTheme / 标题色 / 副标题色。
+         parent="" 表示不继承父样式：这里只声明各页共用的属性，其余默认值仍由
+         主题的 toolbarStyle 与 app:popupTheme 决定，因此不会改变任何页面的现状。
+
+         两处刻意不放进样式：
+         - android:theme：LayoutInflater 只从元素自身读取 android:theme，
+           写进 style 不生效，所以每个 Toolbar 元素仍保留
+           android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"。
+         - app:navigationIcon：是否显示返回箭头是各页自己的决定
+           （SessionListActivity 是启动页，没有返回箭头），
+           同时 app:title 也留在各元素上。
+         注：不写 navigationIconTint —— 它是 MaterialToolbar 的属性，
+         androidx.appcompat.widget.Toolbar 不会读取，写在这里是无效配置。
+         图标颜色由 android:theme 的 Dark.ActionBar overlay 决定。 -->
+    <style name="Widget.Nova.Toolbar" parent="">
+        <item name="android:background">?attr/colorPrimary</item>
+        <item name="android:elevation">4dp</item>
+        <item name="popupTheme">@style/ToolbarPopupOverlay</item>
+        <item name="titleTextColor">@android:color/white</item>
+        <item name="subtitleTextColor">#CCCCCC</item>
+    </style>
 </resources>
+

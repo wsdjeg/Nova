@@ -4,18 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Toolbar -->
+    <!-- Toolbar：外观统一由 @style/Widget.Nova.Toolbar 提供（启动页，无返回箭头） -->
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
+        style="@style/Widget.Nova.Toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="?attr/colorPrimary"
-        android:elevation="4dp"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
-        app:popupTheme="@style/ToolbarPopupOverlay"
-        app:title="@string/app_name"
-        app:titleTextColor="@android:color/white"
-        app:subtitleTextColor="#CCCCCC" />
+        app:title="@string/app_name" />
 
     <!-- Session list -->
     <androidx.recyclerview.widget.RecyclerView

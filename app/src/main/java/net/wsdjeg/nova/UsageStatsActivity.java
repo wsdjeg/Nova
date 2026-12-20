@@ -152,22 +152,25 @@ public class UsageStatsActivity extends AppCompatActivity {
         rvRecords.setLayoutManager(new LinearLayoutManager(this));
         rvRecords.setAdapter(adapter);
 
+        // Account / Provider / Model Spinner 的 item 布局与设置页共用
+        // item_selector_spinner / item_selector_dropdown，保证观感一致
+
         // Account Spinner
         accountAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, accountLabels);
-        accountAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.item_selector_spinner, accountLabels);
+        accountAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spAccount.setAdapter(accountAdapter);
 
         // Provider Spinner
         providerAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, providerNames);
-        providerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.item_selector_spinner, providerNames);
+        providerAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spProvider.setAdapter(providerAdapter);
 
         // Model Spinner
         modelAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, modelNames);
-        modelAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.item_selector_spinner, modelNames);
+        modelAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spModel.setAdapter(modelAdapter);
 
         // Account 选择监听：切换服务器后重新拉取

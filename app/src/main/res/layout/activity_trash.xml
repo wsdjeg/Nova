@@ -5,14 +5,13 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- Toolbar：外观统一由 @style/Widget.Nova.Toolbar 提供 -->
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
+        style="@style/Widget.Nova.Toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="?attr/colorPrimary"
-        android:elevation="4dp"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
-        app:popupTheme="@style/ToolbarPopupOverlay"
         app:title="@string/title_trash" />
 
     <!-- 统计栏：条目数量 / 加载状态 / 错误信息 -->

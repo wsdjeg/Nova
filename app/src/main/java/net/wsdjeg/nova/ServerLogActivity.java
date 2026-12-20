@@ -147,9 +147,10 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
         rvLogs.setAdapter(adapter);
 
         // 账号 Spinner：切换服务器后重建 ApiClient 并重新拉取
+        // item 布局与设置页共用 item_selector_spinner / item_selector_dropdown，保证观感一致
         accountAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, accountLabels);
-        accountAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.item_selector_spinner, accountLabels);
+        accountAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spAccount.setAdapter(accountAdapter);
         spAccount.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override

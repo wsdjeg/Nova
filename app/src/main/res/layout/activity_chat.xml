@@ -5,20 +5,17 @@
     android:layout_height="match_parent"
     android:background="@color/chat_background">
 
-    <!-- Toolbar with Session Info -->
+    <!-- Toolbar with Session Info
+         外观统一由 @style/Widget.Nova.Toolbar 提供；本页高度随 3 行会话信息自适应，
+         因此保留 layout_height="wrap_content" 与自定义返回箭头。 -->
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
+        style="@style/Widget.Nova.Toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
-        android:background="?attr/colorPrimary"
-        android:elevation="4dp"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
-        app:popupTheme="@style/ToolbarPopupOverlay"
-        app:titleTextColor="@android:color/white"
-        app:subtitleTextColor="#CCCCCC"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:navigationIconTint="@android:color/white">
+        app:navigationIcon="@drawable/ic_arrow_back">
 
         <!-- Session Info embedded in Toolbar - 3 lines (hidden while searching)
              Width budget ≈ 240dp after the navigation icon, overflow menu and

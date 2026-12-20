@@ -219,9 +219,10 @@ public class ShareActivity extends AppCompatActivity {
             }
             sessionLabels.add(label);
         }
+        // item 布局与设置页共用 item_selector_spinner / item_selector_dropdown
         ArrayAdapter<String> spinnerAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, sessionLabels);
-        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                R.layout.item_selector_spinner, sessionLabels);
+        spinnerAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinner.setAdapter(spinnerAdapter);
         root.addView(spinner);
 
