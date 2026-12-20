@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 账号编辑页（卡片式布局，风格对齐活动/会话设置页） -->
+    <string name="account_info_section">账号信息</string>
+</resources>
+

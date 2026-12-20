@@ -15,6 +15,8 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 
+import com.google.android.material.card.MaterialCardView;
+
 /**
  * 账号编辑界面
  * 用于添加新账号或编辑现有账号
@@ -23,6 +25,10 @@ import androidx.appcompat.widget.Toolbar;
  * 因此不同账号的微信登录状态彼此独立，放在全局设置页会让人误以为整机一份。
  * 新建账号时还没有 account_id（也还没有已保存的服务端地址），本区块隐藏，
  * 保存账号后重新进入编辑页即可登录。
+ *
+ * 布局为卡片式（账号信息 / 微信集成 / 飞书集成），风格与活动设置页、
+ * 会话设置页一致；本页的两张集成卡片本身就是 MaterialCardView，
+ * 隐藏即整张卡片不再占位。
  */
 public class AccountEditActivity extends AppCompatActivity {
     
@@ -41,9 +47,9 @@ public class AccountEditActivity extends AppCompatActivity {
     private Button btnSave;
     private Button btnTest;
     private Button btnDelete;
-    private LinearLayout llWeixinSection;
+    private MaterialCardView cardWeixinSection;
     private Button btnWeixinLogin;
-    private LinearLayout llLarkSection;
+    private MaterialCardView cardLarkSection;
     private Button btnLarkLogin;
     
     private AccountManager accountManager;
@@ -78,9 +84,9 @@ public class AccountEditActivity extends AppCompatActivity {
         btnSave = findViewById(R.id.btn_save);
         btnTest = findViewById(R.id.btn_test_connection);
         btnDelete = findViewById(R.id.btn_delete);
-        llWeixinSection = findViewById(R.id.ll_weixin_section);
+        cardWeixinSection = findViewById(R.id.ll_weixin_section);
         btnWeixinLogin = findViewById(R.id.btn_weixin_login);
-        llLarkSection = findViewById(R.id.ll_lark_section);
+        cardLarkSection = findViewById(R.id.ll_lark_section);
         btnLarkLogin = findViewById(R.id.btn_lark_login);
     }
     
@@ -141,9 +147,9 @@ public class AccountEditActivity extends AppCompatActivity {
         }
         
         // 微信登录需要已保存的 account_id：新建账号保存后才显示入口
-        llWeixinSection.setVisibility(isEditMode ? View.VISIBLE : View.GONE);
+        cardWeixinSection.setVisibility(isEditMode ? View.VISIBLE : View.GONE);
         // 飞书用户授权同理：授权保存在本账号对应的服务端上，新建时无处可授权
-        llLarkSection.setVisibility(isEditMode ? View.VISIBLE : View.GONE);
+        cardLarkSection.setVisibility(isEditMode ? View.VISIBLE : View.GONE);
     }
     
     private void setupListeners() {

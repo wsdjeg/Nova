@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Account edit page (card layout, same style as the settings pages) -->
+    <string name="account_info_section">Account Info</string>
+</resources>
+

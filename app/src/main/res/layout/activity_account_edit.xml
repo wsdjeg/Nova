@@ -5,11 +5,13 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- Toolbar -->
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:background="?attr/colorPrimary"
+        android:elevation="4dp"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
         app:popupTheme="@style/ToolbarPopupOverlay"
         app:title="@string/title_account_edit"
@@ -27,226 +29,396 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/account_name"
-                android:textSize="14sp"
-                android:textColor="@color/text_secondary"/>
+            <!-- ==== 本页卡片（账号信息 / 微信集成 / 飞书集成）====
+                 外观参数照抄 activity_session_settings.xml，新增卡片请沿用同一套数值：
+                   MaterialCardView: cardBackgroundColor=@color/ai_card_bg
+                                     cardCornerRadius=14dp, cardElevation=2dp
+                                     strokeColor=@color/ai_selector_stroke, strokeWidth=1dp
+                   内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
+                   卡片头部: 20dp 图标 + 15sp 粗体标题
+                   字段标签: 12sp 次要色, marginTop 14dp, marginBottom 6dp
+                   输入框: 48dp 高, 背景 @drawable/ai_selector_bg, 14sp 文字
+                 -->
 
-            <EditText
-                android:id="@+id/et_account_name"
+            <!-- ==== 卡片 1：账号信息 ====
+                 名称 / 服务器地址（主机 + 端口同行）/ API 密钥 / 标签颜色。
+                 这四项都是「账号本身的属性」，与后面的两个集成入口分开。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_account_info"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="@string/account_name_hint"
-                android:inputType="text"
-                android:maxLines="1"
-                android:layout_marginTop="4dp"/>
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/server_address"
-                android:textSize="14sp"
-                android:textColor="@color/text_secondary"
-                android:layout_marginTop="16dp"/>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="4dp">
-
-                <EditText
-                    android:id="@+id/et_host"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:hint="@string/server_address_hint"
-                    android:inputType="textUri"
-                    android:maxLines="1"/>
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text=":"
-                    android:textSize="18sp"
-                    android:layout_gravity="center_vertical"
-                    android:padding="4dp"/>
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-                <EditText
-                    android:id="@+id/et_port"
-                    android:layout_width="80dp"
-                    android:layout_height="wrap_content"
-                    android:hint="@string/port_hint"
-                    android:inputType="number"
-                    android:maxLines="1"
-                    android:text="8080"/>
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_account" />
 
-            </LinearLayout>
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/account_info_section"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/api_key_optional"
-                android:textSize="14sp"
-                android:textColor="@color/text_secondary"
-                android:layout_marginTop="16dp"/>
+                    <!-- 账号名称 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/account_name"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
 
-            <EditText
-                android:id="@+id/et_api_key"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="@string/api_key_hint"
-                android:inputType="textPassword"
-                android:maxLines="1"
-                android:layout_marginTop="4dp"/>
+                    <EditText
+                        android:id="@+id/et_account_name"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:hint="@string/account_name_hint"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:background="@drawable/ai_selector_bg"
+                        android:inputType="text"
+                        android:importantForAutofill="no"
+                        android:maxLines="1" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/tag_color"
-                android:textSize="14sp"
-                android:textColor="@color/text_secondary"
-                android:layout_marginTop="16dp"/>
+                    <!-- 服务器地址：主机吃掉剩余宽度，端口固定 84dp，两者同款输入框 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/server_address"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/tag_color_hint"
-                android:textSize="12sp"
-                android:textColor="@color/text_hint"
-                android:layout_marginTop="2dp"/>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-            <!-- Color picker container - populated dynamically -->
-            <LinearLayout
-                android:id="@+id/color_picker_container"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginTop="12dp">
+                        <EditText
+                            android:id="@+id/et_host"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:hint="@string/server_address_hint"
+                            android:textSize="14sp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:inputType="textUri"
+                            android:importantForAutofill="no"
+                            android:maxLines="1" />
 
-            </LinearLayout>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_marginEnd="6dp"
+                            android:text=":"
+                            android:textSize="16sp"
+                            android:textColor="?android:attr/textColorSecondary" />
 
-            <!-- ==== 微信集成（按账号）====
+                        <EditText
+                            android:id="@+id/et_port"
+                            android:layout_width="84dp"
+                            android:layout_height="48dp"
+                            android:hint="@string/port_hint"
+                            android:text="8080"
+                            android:textSize="14sp"
+                            android:gravity="center"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:inputType="number"
+                            android:importantForAutofill="no"
+                            android:maxLength="5"
+                            android:maxLines="1" />
+                    </LinearLayout>
+
+                    <!-- API 密钥（可选） -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/api_key_optional"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <EditText
+                        android:id="@+id/et_api_key"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:hint="@string/api_key_hint"
+                        android:textSize="14sp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:background="@drawable/ai_selector_bg"
+                        android:inputType="textPassword"
+                        android:importantForAutofill="no"
+                        android:maxLines="1" />
+
+                    <!-- 标签颜色：说明跟在标签下，取色圆点由 TagColorPicker 动态填充 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="4dp"
+                        android:text="@string/tag_color"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/tag_color_hint"
+                        android:textSize="11sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <!-- Color picker container - populated dynamically -->
+                    <LinearLayout
+                        android:id="@+id/color_picker_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp">
+
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 2：微信集成（按账号）====
                  微信凭证保存在账号对应的服务端上，因此入口属于账号而不是全局设置。
-                 新建账号时还没有 ID、也还没有服务端可登录，本区块由
-                 AccountEditActivity 在非编辑模式下隐藏。 -->
-            <LinearLayout
+                 新建账号时还没有 ID、也还没有服务端可登录，本卡片由
+                 AccountEditActivity 在非编辑模式下隐藏（卡片本身就是原来的
+                 ll_weixin_section，隐藏后不会留下一个空壳卡片）。 -->
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/ll_weixin_section"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginTop="16dp"
-                android:visibility="gone">
+                android:layout_marginBottom="16dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/weixin_integration"
-                    android:textSize="14sp"
-                    android:textColor="@color/text_secondary"/>
-
-                <TextView
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/weixin_integration_hint"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="2dp"
-                    android:textColor="@color/text_hint"
-                    android:layout_marginTop="2dp"/>
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-                <Button
-                    android:id="@+id/btn_weixin_login"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/weixin_login"
-                    android:layout_marginTop="8dp"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"/>
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-            </LinearLayout>
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_bridge" />
 
-            <!-- ==== 飞书用户授权（按账号）====
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/weixin_integration"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/weixin_integration_hint"
+                        android:textSize="11sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <Button
+                        android:id="@+id/btn_weixin_login"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/weixin_login"
+                        android:textSize="14sp"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 3：飞书用户授权（按账号）====
                  与微信同一个道理：用户授权保存在账号对应的服务端上（lark_user.json），
                  因此入口属于账号而不是全局设置。新建账号时还没有 ID、
-                 也还没有服务端可授权，本区块由 AccountEditActivity 隐藏。 -->
-            <LinearLayout
+                 也还没有服务端可授权，本卡片由 AccountEditActivity 隐藏。 -->
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/ll_lark_section"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginTop="16dp"
-                android:visibility="gone">
+                android:layout_marginBottom="16dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/lark_integration"
-                    android:textSize="14sp"
-                    android:textColor="@color/text_secondary"/>
-
-                <TextView
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/lark_integration_hint"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="2dp"
-                    android:textColor="@color/text_hint"
-                    android:layout_marginTop="2dp"/>
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-                <Button
-                    android:id="@+id/btn_lark_login"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/lark_login"
-                    android:layout_marginTop="8dp"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"/>
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-            </LinearLayout>
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_bridge" />
 
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/lark_integration"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/lark_integration_hint"
+                        android:textSize="11sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <Button
+                        android:id="@+id/btn_lark_login"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/lark_login"
+                        android:textSize="14sp"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 底部操作：测试连接 / 保存 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="24dp">
+                android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/btn_test_connection"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:text="@string/test_connection"
+                    android:textSize="14sp"
                     android:layout_marginEnd="8dp"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"/>
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
 
                 <Button
                     android:id="@+id/btn_save"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:text="@string/save"
-                    android:layout_marginStart="8dp"/>
-
+                    android:textSize="14sp"
+                    android:layout_marginStart="8dp" />
             </LinearLayout>
 
             <Button
                 android:id="@+id/btn_delete"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
                 android:text="@string/delete_account"
-                android:layout_marginTop="16dp"
+                android:textSize="14sp"
                 android:visibility="gone"
                 style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:textColor="@color/error"/>
+                android:textColor="@color/error" />
 
             <ProgressBar
                 android:id="@+id/progress_bar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:layout_marginTop="24dp"
-                android:visibility="gone"/>
+                android:layout_marginTop="16dp"
+                android:visibility="gone" />
 
         </LinearLayout>
 
