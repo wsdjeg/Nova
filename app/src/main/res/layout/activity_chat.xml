@@ -95,7 +95,7 @@
             </LinearLayout>
 
             <!-- Line 2: Provider · Model
-                 Provider stays wrap_content -- it is short and must never be
+                 Provider stays wrap_content: it is short and must never be
                  truncated (it is the account-level routing key the user checks
                  first). The model name takes the remaining width and is the
                  only part that can be ellipsized, at its tail, so the family
@@ -139,7 +139,7 @@
                     android:ellipsize="end" />
             </LinearLayout>
 
-            <!-- Line 3: Cwd path (raw path, no "cwd:" prefix -- the line is
+            <!-- Line 3: Cwd path (raw path, no "cwd:" prefix, the line is
                  already unambiguous and the prefix ate the leading directories) -->
             <TextView
                 android:id="@+id/tv_session_path"
