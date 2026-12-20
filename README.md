@@ -76,7 +76,7 @@ all from your phone.
 - Session settings - edit title, provider, model, cwd, bridge integrations, and per-session reasoning effort on the fly
 - Provider display names - `GET /providers` may expose a `display_name` per provider; the session list, the chat toolbar and the Provider spinner render it while the module name stays the value used by every request
 - Per-session reasoning effort (`low` / `medium` / `high`, or Default to fall back to the provider's own setting), applied to the next request
-- Account meters display - provider-reported rolling-window quota meters (5h / 7d) and/or a pay-as-you-go account balance (e.g. `¥110.00` with granted / topped-up detail), with a manual refresh and a snapshot age hint, independent from Nova's own token usage numbers
+- Account meters display - provider-reported rolling-window quota meters (e.g. 5h / 7d / 1m) and/or a pay-as-you-go account balance (e.g. `¥110.00` with granted / topped-up detail), with a manual refresh and a snapshot age hint, independent from Nova's own token usage numbers
 - Automatic model selection - choosing a provider without a model lets the server pick that provider's first available model, so a session can be configured even while the model list is still loading
 - Session-level token usage shown in the session list, the chat toolbar, and session settings (compact k/M units, plus cache hit ratio)
 - Per-request token usage badge after each assistant reply (`↑in ↓out ⚡cache%`), including rounds that used tool calls
@@ -197,7 +197,7 @@ the badge group collapses so the name can use the full row width.
 | Create session | FAB button in the session list |
 | Session settings | Chat -> menu -> **Settings** (title / provider / model / cwd / bridge / reasoning effort) |
 | Reasoning effort | Session settings -> **Reasoning Effort** spinner (Default / Low / Medium / High) |
-| Account meters | Session settings -> **Quota & Balance** card (5h / 7d meters and/or account balance + refresh button) |
+| Account meters | Session settings -> **Quota & Balance** card (rolling-window meters such as 5h / 7d / 1m and/or account balance + refresh button) |
 | Pin / Unpin | Swipe right to pin, swipe left to unpin (or use session settings) |
 | Delete session | Chat -> menu -> **Delete session** (or long-press in the list) |
 | Clear session | Chat -> menu -> **Clear session** |
@@ -241,7 +241,7 @@ may report one, the other, or both:
 
 | Meter | Shape | Row |
 | ----- | ----- | --- |
-| Subscription windows | `meters: [{ label, percent }]` | window icon (clock for `5h`, calendar for `7d`), window label, horizontal meter, percentage |
+| Subscription windows | `meters: [{ label, percent }]` | one row per window the provider declares: window icon (clock for hour windows like `5h`, calendar for day / week / month windows like `7d` / `1m`), window label, horizontal meter, percentage |
 | Account balance | `balance: { available, currency, total, granted?, topped_up? }` | wallet icon, `Account Balance`, right-aligned monospace amount (`¥110.00`), optional `Granted ¥100.00 · Topped up ¥10.00` detail line |
 
 - The quota is fetched for the session's current provider: once when the page
@@ -523,8 +523,8 @@ or both - `supported` means "at least one":
   "providers": {
     "anthropic": {
       "supported": true,
-      "meters": [{ "label": "5h", "percent": 30 }, { "label": "7d", "percent": 12 }],
-      "label": "5h 30% · 7d 12%",
+      "meters": [{ "label": "5h", "percent": 30 }, { "label": "7d", "percent": 12 }, { "label": "1m", "percent": 62 }],
+      "label": "5h 30% · 7d 12% · 1m 62%",
       "age_ms": 12400,
       "refreshing": false,
       "failed": false
@@ -714,7 +714,7 @@ Nova/
 - [x] WeChat login (in-app QR code)
 - [x] Bridge (integration) settings
 - [x] Per-session reasoning effort (low / medium / high, Default falls back to the provider)
-- [x] Provider account meters display (5h / 7d quota windows and/or account balance with manual refresh and snapshot age)
+- [x] Provider account meters display (rolling-window quota meters such as 5h / 7d / 1m and/or account balance with manual refresh and snapshot age)
 - [x] Account rows with connection status badges and inline actions (set current / edit / delete)
 - [x] Auto model selection when a provider is set without a model
 - [x] In-app update checker

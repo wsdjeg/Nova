@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 单条配额窗口：图标 + 窗口标签 + 水平进度条 + 百分比。
      四列：图标 16dp / 标签 68dp / 进度条 weight=1 / 百分比 44dp，
-     两条窗口（5h / 7d）共用同一份布局，因此列宽与间距天然统一。
+     所有窗口（5h / 7d / 1m …，数量由 provider 声明）共用同一份布局，
+     因此列宽与间距天然统一。
      百分比用等宽字体，动态刷新时不会左右抖动。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -11,7 +12,7 @@
     android:paddingTop="6dp"
     android:paddingBottom="6dp">
 
-    <!-- 窗口图标：5h 用时钟、7d 用日历（由代码按窗口名选择） -->
+    <!-- 窗口图标：小时窗（5h）用时钟、天/周/月窗（7d / 1m）用日历（由代码按窗口名选择） -->
     <ImageView
         android:id="@+id/iv_meter_icon"
         android:layout_width="16dp"

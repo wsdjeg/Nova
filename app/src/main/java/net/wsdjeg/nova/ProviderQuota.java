@@ -13,7 +13,7 @@ import java.util.List;
  *   "meters": [ { "label": "5h", "percent": 30 }, ... ],
  *   "balance": { "available": true, "currency": "CNY", "total": "110.00",
  *                "granted": "100.00", "topped_up": "10.00" },
- *   "label": "5h 30% · 7d 50%",
+ *   "label": "5h 30% · 7d 50% · 1m 62%",
  *   "age_ms": 12400,
  *   "refreshing": false,
  *   "failed": false
@@ -84,7 +84,7 @@ public class ProviderQuota {
         return hasMeters() || hasBalance();
     }
 
-    /** 服务端渲染好的文本，如 "5h 30% · 7d 50%" / "¥110.00"（与 Neovim 标题一致） */
+    /** 服务端渲染好的文本，如 "5h 30% · 7d 50% · 1m 62%" / "¥110.00"（与 Neovim 标题一致） */
     public String getLabel() {
         return label;
     }

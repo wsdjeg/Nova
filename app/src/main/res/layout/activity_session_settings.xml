@@ -414,8 +414,10 @@
                    1. 头部：AI 图标 + 标题 + Provider 连接状态 Badge
                    2. Provider 标签 + 全宽下拉选择器
                    3. Subscription Quota 标题
-                   4. 5h 窗口额度（图标 + 标签 + 进度条 + 百分比）
-                   5. 7d 窗口额度（同上，列宽与间距由 item_quota_meter 统一）
+                   4. 窗口额度行，每个窗口一行（图标 + 标签 + 进度条 + 百分比）：
+                      5h → 时钟，7d / 1m → 日历；行数由 provider 声明的窗口数决定
+                      （opencode_go 是 5h / 7d / 1m 三条，其余 provider 目前两条）
+                   5. 有余额时追加一行账户余额（同上容器内，列宽由 item_quota_meter 统一）
                    6. 数据更新时间 + 独立刷新按钮
                    7. 浅蓝色额度说明区域
                    8. Model 标签 + 全宽下拉选择器（与 Provider 选择器视觉完全一致）
@@ -544,7 +546,7 @@
                             android:textColor="?android:attr/textColorSecondary"
                             android:maxLines="1" />
                         
-                        <!-- 4~5. 5h / 7d 额度行容器 -->
+                        <!-- 4~5. 窗口额度行容器：每个窗口一行，行数由 provider 声明 -->
                         <LinearLayout
                             android:id="@+id/ll_quota_meters"
                             android:layout_width="match_parent"

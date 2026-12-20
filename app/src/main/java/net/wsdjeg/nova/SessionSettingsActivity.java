@@ -44,7 +44,9 @@ import java.util.Map;
  * 由服务端自动选用第一个可用模型。因此占位项不再拦截保存，而是仅提交 provider，
  * 保存成功后回读会话取得服务端实际选定的 model。
  *
- * 订阅配额（GET /quota）：provider 侧统计的滚动窗口额度（5h / 7d 等），
+ * 订阅配额（GET /quota）：provider 侧统计的滚动窗口额度（5h / 7d / 1m 等，
+ * 窗口数量由 provider 自己声明 —— opencode_go 就同时声明 5h / 7d / 1m 三条），
+ * 卡片按服务端返回的 meters 逐条渲染，不假设固定几条。
  * 与上面的 Token 用量是两套数据。配额只在本页面拉取 —— 进入页面时按当前
  * provider 拉一次，用户切换 provider 时强制重拉一次。聊天页与每次 LLM 回复
  * 完成后都不刷新：服务端已有 60s TTL，且额度随窗口缓慢变化，无需实时同步。
@@ -787,7 +789,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
             ProgressBar pbMeter = row.findViewById(R.id.pb_meter);
             TextView tvPercent = row.findViewById(R.id.tv_meter_percent);
             
-            // 窗口图标：按窗口名区分（5h → 时钟，7d → 日历）
+            // 窗口图标：按窗口名区分（5h → 时钟，7d / 1m → 日历）
             ivIcon.setImageResource(meterIcon(meter.getLabel()));
             tvLabel.setText(getString(R.string.quota_window_label, meter.getLabel()));
             pbMeter.setProgress(meter.getPercent());
@@ -881,16 +883,19 @@ public class SessionSettingsActivity extends AppCompatActivity {
     }
     
     /**
-     * 窗口图标：按窗口名区分 —— 天级窗口（7d / day / week）用日历，其余（5h 等小时窗）用时钟
+     * 窗口图标：按窗口名的时长单位区分 —— 小时窗（5h / hour）用时钟，
+     * 天 / 周 / 月窗（7d / 1w / 1m / month）用日历。
+     *
+     * 注意 "month" 里也含字母 h，所以判小时必须排除 month，
+     * 否则月窗会被误判成小时窗；没有任何时长单位时回落到日历。
      */
     private int meterIcon(String label) {
-        if (label != null) {
-            String lower = label.toLowerCase();
-            if (lower.contains("d") || lower.contains("week")) {
-                return R.drawable.ic_quota_calendar;
-            }
+        if (label == null) {
+            return R.drawable.ic_quota_calendar;
         }
-        return R.drawable.ic_quota_clock;
+        String lower = label.toLowerCase();
+        boolean isHourWindow = lower.contains("h") && !lower.contains("month");
+        return isHourWindow ? R.drawable.ic_quota_clock : R.drawable.ic_quota_calendar;
     }
     
     /**

@@ -166,14 +166,16 @@ Two kinds of meters, one endpoint, one rhythm (mirrors the server's `chat.quota`
 
 | Meter | Declared by | Shape | Title example |
 |-------|-------------|-------|---------------|
-| Quota windows | provider `M.usage` | `[{ label, percent }]` | `5h 30% · 7d 50%` |
+| Quota windows | provider `M.usage` | `[{ label, percent }]` | `5h 30% · 7d 50% · 1m 62%` |
 | Account balance | provider `M.balance` | `{ available, currency, total, granted?, topped_up? }` | `¥110.00` |
 
 A provider may declare one, the other, or both; `supported` means "at least one".
 `refreshing` / `failed` / `age_ms` are per provider, not per kind - both kinds
 are fetched together, so a client waiting on "anything still loading" is served
 by one answer. When both are declared the windows win the title pill (they are
-what actually stops a request) and the pill is rendered as two rows in the card.
+what actually stops a request) and the pill is rendered as one row per declared
+window in the card - the window count comes from the provider (opencode_go
+declares three: `5h` / `7d` / `1m`), never from a fixed list.
 
 Rules to keep when touching this code path:
 
@@ -182,8 +184,10 @@ Rules to keep when touching this code path:
   `hasMeters()` - a balance-only provider (DeepSeek) has no windows at all, and
   `hasMeters()` would wrongly show the loading placeholder forever.
 - Each meter renders through `item_quota_meter.xml` (icon / label / ProgressBar /
-  percent, fixed column widths) so the 5h and 7d rows stay aligned; the icon is
-  picked by window name (`ic_quota_clock` for `5h`, `ic_quota_calendar` otherwise).
+  percent, fixed column widths) so all window rows stay aligned however many the
+  provider declares. The icon is picked by the window's unit: `ic_quota_clock` for
+  hour windows (label contains `h` and is not `month`), `ic_quota_calendar`
+  otherwise - so `7d` / `1m` both get the calendar.
 - `QuotaMeter.percent` direction (used vs. remaining) is provider-defined - do
   not invert it; keep rendering identical to the Neovim statusline pill.
 - Balance amounts stay the strings the endpoint wrote (`"110.00"`): never parse
