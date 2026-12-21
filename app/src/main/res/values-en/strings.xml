@@ -438,27 +438,57 @@
     <string name="weixin_integration">WeChat Integration</string>
     <string name="weixin_integration_hint">Scan to log in to WeChat. Once logged in, IM sessions can be bound to a Bridge integration from Session Settings.</string>
     <string name="weixin_login">WeChat Login</string>
-    <string name="weixin_scan_qr">Scan QR Code to Login</string>
+
+    <!-- WeChat login page: card titles -->
+    <string name="weixin_card_status">Login Status</string>
+    <string name="weixin_card_qr">Scan</string>
+    <string name="weixin_card_detail">Saved Credentials</string>
+
+    <!-- Status badge (short word, color only; the full sentence lives in tv_status) -->
+    <string name="weixin_badge_idle">Not logged in</string>
+    <string name="weixin_badge_starting">Starting</string>
+    <string name="weixin_badge_wait">Waiting</string>
+    <string name="weixin_badge_scanned">Confirming</string>
+    <string name="weixin_badge_refreshing">Refreshing</string>
+    <string name="weixin_badge_connected">Logged in</string>
+    <string name="weixin_badge_failed">Failed</string>
+    <string name="weixin_badge_clearing">Clearing</string>
+    <string name="weixin_badge_unknown">Unknown</string>
+
     <string name="weixin_qr_code">WeChat QR Code</string>
+    <string name="weixin_qr_placeholder">QR code not ready yet</string>
+    <string name="weixin_qr_expired_placeholder">QR code expired, issuing a new one</string>
+    <string name="weixin_qr_load_failed">Failed to load QR code, please retry</string>
+    <string name="weixin_scan_hint">Open WeChat and scan the QR code below</string>
+
     <string name="weixin_start_login">Start QR Login</string>
+    <string name="weixin_relogin">Re-login</string>
     <string name="weixin_stop_polling">Stop Polling</string>
     <string name="weixin_starting">Starting login flow...</string>
     <string name="weixin_status_init">Login flow started, fetching QR code...</string>
     <string name="weixin_status_wait">Scan the QR code with WeChat</string>
-    <string name="weixin_scan_hint">Open WeChat and scan the QR code above</string>
     <string name="weixin_status_scanned">Scanned, please confirm on your phone</string>
     <string name="weixin_confirm_hint">Waiting for phone confirmation...</string>
     <string name="weixin_status_expired">QR code expired, auto-refreshing...</string>
     <string name="weixin_expired_hint">Please wait, server is refreshing the QR code</string>
     <string name="weixin_login_success">✅ WeChat login successful!</string>
     <string name="weixin_already_connected">✅ WeChat already logged in</string>
-    <string name="weixin_connected_account">Connected account: %s</string>
-    <string name="weixin_relogin">Re-login</string>
+
+    <!-- connected / confirmed hints (replace the server message that said the same thing) -->
+    <string name="weixin_connected_hint">These credentials were saved earlier; no scan happened this time. Tapping Re-login clears them first and starts a new scan.</string>
+    <string name="weixin_confirmed_hint">Credentials are saved on the server behind this account and can now be bound to a Bridge integration from Session Settings.</string>
+
+    <!-- Saved credentials card -->
+    <string name="weixin_detail_account_id">Account ID: %s</string>
+    <string name="weixin_detail_base_url">Base URL: %s</string>
+    <string name="weixin_detail_user_id">User ID: %s</string>
+
     <string name="weixin_deleting_credentials">Deleting credentials...</string>
+    <string name="weixin_clear_failed">Failed to delete credentials</string>
     <string name="weixin_delete_credentials_failed">Failed to delete credentials: %s</string>
     <string name="weixin_delete_credentials_success">Credentials deleted, restarting login...</string>
-    <string name="weixin_qr_load_failed">Failed to load QR code, please retry</string>
     <string name="weixin_status_unknown">Unknown status: %s</string>
+    <string name="weixin_poll_error_title">Failed to fetch login status</string>
     <string name="weixin_poll_error">Poll error: %s</string>
     <string name="weixin_poll_timeout">Polling timed out, please restart</string>
     <string name="weixin_manual_credentials">Manual Credentials</string>

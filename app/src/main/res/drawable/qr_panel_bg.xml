@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 二维码面板底色：始终是纯白，不随主题变化。
+     QRCodeUtils 生成的 Bitmap 是「黑模块 + 白底」，若把它放在深色背景上，
+     白底会与深色卡片边框混在一起、模块对比度下降，扫码变慢甚至失败。
+     这个 drawable 在亮色/夜间都提供固定白底 + 留白（quiet zone）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFFFFFFF" />
+    <corners android:radius="12dp" />
+</shape>
+

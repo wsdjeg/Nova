@@ -26,67 +26,229 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- QR Code Section -->
-            <TextView
-                android:id="@+id/tv_qr_title"
+            <!-- ==== 卡片 1：登录状态 ====
+                 与飞书授权页同一套结构：Badge 只负责颜色与短词，下方正文是一句完整的
+                 状态描述，tv_sub_status 只在能补足上下文（下一步怎么做 / 失败原因）时
+                 才写字，避免 Badge + 正文 + 副标题三次说同一件事。 -->
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/weixin_scan_qr"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:gravity="center"
-                android:layout_marginBottom="16dp" />
+                android:layout_marginBottom="12dp"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
 
-            <!-- QR Code Image -->
-            <ImageView
-                android:id="@+id/iv_qrcode"
-                android:layout_width="240dp"
-                android:layout_height="240dp"
-                android:layout_gravity="center"
-                android:background="?android:attr/colorBackground"
-                android:scaleType="fitCenter"
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
+
+                    <!-- 卡片头部：图标 + 标题 + 状态 Badge -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_bridge" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/weixin_card_status"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                        <!-- 状态 Badge：同一个 drawable，颜色在代码里 setBackgroundTintList -->
+                        <TextView
+                            android:id="@+id/tv_status_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/ai_status_badge_bg"
+                            android:paddingStart="8dp"
+                            android:paddingTop="2dp"
+                            android:paddingEnd="8dp"
+                            android:paddingBottom="2dp"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:text="" />
+                    </LinearLayout>
+
+                    <!-- 状态正文 -->
+                    <TextView
+                        android:id="@+id/tv_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text=""
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <!-- 下一步做什么 / 失败原因（与正文互补，不重复） -->
+                    <TextView
+                        android:id="@+id/tv_sub_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text=""
+                        android:textSize="13sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+
+                    <ProgressBar
+                        android:id="@+id/progress_bar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:visibility="gone"
+                        android:layout_marginTop="12dp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 2：扫码 ====
+                 二维码由 ZXing 在本地生成为「黑模块 + 白底」的 Bitmap，所以它必须落在
+                 固定的白色面板上（qr_panel_bg）：深色主题下卡片底色会让白边消失、
+                 对比度下降。已登录 / 已扫码等待确认时没有要扫的东西，整张卡片隐藏。
+                 tv_qr_placeholder 与二维码共用一个位置：还没拿到二维码、二维码过期
+                 刷新中时由它说明原因，不用把整块面板留白。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_qr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/weixin_card_qr"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/weixin_scan_hint"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <!-- 白色面板：二维码与占位文字二选一 -->
+                    <FrameLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/qr_panel_bg"
+                        android:padding="12dp">
+
+                        <ImageView
+                            android:id="@+id/iv_qrcode"
+                            android:layout_width="216dp"
+                            android:layout_height="216dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@string/weixin_qr_code"
+                            android:scaleType="fitCenter"
+                            android:visibility="gone" />
+
+                        <!-- 占位文字画在白色面板上，颜色不能跟主题走 -->
+                        <TextView
+                            android:id="@+id/tv_qr_placeholder"
+                            android:layout_width="216dp"
+                            android:layout_height="216dp"
+                            android:layout_gravity="center"
+                            android:gravity="center"
+                            android:text="@string/weixin_qr_placeholder"
+                            android:textSize="13sp"
+                            android:textColor="#607D8B" />
+                    </FrameLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 3：已保存的凭证（Account ID / Base URL / User ID）====
+                 微信凭证保存在账号对应的服务端上，这里只读出服务端回传的字段做确认。
+                 没有内容时整张卡片隐藏，不留一个空壳。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_detail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
                 android:visibility="gone"
-                android:contentDescription="@string/weixin_qr_code" />
+                app:cardBackgroundColor="@color/ai_card_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="2dp"
+                app:strokeColor="@color/ai_selector_stroke"
+                app:strokeWidth="1dp">
 
-            <!-- Loading / Placeholder -->
-            <ProgressBar
-                android:id="@+id/progress_bar"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:visibility="gone"
-                android:layout_marginTop="80dp"
-                android:layout_marginBottom="80dp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
 
-            <!-- Status text -->
-            <TextView
-                android:id="@+id/tv_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text=""
-                android:textSize="16sp"
-                android:gravity="center"
-                android:layout_marginTop="16dp"
-                android:layout_marginBottom="8dp"
-                android:textColor="?android:attr/textColorPrimary" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/weixin_card_detail"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:textColor="?android:attr/textColorPrimary" />
 
-            <!-- Sub-status / hint -->
-            <TextView
-                android:id="@+id/tv_sub_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text=""
-                android:textSize="14sp"
-                android:gravity="center"
-                android:layout_marginBottom="16dp"
-                android:textColor="?android:attr/textColorSecondary" />
+                    <TextView
+                        android:id="@+id/tv_detail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text=""
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="3dp"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-            <!-- Start / Refresh button -->
+            <!-- 开始扫码 / 重新登录 / 停止轮询 -->
             <Button
                 android:id="@+id/btn_start_login"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:text="@string/weixin_start_login"
+                android:layout_marginTop="4dp"
                 android:layout_marginBottom="24dp" />
 
         </LinearLayout>
