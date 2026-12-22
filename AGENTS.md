@@ -376,14 +376,19 @@ read as clutter, so the extra rows moved into a detail block behind a tap:
 
 | Part | Id | Content | Visibility |
 |------|----|---------|------------|
-| Summary row | `ll_session_summary_row` | `tv_session_info` (model) + `ll_session_usage` (`tv_session_usage_tokens`, `tv_session_cache_hit`) + `iv_session_info_toggle` | always visible |
-| Detail block | `ll_session_detail` | `tv_session_title` (title) -> `tv_session_provider` -> `tv_session_path` (cwd) | `GONE` by default |
+| Title row | `ll_session_summary_row` | `tv_session_title` (title) + `ll_session_usage` (`tv_session_usage_tokens`, `tv_session_cache_hit`) + `iv_session_info_toggle` | always visible |
+| Detail block | `ll_session_detail` | `tv_session_info` (model) -> `tv_session_provider` -> `tv_session_path` (cwd) | `GONE` by default |
+
+The **title is the most important thing in the toolbar and is always visible** -
+never put it (or anything else the user needs to identify the session) inside the
+collapsed-by-default detail block.
 
 ```
-ll_session_summary_row  ── tap (whole row, selectableItemBackground)
-        ChatActivity#toggleSessionInfoExpanded()
-        sessionInfoExpanded = !sessionInfoExpanded
-        ChatActivity#applySessionInfoExpanded()
+tap anywhere on ll_session_summary_row   ──► ChatActivity#toggleSessionInfoExpanded()
+tap anywhere OUTSIDE the title row       ──► ChatActivity#dispatchTouchEvent
+                                             (ACTION_DOWN + !isPointInsideView)
+                                             setSessionInfoExpanded(false)
+        ChatActivity#setSessionInfoExpanded(boolean) -> applySessionInfoExpanded()
           ll_session_detail        -> VISIBLE / GONE
           iv_session_info_toggle   -> ic_chevron_down / ic_chevron_up
           contentDescription       -> R.string.session_info_expand / _collapse
@@ -391,10 +396,18 @@ ll_session_summary_row  ── tap (whole row, selectableItemBackground)
 
 Rules to keep when touching this code path:
 
-- The collapsed row owns **one** kind of information: model + the usage summary
-  (total tokens, cache-hit ratio). Provider is no longer on that row - it lives in
-  the detail block, so `tv_session_meta_sep` / `ll_session_meta` / `ll_session_title_row`
-  no longer exist and must not be reintroduced.
+- The title row owns **one** kind of information: title + the usage summary
+  (total tokens, cache-hit ratio). Model, provider and cwd live in the detail block,
+  so `tv_session_meta_sep` / `ll_session_meta` / `ll_session_title_row` no longer
+  exist and must not be reintroduced.
+- The arrow `iv_session_info_toggle` is a **direction indicator only**, never a click
+  target: expanding is "tap the title row anywhere", collapsing is "tap anywhere
+  else" (message list, input box, send button ...). Do not attach a click listener
+  to the arrow or shrink the expand hit area to it.
+- Collapsing happens on `ACTION_DOWN` in `dispatchTouchEvent` and never consumes the
+  event, so tapping the input box collapses the block *and* focuses the input in one
+  gesture. `isPointInsideView` compares `getRawX/getRawY` against
+  `getLocationOnScreen` - do not mix them with `getX/getY` (view-local coords).
 - `ll_session_usage` keeps its `GONE` when `usageTotalTokens <= 0` and the ⚡ item
   stays `INVISIBLE` (not `GONE`) at 0% so the token digits never shift sideways.
   The usage summary is the same widget as before - do not branch on the expand state.
@@ -404,9 +417,9 @@ Rules to keep when touching this code path:
 - The expand state is not persisted (per-screen field). Do not write it into
   `SettingsManager`: a collapsed-by-default toolbar is the intended default for
   every session.
-- Because the summary row is a child of the toolbar, expanding the detail block grows
-  the toolbar height; `rv_messages` is `layout_below="@id/toolbar"` and re-lays out
-  on its own - do not pin the toolbar height.
+- Because the detail block is a child of the toolbar, expanding it grows the toolbar
+  height; `rv_messages` is `layout_below="@id/toolbar"` and re-lays out on its own -
+  do not pin the toolbar height.
 
 ### Provider Display Name (`display_name`)
 

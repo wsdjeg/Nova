@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 会话顶栏：折叠态摘要行的展开 / 收起箭头 -->
+    <!-- 会话顶栏：标题行末尾指示箭头的无障碍描述（展开 / 收起方向） -->
     <string name="session_info_expand">展开会话信息</string>
     <string name="session_info_collapse">收起会话信息</string>
 </resources>

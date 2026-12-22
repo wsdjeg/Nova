@@ -15,6 +15,7 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -138,8 +139,9 @@ public class ChatActivity extends AppCompatActivity {
     private LinearLayout llSessionUsage;
     private TextView tvSessionUsageTokens;
     private TextView tvSessionCacheHit;
-    // 顶栏折叠态：摘要行（model + 用量 + 箭头）常显，详情块（标题 / provider / cwd）
-    // 默认隐藏，点摘要行展开。箭头图标随展开状态切换 chevron_down / chevron_up。
+    // 顶栏收起态：标题行（标题 + 用量 + 箭头指示）常显，详情块（model / provider / cwd）
+    // 默认隐藏。点标题行任意位置展开；点标题行以外的地方（含输入框）收起。
+    // 箭头只是方向指示（chevron_down / chevron_up），不是点击目标。
     private View llSessionSummaryRow;
     private View llSessionDetail;
     private ImageView ivSessionInfoToggle;
@@ -306,7 +308,8 @@ public class ChatActivity extends AppCompatActivity {
         ivSessionInfoToggle = findViewById(R.id.iv_session_info_toggle);
         tvLoadMore = findViewById(R.id.tv_load_more);
 
-        // 摘要行整行可点击：展开 / 收起会话详情块（标题 / provider / cwd）
+        // 标题行整行可点击：展开 / 收起会话详情块（model / provider / cwd）。
+        // 箭头只是指示，不需要精确点中某个按钮；点标题行的任意位置都算。
         if (llSessionSummaryRow != null) {
             llSessionSummaryRow.setOnClickListener(v -> toggleSessionInfoExpanded());
         }
@@ -1076,6 +1079,40 @@ public class ChatActivity extends AppCompatActivity {
         return super.onOptionsItemSelected(item);
     }
 
+    /**
+     * 头层触摸分发：详情块展开时，点标题行以外的地方（详情块本身、消息列表、
+     * 输入框、发送按钮……）立刻收起
+     *
+     * 收起只是改可见性，不影响本次触摸的下发，所以点击输入框会同时完成
+     * "收起顶栏 + 聚焦输入框"，不需要用户先点一次标题再点输入框。
+     * 展开入口只有一个：标题行本身（见 llSessionSummaryRow 的点击监听）。
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (sessionInfoExpanded && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            View titleRow = llSessionSummaryRow != null ? llSessionSummaryRow : sessionInfoContainer;
+            if (titleRow != null && !isPointInsideView(titleRow, ev)) {
+                setSessionInfoExpanded(false);
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+    
+    /**
+     * 触摸点是否落在某个 View 的当前屏幕矩形内
+     *
+     * 用 getRawX/getRawY 与 getLocationOnScreen 比较，避免坐标空间不一致
+     * （MotionEvent 的 getX/getY 是相对当前 View 的，不是窗口坐标）。
+     */
+    private boolean isPointInsideView(View view, MotionEvent ev) {
+        int[] location = new int[2];
+        view.getLocationOnScreen(location);
+        float x = ev.getRawX();
+        float y = ev.getRawY();
+        return x >= location[0] && x < location[0] + view.getWidth()
+                && y >= location[1] && y < location[1] + view.getHeight();
+    }
+    
     private void updateSessionInfo(String intentProvider, String intentModel, String intentCwd) {
         // 先取本地会话的累计用量（服务器数据到达后由刷新逻辑覆盖）
         Session localSession = sessionManager.getSession(currentSessionId);
@@ -1106,13 +1143,13 @@ public class ChatActivity extends AppCompatActivity {
     /**
      * 刷新工具栏会话信息
      *
-     * 折叠态（默认）只占一行，避免三行信息堆叠：
-     *   摘要行 = model（weight=1，尾部省略）+ 右侧内联用量摘要（101.8M ⚡ 82%）+ 箭头
-     * 展开态（点摘要行）追加详情块：
-     *   标题 → Provider → cwd 路径（裸路径，不带前缀）
+     * 收起态（默认）只占一行，避免三行信息堆叠：
+     *   标题行 = 标题（weight=1，尾部省略）+ 右侧内联用量摘要（101.8M ⚡ 82%）+ 箭头
+     * 展开态（点标题行任意位置）追加详情块：
+     *   Model → Provider → cwd 路径（裸路径，不带前缀）
      *
-     * model 独占摘要行的剩余宽度，provider / 标题 / 路径都挪进详情块，
-     * 因此折叠态的信息密度只有一行，展开后每行也只放一类信息，互不争抢宽度。
+     * 标题是顶栏最重要的信息，任何状态下都常显；model / provider / 路径属于
+     * "展开才需要看"的部分，因此收进详情块。每行只放一类信息，互不争抢宽度。
      *
      * 数据全部来自当前会话的真实累计统计，本方法只负责呈现，不做任何计算。
      * 缺失数据时逐项隐藏：总量为 0（新会话）隐藏整个用量容器；缓存命中率为 0
@@ -1162,18 +1199,30 @@ public class ChatActivity extends AppCompatActivity {
     /**
      * 切换会话信息详情块的展开 / 收起
      *
-     * 只改可见性，不动任何数据：详情块里的标题 / provider / 路径一直持有最新值，
+     * 只改可见性，不动任何数据：详情块里的 model / provider / 路径一直持有最新值，
      * 展开时无需重新拉取，也不会有布局跳动以外的副作用。
      */
     private void toggleSessionInfoExpanded() {
-        sessionInfoExpanded = !sessionInfoExpanded;
+        setSessionInfoExpanded(!sessionInfoExpanded);
+    }
+    
+    /**
+     * 设置会话信息详情块的展开状态
+     *
+     * 展开入口只有标题行（点标题行的任意位置，不需要精确点中箭头）；
+     * 收起入口有两个：再点一次标题行，或点标题行以外的地方（消息列表、
+     * 输入框……，见 dispatchTouchEvent）。
+     */
+    private void setSessionInfoExpanded(boolean expanded) {
+        if (sessionInfoExpanded == expanded) return;
+        sessionInfoExpanded = expanded;
         applySessionInfoExpanded();
     }
     
     /**
      * 应用当前的展开状态到顶栏（详情块可见性 + 箭头图标 / 描述）
      *
-     * 折叠态只留一行摘要，展开态追加详情块。箭头是唯一的方向提示：
+     * 收起态只留标题行，展开态追加详情块。箭头只是方向提示，不是点击目标：
      * 收起时朝下（还能展开），展开时朝上（可以收起）。
      */
     private void applySessionInfoExpanded() {

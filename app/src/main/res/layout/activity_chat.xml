@@ -19,12 +19,12 @@
 
         <!-- Session Info embedded in Toolbar (hidden while searching)
 
-             折叠态只保留一行摘要，避免顶栏三行信息堆叠造成的混乱：
+             标题是顶栏最重要的信息，任何状态下都必须可见，绝不放进默认隐藏的块：
 
-               行 1（常显，可点击）= model      + 用量摘要（tokens / 缓存命中率）+ 箭头
-               详情块（默认隐藏，点行 1 展开）= 标题 / provider / cwd 路径
+               行 1（常显，可点击）= 标题 + 用量摘要（tokens / 缓存命中率）+ 指示箭头
+               详情块（默认隐藏，点标题展开）= model / provider / cwd 路径
 
-             折叠时 Toolbar 只有一行高，消息列表因而多出一行左右的可视空间。 -->
+             收起时 Toolbar 只有一行高，消息列表因而多出一行左右的可视空间。 -->
         <LinearLayout
             android:id="@+id/session_info_container"
             android:layout_width="match_parent"
@@ -32,10 +32,11 @@
             android:orientation="vertical"
             android:layout_marginEnd="16dp">
 
-            <!-- Row 1: 折叠态摘要（常显）= model + 用量摘要 + 展开箭头
-                 model 占剩余宽度并只在尾部省略；用量摘要用固定 minWidth +
+            <!-- Row 1：标题行（常显）= 标题 + 用量摘要 + 指示箭头
+                 标题占剩余宽度并只在尾部省略；用量摘要用固定 minWidth +
                  tnum 等宽数字，宽度稳定，流式更新 token 时整行不会左右跳动。
-                 整行可点击：子 View 都不可点击，触摸会落到这一层。 -->
+                 整行可点击（含标题中间位置）：点这一行展开详情块，
+                 点这一行以外的任何地方（消息列表 / 输入框……）收回。 -->
             <LinearLayout
                 android:id="@+id/ll_session_summary_row"
                 android:layout_width="match_parent"
@@ -47,16 +48,16 @@
                 android:clickable="true"
                 android:focusable="true">
 
-                <!-- Model 名称：折叠态唯一的文字信息（provider / 标题 / 路径
-                     都在详情块里，点箭头才出现） -->
+                <!-- 会话标题：顶栏唯一常显的文字信息 -->
                 <TextView
-                    android:id="@+id/tv_session_info"
+                    android:id="@+id/tv_session_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="unknown"
-                    android:textColor="#CCCCCC"
-                    android:textSize="13sp"
+                    android:text="@string/new_session"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
                     android:maxLines="1"
                     android:ellipsize="end" />
 
@@ -95,7 +96,8 @@
                         android:fontFeatureSettings="tnum" />
                 </LinearLayout>
 
-                <!-- 展开 / 收起箭头（图标由 ChatActivity 切换 chevron_down / up） -->
+                <!-- 展开 / 收起指示箭头（图标由 ChatActivity 切换 chevron_down / up）
+                     纯指示，不需要点它：点标题行展开，点标题行以外的地方收起 -->
                 <ImageView
                     android:id="@+id/iv_session_info_toggle"
                     android:layout_width="18dp"
@@ -107,9 +109,9 @@
                     android:contentDescription="@string/session_info_expand" />
             </LinearLayout>
 
-            <!-- 详情块：默认隐藏，点行 1 展开
+            <!-- 详情块：默认隐藏，点标题行展开
                  每行只承担一类信息，互不争抢宽度：
-                   标题（白、加粗）→ provider → cwd 路径（裸路径，无 "cwd:" 前缀） -->
+                   model → provider → cwd 路径（裸路径，无 "cwd:" 前缀） -->
             <LinearLayout
                 android:id="@+id/ll_session_detail"
                 android:layout_width="match_parent"
@@ -117,15 +119,16 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <!-- Model 移入详情块：标题已经常显，model 与 provider / 路径
+                     同属"展开才需要看"的信息 -->
                 <TextView
-                    android:id="@+id/tv_session_title"
+                    android:id="@+id/tv_session_info"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="@string/new_session"
-                    android:textColor="@android:color/white"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
+                    android:text="unknown"
+                    android:textColor="#CCCCCC"
+                    android:textSize="13sp"
                     android:maxLines="1"
                     android:ellipsize="end" />
 
