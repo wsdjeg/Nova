@@ -14,13 +14,14 @@ import java.util.List;
 import net.wsdjeg.nova.ApiClient.ApiCallback;
 import net.wsdjeg.nova.ApiClient.ClearLogsCallback;
 import net.wsdjeg.nova.ApiClient.LogsCallback;
+import net.wsdjeg.nova.LogsPage;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * 服务器相关 API
  * 包含:
- * - GET /logs 服务端运行时日志查询
+ * - GET /logs 服务端运行时日志查询（支持 after 增量游标）
  * - DELETE /logs 清空日志
  * - GET /sessions 连接测试
  * - GET /session?id=:id 会话预览（HTML）
@@ -37,14 +38,16 @@ public class ServerApi {
     /**
      * 获取服务端运行时日志
      * API 端点: GET /logs
-     * 响应格式: { "logs": ["[ HH:MM:SS:mmm ] [ Level ] [ name ] message", ...], "count": 2 }
+     * 响应格式: { "logs": [...], "count": 2, "total": 120, "next": 120 }
+     *           after 越界时额外带 "reset": true
      *
      * @param level    级别过滤: "error" / "warn" / "info" / "debug"（保留 >= 该级别），null 表示不过滤
      * @param name     logger 名称子串过滤（如 "chat.nvim"），null 表示不过滤
      * @param tail     仅返回最后 N 行，<= 0 表示返回全部
+     * @param after    行号游标：只返回第 N 行之后的行；< 0 表示不带该参数（全量）
      * @param callback 回调
      */
-    public void getLogs(String level, String name, int tail, LogsCallback callback) {
+    public void getLogs(String level, String name, int tail, int after, LogsCallback callback) {
         String baseUrl = config.getBaseUrl();
         String apiKey = config.getApiKey();
 
@@ -59,7 +62,13 @@ public class ServerApi {
             try {
                 StringBuilder urlBuilder = new StringBuilder(baseUrl + "/logs");
                 StringBuilder query = new StringBuilder();
+                if (after >= 0) {
+                    query.append("after=").append(after);
+                }
                 if (level != null && !level.isEmpty()) {
+                    if (query.length() > 0) {
+                        query.append("&");
+                    }
                     query.append("level=").append(URLEncoder.encode(level, "UTF-8"));
                 }
                 if (name != null && !name.isEmpty()) {
@@ -107,8 +116,19 @@ public class ServerApi {
                         }
                     }
 
+                    int count = json.optInt("count", logs.size());
+                    // 旧版服务端不返回 total/next：cursorSupported=false，
+                    // 调用方据此退化为全量拉取，否则游标会停在原地。
+                    boolean cursorSupported = json.has("next");
+                    int total = json.optInt("total", logs.size());
+                    int next = json.optInt("next", -1);
+                    boolean reset = json.optBoolean("reset", false);
+
+                    final LogsPage page = new LogsPage(
+                            logs, count, total, next, reset, cursorSupported);
+
                     new Handler(Looper.getMainLooper()).post(() ->
-                        callback.onSuccess(logs));
+                        callback.onSuccess(page));
                 } else if (responseCode == 400) {
                     new Handler(Looper.getMainLooper()).post(() ->
                         callback.onError("Bad Request: Invalid level parameter"));
@@ -136,8 +156,17 @@ public class ServerApi {
     }
 
     /**
+     * 全量获取服务端运行时日志（不带游标）
+     */
+    public void getLogs(String level, String name, int tail, LogsCallback callback) {
+        getLogs(level, name, tail, -1, callback);
+    }
+
+    /**
      * 清空服务端运行时日志
      * API 端点: DELETE /logs
+     *
+     * 清空会让客户端手里的游标失效：下一次带 after 的查询会拿到 reset=true。
      */
     public void clearLogs(ClearLogsCallback callback) {
         String baseUrl = config.getBaseUrl();

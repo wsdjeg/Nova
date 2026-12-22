@@ -271,9 +271,12 @@ public class ApiClient {
     /**
      * 获取运行时日志的回调接口
      * 用于 GET /logs API
+     *
+     * 结果是一次增量页 {@link LogsPage}：既带本次返回的行，也带游标
+     * （total / next）与 reset 标记，调用方据此决定追加还是全量替换。
      */
     public interface LogsCallback {
-        void onSuccess(List<String> logs);
+        void onSuccess(LogsPage page);
         void onError(String error);
     }
 
@@ -563,6 +566,17 @@ public class ApiClient {
 
     // ===== ServerApi =====
 
+    /**
+     * 获取运行时日志（增量游标模式）
+     * API 端点: GET /logs
+     *
+     * @param after 行号游标：只返回第 N 行之后的行；< 0 表示不带该参数（全量）
+     */
+    public void getLogs(String level, String name, int tail, int after, LogsCallback callback) {
+        serverApi.getLogs(level, name, tail, after, callback);
+    }
+
+    /** 获取运行时日志（全量，不带游标） */
     public void getLogs(String level, String name, int tail, LogsCallback callback) {
         serverApi.getLogs(level, name, tail, callback);
     }

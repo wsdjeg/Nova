@@ -70,6 +70,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── Skill.java                        # Skill DTO
 ├── UsageStats.java                   # Usage stats aggregate model
 ├── UsageRecord.java                  # Single provider / model usage record
+├── LogsPage.java                     # GET /logs answer (logs + total / next cursor + reset)
 ├── TrashEntry.java                   # Trash snapshot model (addressed by file name)
 ├── Account.java                      # Account model
 ├── WeChatLoginResult.java            # WeChat login result model
@@ -471,6 +472,51 @@ Rules to keep when touching this code path:
   so a server without `display_name` keeps the cache empty and falls back naturally.
 - A failed `GET /providers` must degrade silently to the module name; the display-name
   cache never blocks, retries, or shows an error.
+
+### Server Log Incremental Polling (`GET /logs?after=N`)
+
+`GET /logs` is a cursor API: `after` is a **line number** in the raw runtime log
+buffer, and every answer reports `total` / `next` (both the raw buffer size)
+plus `reset` when the cursor was invalidated.
+
+```
+GET /logs?after=120&level=warn
+  -> { "logs": [...], "count": n, "total": 137, "next": 137 }
+     filters narrow the returned lines, never the cursor
+DELETE /logs -> cursor invalid -> next answer carries "reset": true
+```
+
+`ServerApi#getLogs(level, name, tail, after, callback)` answers a `LogsPage`
+(`logs` / `count` / `total` / `next` / `reset` / `cursorSupported`).
+`ServerLogActivity` keeps the cursor and lets `applyPage(LogsPage)` merge:
+
+| Situation | Behaviour |
+|---|---|
+| first load / cursor lost (`logCursor < 0`) | `adapter.setData(...)` full replace |
+| `reset: true` (log cleared / truncated) | `adapter.setData(...)` full replace |
+| no `next` in the answer (old server) | `cursorSupported = false` -> full polling each round |
+| otherwise | `adapter.appendData(...)` -> `notifyItemRangeInserted` |
+
+Rules to keep when touching this code path:
+
+- Never derive the cursor from timestamps or content: log lines carry only
+  `[ HH:MM:SS:mmm ]` (no date) and repeat, so content matching is ambiguous.
+  Only `next` from the previous answer is a valid cursor.
+- Filters (`level`, `name`, `tail`) do not move the cursor, so a filtered client
+  still advances. That is also why changing the level chip has to call
+  `requestFullReload()`: the list still holds lines from the old filter.
+- `requestFullReload()` bumps `requestSeq` and releases the in-flight lock, so a
+  late answer computed with the old params can never overwrite the list or write
+  a stale cursor back.
+- `DELETE /logs` invalidates the cursor on the client side too: clear the list,
+  drop the cursor, reload. Do not rely on `reset` alone - if the log grows past
+  the old cursor after the clear, the server accepts it as valid and the client
+  silently loses the head of the new backlog.
+- `appendData()` is capped by `ServerLogAdapter#MAX_ITEMS` (2000): the list only
+  grows while the screen stays open, and trimming from the head forces a full
+  `notifyDataSetChanged()`.
+- `sameContent()` compares every line, not just the first and last: two different
+  filter results can share count, head and tail.
 
 ---
 

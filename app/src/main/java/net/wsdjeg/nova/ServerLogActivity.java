@@ -32,8 +32,17 @@ import java.util.List;
  * 服务端运行时日志查看器
  *
  * 基于 chat.nvim HTTP API:
- * - GET /logs: 获取运行时日志（支持 level 级别过滤）
+ * - GET /logs: 获取运行时日志（支持 after 行号游标 + level 级别过滤）
  * - DELETE /logs: 清空服务端日志
+ *
+ * 增量轮询（不再每轮全量拉取）:
+ * 每轮带上上一轮响应里的 next 作为 after 游标，只取新增的行。
+ * - 游标是原始缓冲区的**行号**；level / name / tail 只影响返回哪些行，绝不移动游标，
+ *   所以开着级别过滤也能一直推进，不会因为被过滤掉的行而原地打转。
+ * - reset=true 表示游标失效（日志被清空 / 截断），本轮内容作为新的全量积压替换列表。
+ * - 旧版服务端不返回 next，此时 cursorSupported=false，自动退化为每轮全量拉取。
+ * 游标只决定「取哪些行」；过滤器变更、手动刷新、清空日志、切换账号都要求
+ * 一次全量重载（丢弃游标并作废在途响应）。
  *
  * 功能:
  * - 账号选择 Spinner: 每台服务器各自暴露 /logs，日志互不相同，切换账号即切换数据源
@@ -73,8 +82,22 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
     private boolean suppressAccountListener = false;
 
     /**
-     * 请求序号：切换账号后自增，用于丢弃上一台服务器返回的迟到响应，
-     * 否则慢响应会把新账号的日志列表覆盖成旧服务器的内容。
+     * 增量游标（原始日志缓冲区的行号）: 下一轮请求带的 after。
+     * -1 表示下一轮做全量拉取，用于首次加载 / 切换账号 / 切换过滤器 /
+     * 手动刷新 / 清空日志之后。
+     */
+    private int logCursor = -1;
+
+    /**
+     * 服务端是否支持 after 游标（响应里带 next）。
+     * 旧版服务端不返回 next，此时不能带 after，否则游标永远不前进、
+     * 每轮都拿到同样的行，必须退化为全量轮询。
+     */
+    private boolean cursorSupported = false;
+
+    /**
+     * 请求序号：切换账号 / 全量重载时自增，用于丢弃仍在路上的旧响应，
+     * 否则慢响应会把新账号（或旧过滤器）的内容盖回来。
      */
     private int requestSeq = 0;
 
@@ -167,10 +190,11 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
         });
 
         // 级别筛选 Chip（单选）
+        // 列表里已有的是旧过滤器的结果，必须全量重载一次。
         ChipGroup chipGroup = findViewById(R.id.cg_server_log_levels);
         chipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
             levelFilter = levelFromChipId(checkedIds.isEmpty() ? 0 : checkedIds.get(0));
-            refreshLogs(false);
+            requestFullReload(false);
         });
 
         handler = new Handler(Looper.getMainLooper());
@@ -224,7 +248,8 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
             return true;
         }
         if (id == R.id.action_refresh) {
-            refreshLogs(false);
+            // 手动刷新 = 全量重载（只有自动轮询才走增量游标）
+            requestFullReload(false);
             return true;
         }
         if (id == R.id.action_auto_refresh) {
@@ -289,6 +314,10 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
     private void activateAccount(Account account) {
         apiClient = new ApiClient(account.getUrl(), account.getApiKey());
 
+        // 换了服务器，行号游标与游标能力都要重来
+        logCursor = -1;
+        cursorSupported = false;
+
         // 作废上一台服务器仍在路上的响应：序号自增 + 释放请求锁，
         // 否则慢响应会覆盖新账号的日志
         requestSeq++;
@@ -307,6 +336,19 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
     // ------------------------------------------------------------------
 
     /**
+     * 请求一次全量重载（丢弃游标）
+     *
+     * 在途响应一并作废（requestSeq 自增 + 释放请求锁），否则那一轮用旧参数
+     * 发出的结果会在重载之后才到达，把列表盖回旧内容、并把游标重新写回非 -1。
+     */
+    private void requestFullReload(boolean silent) {
+        logCursor = -1;
+        requestSeq++;
+        refreshing = false;
+        refreshLogs(silent);
+    }
+
+    /**
      * 刷新日志
      *
      * @param silent true 时不显示加载提示（用于自动轮询）
@@ -320,17 +362,19 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
         if (!silent) {
             tvStats.setText(R.string.loading);
         }
-        apiClient.getLogs(levelFilter, null, 0, new ApiClient.LogsCallback() {
+        // 游标可用且已对齐时只取新增行；首次加载 / 旧版服务端退化为全量
+        final int after = cursorSupported ? logCursor : -1;
+        apiClient.getLogs(levelFilter, null, 0, after, new ApiClient.LogsCallback() {
             @Override
-            public void onSuccess(List<String> logs) {
+            public void onSuccess(LogsPage page) {
                 runOnUiThread(() -> {
                     if (seq != requestSeq) {
-                        // 已切换到其他账号，丢弃这次迟到的响应
+                        // 已切换账号或已发起重载，丢弃这次迟到的响应
                         return;
                     }
                     refreshing = false;
                     boolean wasAtBottom = isAtBottom();
-                    boolean changed = adapter.setData(logs);
+                    boolean changed = applyPage(page);
                     updateStats(null);
                     if (changed && wasAtBottom && adapter.getItemCount() > 0) {
                         rvLogs.scrollToPosition(adapter.getItemCount() - 1);
@@ -349,6 +393,28 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
                 });
             }
         });
+    }
+
+    /**
+     * 把一次响应并入列表
+     *
+     * 全量替换的三种情况：首次加载 / 游标被服务端判定失效（reset）/ 服务端不支持游标。
+     * 其余情况是增量追加，只插入新增的行。
+     *
+     * @return 列表内容是否发生变化
+     */
+    private boolean applyPage(LogsPage page) {
+        cursorSupported = page.isCursorSupported();
+        boolean fullReplace = !cursorSupported || page.isReset() || logCursor < 0;
+
+        boolean changed = fullReplace
+                ? adapter.setData(page.getLogs())
+                : adapter.appendData(page.getLogs());
+
+        // 游标始终对齐到服务端缓冲区末尾（next 恒等于原始总行数），
+        // 与本次是否过滤、是否真的新增了行无关。
+        logCursor = cursorSupported ? page.getNext() : -1;
+        return changed;
     }
 
     /** 更新统计栏: 正常显示条数, 出错时显示错误信息 */
@@ -415,7 +481,11 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
                 runOnUiThread(() -> {
                     Toast.makeText(ServerLogActivity.this,
                             R.string.server_log_cleared, Toast.LENGTH_SHORT).show();
-                    refreshLogs(true);
+                    // 清空后旧游标必然失效：直接丢弃游标并清屏，下一轮从零开始。
+                    // 不依赖 reset 标记 —— 若清空后日志又长过旧游标，服务端只会当
+                    // 它是有效游标，那样就只拿到半截内容。
+                    adapter.setData(new ArrayList<>());
+                    requestFullReload(true);
                 });
             }
 

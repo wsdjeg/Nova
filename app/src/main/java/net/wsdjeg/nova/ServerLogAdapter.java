@@ -22,12 +22,22 @@ import java.util.regex.Pattern;
  *
  * - 解析行内级别字段并着色（Error 红 / Warn 橙 / Info 绿 / Debug 蓝）
  * - 点击条目弹出详情（由 Activity 处理）
+ * - 支持两种写入方式:
+ *   setData()    全量替换（首次拉取 / 游标 reset / 旧版服务端）
+ *   appendData() 增量追加（游标轮询，只 notifyItemRangeInserted）
+ *
+ * 列表有上限 {@link #MAX_ITEMS}：超出后从头部裁掉最旧的行。增量轮询
+ * 使条目只会增加，若不设上限，长时间停留在该页面会让列表无限膨胀、
+ * 每条新增都要重排一次全部条目。
  */
 public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.ViewHolder> {
 
     public interface OnLogClickListener {
         void onLogClick(String line);
     }
+
+    /** 列表最多保留的行数，超出后裁掉最旧的行 */
+    public static final int MAX_ITEMS = 2000;
 
     private static final int COLOR_DEBUG = Color.parseColor("#64B5F6");
     private static final int COLOR_INFO = Color.parseColor("#81C784");
@@ -85,7 +95,34 @@ public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.View
         if (data != null) {
             items.addAll(data);
         }
+        trimToLimit();
         notifyDataSetChanged();
+        return true;
+    }
+
+    /**
+     * 增量追加（游标轮询的新行）
+     *
+     * 只通知新增区间，避免每次轮询都整表重排（原来每 3 秒一次
+     * notifyDataSetChanged 会把可见行全部重新绑定一遍）。
+     *
+     * @return 是否有新行加入
+     */
+    public boolean appendData(List<String> data) {
+        if (data == null || data.isEmpty()) {
+            return false;
+        }
+        int start = items.size();
+        int added = data.size();
+        items.addAll(data);
+
+        if (items.size() > MAX_ITEMS) {
+            // 触到上限：裁掉最旧的行，所有位置都变了，只能整表刷新
+            trimToLimit();
+            notifyDataSetChanged();
+            return true;
+        }
+        notifyItemRangeInserted(start, added);
         return true;
     }
 
@@ -101,17 +138,32 @@ public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.View
         return sb.toString();
     }
 
-    /** 简单比较首尾行与数量，避免自动刷新时无谓的整表刷新 */
+    /** 超出上限时从头部裁掉最旧的行 */
+    private void trimToLimit() {
+        int overflow = items.size() - MAX_ITEMS;
+        if (overflow > 0) {
+            items.subList(0, overflow).clear();
+        }
+    }
+
+    /**
+     * 全量逐行比较，避免无谓的整表刷新。
+     *
+     * 不能只比首尾行与数量：切换级别过滤器后行数可能恰好相同、首尾也可能
+     * 撞上同一条，中间的差异会被漏掉，列表就会停留在旧过滤结果上。
+     * 逐行比较是 O(n) 的字符串 equals，n 上限 {@link #MAX_ITEMS}，可接受。
+     */
     private boolean sameContent(List<String> data) {
         int n = data == null ? 0 : data.size();
         if (n != items.size()) {
             return false;
         }
-        if (n == 0) {
-            return true;
+        for (int i = 0; i < n; i++) {
+            if (!items.get(i).equals(data.get(i))) {
+                return false;
+            }
         }
-        return items.get(0).equals(data.get(0))
-                && items.get(n - 1).equals(data.get(n - 1));
+        return true;
     }
 
     /** 根据行内级别字段着色 */
