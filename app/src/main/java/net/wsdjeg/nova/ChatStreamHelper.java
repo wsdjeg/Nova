@@ -121,22 +121,25 @@ public class ChatStreamHelper {
         publish();
     };
 
-    private final Runnable frozenTimeoutRunnable = () -> {
-        if (!frozen) {
-            return;
-        }
-        NovaLog.w(TAG, "persist grace timeout, drop frozen tail");
-        frozen = false;
-        clearLocalBuffer();
-        if (callback != null) {
-            callback.onStreamingMessage(null);
-        }
-    };
+    // 必须在构造函数里创建：它要读 final 字段 callback，
+    // 而字段初始化器早于构造函数体执行，Java 会判定 callback "可能未初始化"
+    private final Runnable frozenTimeoutRunnable;
 
     public ChatStreamHelper(ApiClient apiClient, String sessionId, Callback callback) {
         this.apiClient = apiClient;
         this.sessionId = sessionId;
         this.callback = callback;
+        this.frozenTimeoutRunnable = () -> {
+            if (!frozen) {
+                return;
+            }
+            NovaLog.w(TAG, "persist grace timeout, drop frozen tail");
+            frozen = false;
+            clearLocalBuffer();
+            if (this.callback != null) {
+                this.callback.onStreamingMessage(null);
+            }
+        };
     }
 
     /**
