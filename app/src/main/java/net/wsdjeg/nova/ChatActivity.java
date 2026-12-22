@@ -139,8 +139,8 @@ public class ChatActivity extends AppCompatActivity {
     private LinearLayout llSessionUsage;
     private TextView tvSessionUsageTokens;
     private TextView tvSessionCacheHit;
-    // 顶栏收起态：标题行（标题 + 用量 + 箭头指示）常显，详情块（model / provider / cwd）
-    // 默认隐藏。点标题行任意位置展开；点标题行以外的地方（含输入框）收起。
+    // 顶栏收起态：标题行（只有标题 + 箭头指示）常显，详情块（provider · model /
+    // cwd / 用量摘要）默认隐藏。点标题行任意位置展开；点标题行以外的地方（含输入框）收起。
     // 箭头只是方向指示（chevron_down / chevron_up），不是点击目标。
     private View llSessionSummaryRow;
     private View llSessionDetail;
@@ -308,7 +308,7 @@ public class ChatActivity extends AppCompatActivity {
         ivSessionInfoToggle = findViewById(R.id.iv_session_info_toggle);
         tvLoadMore = findViewById(R.id.tv_load_more);
 
-        // 标题行整行可点击：展开 / 收起会话详情块（model / provider / cwd）。
+        // 标题行整行可点击：展开 / 收起会话详情块（provider · model / cwd / 用量摘要）。
         // 箭头只是指示，不需要精确点中某个按钮；点标题行的任意位置都算。
         if (llSessionSummaryRow != null) {
             llSessionSummaryRow.setOnClickListener(v -> toggleSessionInfoExpanded());
@@ -1143,13 +1143,14 @@ public class ChatActivity extends AppCompatActivity {
     /**
      * 刷新工具栏会话信息
      *
-     * 收起态（默认）只占一行，避免三行信息堆叠：
-     *   标题行 = 标题（weight=1，尾部省略）+ 右侧内联用量摘要（101.8M ⚡ 82%）+ 箭头
+     * 收起态（默认）只占一行，且这一行只有标题：
+     *   标题行 = 标题（weight=1，尾部省略）+ 箭头
      * 展开态（点标题行任意位置）追加详情块：
-     *   Model → Provider → cwd 路径（裸路径，不带前缀）
+     *   provider · model → cwd 路径（裸路径，不带前缀）→ 用量摘要（tokens ⚡ 82%）
      *
-     * 标题是顶栏最重要的信息，任何状态下都常显；model / provider / 路径属于
-     * "展开才需要看"的部分，因此收进详情块。每行只放一类信息，互不争抢宽度。
+     * 标题是顶栏最重要的信息，任何状态下都常显；provider / model / 路径 / 用量
+     * 都属于"展开才需要看"的部分，因此全部收进详情块。每行只放一类信息，
+     * 互不争抢宽度；用量摘要也不再常驻顶栏（默认态只有标题一段文字）。
      *
      * 数据全部来自当前会话的真实累计统计，本方法只负责呈现，不做任何计算。
      * 缺失数据时逐项隐藏：总量为 0（新会话）隐藏整个用量容器；缓存命中率为 0
@@ -1199,8 +1200,8 @@ public class ChatActivity extends AppCompatActivity {
     /**
      * 切换会话信息详情块的展开 / 收起
      *
-     * 只改可见性，不动任何数据：详情块里的 model / provider / 路径一直持有最新值，
-     * 展开时无需重新拉取，也不会有布局跳动以外的副作用。
+     * 只改可见性，不动任何数据：详情块里的 provider · model / 路径 / 用量摘要
+     * 一直持有最新值，展开时无需重新拉取，也不会有布局跳动以外的副作用。
      */
     private void toggleSessionInfoExpanded() {
         setSessionInfoExpanded(!sessionInfoExpanded);

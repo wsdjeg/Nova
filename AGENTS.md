@@ -371,13 +371,15 @@ Rules to keep when touching this code path:
 ### Chat Toolbar Session Info (collapsible)
 
 `activity_chat.xml` embeds the session info inside the Toolbar, but only **one row**
-is visible by default. Three stacked rows (title + usage / provider + model / cwd)
-read as clutter, so the extra rows moved into a detail block behind a tap:
+is visible by default, and that row carries **only the title**. Everything else
+(provider · model, cwd, token usage) lives in a detail block behind a tap:
 
 | Part | Id | Content | Visibility |
 |------|----|---------|------------|
-| Title row | `ll_session_summary_row` | `tv_session_title` (title) + `ll_session_usage` (`tv_session_usage_tokens`, `tv_session_cache_hit`) + `iv_session_info_toggle` | always visible |
-| Detail block | `ll_session_detail` | `tv_session_info` (model) -> `tv_session_provider` -> `tv_session_path` (cwd) | `GONE` by default |
+| Title row | `ll_session_summary_row` | `tv_session_title` (title) + `iv_session_info_toggle` | always visible |
+| Detail block, row 2 | `ll_session_meta` | `tv_session_provider` · `tv_session_meta_sep` · `tv_session_info` (model) | `GONE` by default |
+| Detail block, row 3 | `tv_session_path` | cwd path | `GONE` by default |
+| Detail block, row 4 | `ll_session_usage` | `tv_session_usage_tokens`, `tv_session_cache_hit` | `GONE` by default |
 
 The **title is the most important thing in the toolbar and is always visible** -
 never put it (or anything else the user needs to identify the session) inside the
@@ -396,10 +398,21 @@ tap anywhere OUTSIDE the title row       ──► ChatActivity#dispatchTouchEve
 
 Rules to keep when touching this code path:
 
-- The title row owns **one** kind of information: title + the usage summary
-  (total tokens, cache-hit ratio). Model, provider and cwd live in the detail block,
-  so `tv_session_meta_sep` / `ll_session_meta` / `ll_session_title_row` no longer
-  exist and must not be reintroduced.
+- The title row owns **exactly one** kind of information: the title. Nothing else
+  is allowed back into `ll_session_summary_row` - the token usage summary
+  (`ll_session_usage`) used to sit there inline and has moved into the detail block,
+  so the collapsed toolbar now shows the title text only.
+- Detail block row order is fixed: `ll_session_meta` (provider · model) ->
+  `tv_session_path` (cwd) -> `ll_session_usage` (tokens + ⚡ cache-hit ratio). Each
+  row carries one kind of information, so `ll_session_meta` / `tv_session_meta_sep`
+  exist again as the provider · model line - do not fuse provider and model back
+  into one TextView, and do not add a third separator elsewhere.
+- Inside `ll_session_meta`, `tv_session_provider` is `wrap_content` (display names
+  are short) while `tv_session_info` takes the remaining width with
+  `layout_weight="1"` and ellipsizes at the end; the separator is its own TextView
+  (`tv_session_meta_sep`) so neither text has to be prefixed with "·".
+- `ll_session_title_row` still does not exist - the title lives directly in
+  `ll_session_summary_row` next to the arrow.
 - The arrow `iv_session_info_toggle` is a **direction indicator only**, never a click
   target: expanding is "tap the title row anywhere", collapsing is "tap anywhere
   else" (message list, input box, send button ...). Do not attach a click listener

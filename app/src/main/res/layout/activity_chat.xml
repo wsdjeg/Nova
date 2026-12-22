@@ -19,12 +19,15 @@
 
         <!-- Session Info embedded in Toolbar (hidden while searching)
 
-             标题是顶栏最重要的信息，任何状态下都必须可见，绝不放进默认隐藏的块：
+             标题是顶栏唯一常显的信息，任何状态下都必须可见，绝不放进默认隐藏的块：
 
-               行 1（常显，可点击）= 标题 + 用量摘要（tokens / 缓存命中率）+ 指示箭头
-               详情块（默认隐藏，点标题展开）= model / provider / cwd 路径
+               行 1（常显，可点击）= 标题 + 指示箭头
+               详情块（默认隐藏，点标题展开）=
+                   行 2 provider · model
+                   行 3 cwd 路径
+                   行 4 用量摘要（tokens / 缓存命中率）
 
-             收起时 Toolbar 只有一行高，消息列表因而多出一行左右的可视空间。 -->
+             收起时 Toolbar 只有一行高（仅标题），消息列表因而多出一行左右的可视空间。 -->
         <LinearLayout
             android:id="@+id/session_info_container"
             android:layout_width="match_parent"
@@ -32,9 +35,9 @@
             android:orientation="vertical"
             android:layout_marginEnd="16dp">
 
-            <!-- Row 1：标题行（常显）= 标题 + 用量摘要 + 指示箭头
-                 标题占剩余宽度并只在尾部省略；用量摘要用固定 minWidth +
-                 tnum 等宽数字，宽度稳定，流式更新 token 时整行不会左右跳动。
+            <!-- Row 1：标题行（常显）= 标题 + 指示箭头
+                 标题占满剩余宽度并只在尾部省略；本行不再承载任何其他信息，
+                 默认态下顶栏就只有标题一段文字。
                  整行可点击（含标题中间位置）：点这一行展开详情块，
                  点这一行以外的任何地方（消息列表 / 输入框……）收回。 -->
             <LinearLayout
@@ -61,41 +64,6 @@
                     android:maxLines="1"
                     android:ellipsize="end" />
 
-                <LinearLayout
-                    android:id="@+id/ll_session_usage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:visibility="gone">
-
-                    <!-- 当前会话累计 Token 用量（tnum 等宽数字，避免流式更新抖动） -->
-                    <TextView
-                        android:id="@+id/tv_session_usage_tokens"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minWidth="52dp"
-                        android:gravity="end"
-                        android:textColor="#CCCCCC"
-                        android:textSize="12sp"
-                        android:maxLines="1"
-                        android:fontFeatureSettings="tnum" />
-
-                    <!-- 当前会话缓存命中率（⚡ 突出缓存性能指标） -->
-                    <TextView
-                        android:id="@+id/tv_session_cache_hit"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:minWidth="44dp"
-                        android:gravity="end"
-                        android:textColor="#CCCCCC"
-                        android:textSize="12sp"
-                        android:maxLines="1"
-                        android:fontFeatureSettings="tnum" />
-                </LinearLayout>
-
                 <!-- 展开 / 收起指示箭头（图标由 ChatActivity 切换 chevron_down / up）
                      纯指示，不需要点它：点标题行展开，点标题行以外的地方收起 -->
                 <ImageView
@@ -111,7 +79,7 @@
 
             <!-- 详情块：默认隐藏，点标题行展开
                  每行只承担一类信息，互不争抢宽度：
-                   model → provider → cwd 路径（裸路径，无 "cwd:" 前缀） -->
+                   provider · model → cwd 路径（裸路径，无 "cwd:" 前缀）→ 用量摘要 -->
             <LinearLayout
                 android:id="@+id/ll_session_detail"
                 android:layout_width="match_parent"
@@ -119,33 +87,51 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <!-- Model 移入详情块：标题已经常显，model 与 provider / 路径
-                     同属"展开才需要看"的信息 -->
-                <TextView
-                    android:id="@+id/tv_session_info"
+                <!-- 行 2：provider · model 画在同一行
+                     provider 用 wrap_content（展示名一般较短），model 吃掉剩余宽度
+                     并尾部省略；分隔符是独立 TextView，两段文本的取值逻辑不变：
+                     provider 走 display_name 缓存，model 原样输出。 -->
+                <LinearLayout
+                    android:id="@+id/ll_session_meta"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="unknown"
-                    android:textColor="#CCCCCC"
-                    android:textSize="13sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
 
-                <!-- Provider 单独一行（不再与 model 拼一行）：整行宽度都归它，
-                     因此它比折叠前的同一行更不容易被截断 -->
-                <TextView
-                    android:id="@+id/tv_session_provider"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="unknown"
-                    android:textColor="#CCCCCC"
-                    android:textSize="13sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    <TextView
+                        android:id="@+id/tv_session_provider"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="unknown"
+                        android:textColor="#CCCCCC"
+                        android:textSize="13sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
 
-                <!-- Cwd path (raw path, no "cwd:" prefix, the line is
+                    <TextView
+                        android:id="@+id/tv_session_meta_sep"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginEnd="6dp"
+                        android:text="·"
+                        android:textColor="#CCCCCC"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tv_session_info"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="unknown"
+                        android:textColor="#CCCCCC"
+                        android:textSize="13sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+
+                <!-- 行 3：Cwd path (raw path, no "cwd:" prefix, the line is
                      already unambiguous and the prefix ate the leading directories) -->
                 <TextView
                     android:id="@+id/tv_session_path"
@@ -157,6 +143,44 @@
                     android:textSize="12sp"
                     android:maxLines="1"
                     android:ellipsize="middle" />
+
+                <!-- 行 4：用量摘要（tokens + 缓存命中率）也收进详情块
+                     默认态只看标题，因此 token 数字不再常驻顶栏；
+                     tnum 等宽数字 + 固定 minWidth 保证流式更新时行内不左右跳动。 -->
+                <LinearLayout
+                    android:id="@+id/ll_session_usage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:visibility="gone">
+
+                    <!-- 当前会话累计 Token 用量（tnum 等宽数字，避免流式更新抖动） -->
+                    <TextView
+                        android:id="@+id/tv_session_usage_tokens"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="52dp"
+                        android:gravity="start"
+                        android:textColor="#CCCCCC"
+                        android:textSize="12sp"
+                        android:maxLines="1"
+                        android:fontFeatureSettings="tnum" />
+
+                    <!-- 当前会话缓存命中率（⚡ 突出缓存性能指标） -->
+                    <TextView
+                        android:id="@+id/tv_session_cache_hit"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:minWidth="44dp"
+                        android:gravity="start"
+                        android:textColor="#CCCCCC"
+                        android:textSize="12sp"
+                        android:maxLines="1"
+                        android:fontFeatureSettings="tnum" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
