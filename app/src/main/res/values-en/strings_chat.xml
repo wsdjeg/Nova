@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat toolbar: expand / collapse arrow of the collapsed summary row -->
+    <string name="session_info_expand">Expand session info</string>
+    <string name="session_info_collapse">Collapse session info</string>
+</resources>
+

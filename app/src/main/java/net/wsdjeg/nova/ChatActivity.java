@@ -23,6 +23,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -133,11 +134,16 @@ public class ChatActivity extends AppCompatActivity {
     private TextView tvSessionTitle;
     private TextView tvSessionInfo;
     private TextView tvSessionProvider;
-    private TextView tvSessionMetaSep;
     private TextView tvSessionPath;
     private LinearLayout llSessionUsage;
     private TextView tvSessionUsageTokens;
     private TextView tvSessionCacheHit;
+    // 顶栏折叠态：摘要行（model + 用量 + 箭头）常显，详情块（标题 / provider / cwd）
+    // 默认隐藏，点摘要行展开。箭头图标随展开状态切换 chevron_down / chevron_up。
+    private View llSessionSummaryRow;
+    private View llSessionDetail;
+    private ImageView ivSessionInfoToggle;
+    private boolean sessionInfoExpanded = false;
     private TextView tvLoadMore;
     private RecyclerView rvMessages;
     private EditText etMessage;
@@ -291,12 +297,20 @@ public class ChatActivity extends AppCompatActivity {
         tvSessionTitle = findViewById(R.id.tv_session_title);
         tvSessionInfo = findViewById(R.id.tv_session_info);
         tvSessionProvider = findViewById(R.id.tv_session_provider);
-        tvSessionMetaSep = findViewById(R.id.tv_session_meta_sep);
         tvSessionPath = findViewById(R.id.tv_session_path);
         llSessionUsage = findViewById(R.id.ll_session_usage);
         tvSessionUsageTokens = findViewById(R.id.tv_session_usage_tokens);
         tvSessionCacheHit = findViewById(R.id.tv_session_cache_hit);
+        llSessionSummaryRow = findViewById(R.id.ll_session_summary_row);
+        llSessionDetail = findViewById(R.id.ll_session_detail);
+        ivSessionInfoToggle = findViewById(R.id.iv_session_info_toggle);
         tvLoadMore = findViewById(R.id.tv_load_more);
+
+        // 摘要行整行可点击：展开 / 收起会话详情块（标题 / provider / cwd）
+        if (llSessionSummaryRow != null) {
+            llSessionSummaryRow.setOnClickListener(v -> toggleSessionInfoExpanded());
+        }
+        applySessionInfoExpanded();
         
         currentSessionId = getIntent().getStringExtra(EXTRA_SESSION_ID);
         currentSessionTitle = getIntent().getStringExtra(EXTRA_SESSION_TITLE);
@@ -1090,16 +1104,15 @@ public class ChatActivity extends AppCompatActivity {
     }
     
     /**
-     * 刷新工具栏三行内容
+     * 刷新工具栏会话信息
      *
-     * 行分配（每行只放一类信息，互不争抢宽度）：
-     *   行 1 = 标题（weight=1，空间不足时先省略它）+ 右侧内联用量摘要（101.8M ⚡ 82%）
-     *   行 2 = Provider · Model
-     *   行 3 = cwd 路径（裸路径，不带前缀）
+     * 折叠态（默认）只占一行，避免三行信息堆叠：
+     *   摘要行 = model（weight=1，尾部省略）+ 右侧内联用量摘要（101.8M ⚡ 82%）+ 箭头
+     * 展开态（点摘要行）追加详情块：
+     *   标题 → Provider → cwd 路径（裸路径，不带前缀）
      *
-     * 行 2 拆成两个 TextView：provider 是 wrap_content（短且是路由关键信息，
-     * 永不截断），model 占剩余宽度且只在尾部省略 —— 相比把两者拼成一个字符串
-     * 再 ellipsize="middle"，截断位置更可控，也不会出现两段同时被切的效果。
+     * model 独占摘要行的剩余宽度，provider / 标题 / 路径都挪进详情块，
+     * 因此折叠态的信息密度只有一行，展开后每行也只放一类信息，互不争抢宽度。
      *
      * 数据全部来自当前会话的真实累计统计，本方法只负责呈现，不做任何计算。
      * 缺失数据时逐项隐藏：总量为 0（新会话）隐藏整个用量容器；缓存命中率为 0
@@ -1117,13 +1130,9 @@ public class ChatActivity extends AppCompatActivity {
         if (tvSessionProvider != null) {
             tvSessionProvider.setText(providerLabel);
         }
-        // tvSessionInfo 现在只承载 model 一段，分隔符是独立的 tvSessionMetaSep
-        tvSessionInfo.setText(model);
-        // 任一侧为空时把分隔符藏起来：否则会留下一个悬空的 “·”，
-        // 而 ll_session_meta 里三个子 View 会各占自己那份宽度，看起来像排版错位
-        if (tvSessionMetaSep != null) {
-            tvSessionMetaSep.setVisibility(
-                    providerLabel.isEmpty() || model.isEmpty() ? View.GONE : View.VISIBLE);
+        // 摘要行只承载 model 一段，不再拼 provider 与分隔符
+        if (tvSessionInfo != null) {
+            tvSessionInfo.setText(model);
         }
         
         if (llSessionUsage == null || tvSessionUsageTokens == null || tvSessionCacheHit == null) {
@@ -1151,6 +1160,35 @@ public class ChatActivity extends AppCompatActivity {
     }
     
     /**
+     * 切换会话信息详情块的展开 / 收起
+     *
+     * 只改可见性，不动任何数据：详情块里的标题 / provider / 路径一直持有最新值，
+     * 展开时无需重新拉取，也不会有布局跳动以外的副作用。
+     */
+    private void toggleSessionInfoExpanded() {
+        sessionInfoExpanded = !sessionInfoExpanded;
+        applySessionInfoExpanded();
+    }
+    
+    /**
+     * 应用当前的展开状态到顶栏（详情块可见性 + 箭头图标 / 描述）
+     *
+     * 折叠态只留一行摘要，展开态追加详情块。箭头是唯一的方向提示：
+     * 收起时朝下（还能展开），展开时朝上（可以收起）。
+     */
+    private void applySessionInfoExpanded() {
+        if (llSessionDetail != null) {
+            llSessionDetail.setVisibility(sessionInfoExpanded ? View.VISIBLE : View.GONE);
+        }
+        if (ivSessionInfoToggle != null) {
+            ivSessionInfoToggle.setImageResource(sessionInfoExpanded
+                    ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
+            ivSessionInfoToggle.setContentDescription(getString(sessionInfoExpanded
+                    ? R.string.session_info_collapse : R.string.session_info_expand));
+        }
+    }
+    
+    /**
      * 当前会话缓存命中率（0~100 整数，无数据时为 0）
      *
      * 优先取 Session.getUsageCacheHitPercent() —— 会话统计的唯一权威实现；
@@ -1170,7 +1208,8 @@ public class ChatActivity extends AppCompatActivity {
      * 刷新 provider 展示名缓存（GET /providers）
      *
      * 展示名只影响渲染层：缓存未过期时不发请求；拉回后按账号写入
-     * SettingsManager（10 分钟 TTL），并重绘工具栏第二行。
+     * SettingsManager（10 分钟 TTL），并重绘工具栏里显示 provider 的那一行
+     * （展开态详情块内的 provider 行）。
      * 失败时静默保留旧缓存 —— 渲染层查不到展示名就回落模块名，不阻断任何功能。
      */
     private void refreshProviderDisplayNames() {

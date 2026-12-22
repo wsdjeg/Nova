@@ -368,6 +368,46 @@ Rules to keep when touching this code path:
 - Same rule as WeChat: no global entry in `SettingsActivity`, and
   `EXTRA_ACCOUNT_ID` keeps the shared `account_id` key.
 
+### Chat Toolbar Session Info (collapsible)
+
+`activity_chat.xml` embeds the session info inside the Toolbar, but only **one row**
+is visible by default. Three stacked rows (title + usage / provider + model / cwd)
+read as clutter, so the extra rows moved into a detail block behind a tap:
+
+| Part | Id | Content | Visibility |
+|------|----|---------|------------|
+| Summary row | `ll_session_summary_row` | `tv_session_info` (model) + `ll_session_usage` (`tv_session_usage_tokens`, `tv_session_cache_hit`) + `iv_session_info_toggle` | always visible |
+| Detail block | `ll_session_detail` | `tv_session_title` (title) -> `tv_session_provider` -> `tv_session_path` (cwd) | `GONE` by default |
+
+```
+ll_session_summary_row  ── tap (whole row, selectableItemBackground)
+        ChatActivity#toggleSessionInfoExpanded()
+        sessionInfoExpanded = !sessionInfoExpanded
+        ChatActivity#applySessionInfoExpanded()
+          ll_session_detail        -> VISIBLE / GONE
+          iv_session_info_toggle   -> ic_chevron_down / ic_chevron_up
+          contentDescription       -> R.string.session_info_expand / _collapse
+```
+
+Rules to keep when touching this code path:
+
+- The collapsed row owns **one** kind of information: model + the usage summary
+  (total tokens, cache-hit ratio). Provider is no longer on that row - it lives in
+  the detail block, so `tv_session_meta_sep` / `ll_session_meta` / `ll_session_title_row`
+  no longer exist and must not be reintroduced.
+- `ll_session_usage` keeps its `GONE` when `usageTotalTokens <= 0` and the ⚡ item
+  stays `INVISIBLE` (not `GONE`) at 0% so the token digits never shift sideways.
+  The usage summary is the same widget as before - do not branch on the expand state.
+- Expand/collapse is visibility only: no refetch, no data mutation. Every value in
+  the detail block is kept up to date by `updateSessionMetaDisplay()` regardless of
+  the current expand state, so opening it never shows stale text.
+- The expand state is not persisted (per-screen field). Do not write it into
+  `SettingsManager`: a collapsed-by-default toolbar is the intended default for
+  every session.
+- Because the summary row is a child of the toolbar, expanding the detail block grows
+  the toolbar height; `rv_messages` is `layout_below="@id/toolbar"` and re-lays out
+  on its own - do not pin the toolbar height.
+
 ### Provider Display Name (`display_name`)
 
 `GET /providers` returns an optional `display_name` next to each module `name`.
@@ -391,7 +431,7 @@ The three rendering points all redraw the module name through that cache:
 | Location | How |
 |----------|-----|
 | Session list row, line 2 | `SessionAdapter` -> `settingsManager.getProviderDisplayName(accountId, provider)` |
-| Chat toolbar `provider \| model` | `ChatActivity#updateSessionMetaDisplay()` |
+| Chat toolbar provider row (expanded detail block) | `ChatActivity#updateSessionMetaDisplay()` |
 | Session settings Provider spinner | `ProviderLabelAdapter` (data list keeps module names) |
 
 Rules to keep when touching this code path:
@@ -677,7 +717,7 @@ When starting a new development cycle:
 - ic_quota_refresh.xml, ic_quota_updated.xml
 - ic_selector_arrow.xml
 - ic_trash_restore.xml, ic_trash_delete.xml
-- Other values: colors.xml, strings.xml, themes.xml (values/), values-en/, values-night/
+- Other values: colors.xml, strings.xml, strings_chat.xml, themes.xml (values/), values-en/, values-night/
 
 ---
 
