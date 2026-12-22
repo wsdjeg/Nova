@@ -210,15 +210,22 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     /**
      * 该思考项是否仍处于“模型正在思考”的状态
      *
-     * 判定条件：SSE 流式推送中，且尚无正文 content。
+     * 判定条件：SSE 流式推送中，尚无正文 content，且内容尚未定稿。
      * 纯思考阶段 content 为空、只有 reasoning_content，
      * 一旦正文开始输出或消息落库（isStreaming=false），即视为思考结束。
+     *
+     * 定稿（isStreamSettled）同样算思考结束：done(complete=true) 已到达，
+     * 服务端落库完成，只是 Nova 还在等历史消息落地——此时保留尾部项是为了
+     * 避免回复闪一下消失，但"思考中…"的标题必须回落，否则会一直停在
+     * 思考状态直到历史消息到达（最多 PERSIST_GRACE_MS）。
+     *
      * 标题文案与 DiffUtil 内容比较共用这一判定，避免两处逻辑漂移。
      */
     private static boolean isThinking(ReasoningItem item) {
         if (item == null) return false;
         Message parent = item.parentMessage;
         if (parent == null || !parent.isStreaming()) return false;
+        if (parent.isStreamSettled()) return false;
         String content = parent.getContent();
         return content == null || content.trim().isEmpty();
     }

@@ -26,6 +26,14 @@ import java.util.List;
  * 交给 MessageAdapter 作为"尾部项"渲染，不进入 ChatActivity 的消息列表。
  * streamKey 用于生成稳定的 StableKey（内容变化时不重建视图项），
  * 因此同一轮流式内容即使内容不断增长也只做 DiffUtil 内容更新。
+ *
+ * 定稿标记（streamSettled）：
+ * SSE done(complete=true) 到达后服务端已落库，但 Nova 还要两次网络往返
+ * （GET /sessions/{id} -> GET /messages?since=N）才能把正式消息拉进列表。
+ * 这段时间尾部项被"冻结"——内容不再增长，只是继续显示，
+ * 避免回复在两次往返之间闪一下消失。streamSettled=true 就是这一状态：
+ * 内容已定稿，思考卡片标题回落为"思考过程"（不再显示"思考中…"）。
+ * 历史消息落地后由 ChatStreamHelper#clearBuffer 清掉尾部项。
  */
 public class Message {
     private String content;
@@ -53,6 +61,8 @@ public class Message {
     // SSE 流式未完成内容标记（不进入会话历史）
     private boolean streaming;
     private String streamKey;     // 流式内容的稳定标识（通常为会话 ID）
+    // 流式内容已定稿（done complete=true 已到达，等历史消息落地后由 clearBuffer 收尾）
+    private boolean streamSettled;
 
     // 使用指定时间戳的构造方法
     public Message(String content, boolean isUser, long timestamp) {
@@ -72,6 +82,7 @@ public class Message {
         this.usage = null;
         this.streaming = false;
         this.streamKey = null;
+        this.streamSettled = false;
     }
 
     // 完整构造方法（包含 role 和 created）
@@ -92,6 +103,7 @@ public class Message {
         this.usage = null;
         this.streaming = false;
         this.streamKey = null;
+        this.streamSettled = false;
     }
 
     // 错误消息构造方法
@@ -112,6 +124,7 @@ public class Message {
         this.usage = null;
         this.streaming = false;
         this.streamKey = null;
+        this.streamSettled = false;
     }
 
     // 使用当前时间的构造方法（用于用户刚发送的消息）
@@ -132,6 +145,7 @@ public class Message {
         this.usage = null;
         this.streaming = false;
         this.streamKey = null;
+        this.streamSettled = false;
     }
 
     // 创建 pending 消息的静态方法
@@ -231,6 +245,23 @@ public class Message {
      */
     public void setStreamKey(String streamKey) {
         this.streamKey = streamKey;
+    }
+
+    /**
+     * 流式内容是否已定稿
+     *
+     * SSE done(complete=true) 已到达、服务端已落库，但 Nova 还没把正式消息
+     * 拉进列表，此时尾部项被冻结继续显示，避免回复闪一下消失。
+     */
+    public boolean isStreamSettled() {
+        return streamSettled;
+    }
+
+    /**
+     * 设置流式内容定稿标记
+     */
+    public void setStreamSettled(boolean streamSettled) {
+        this.streamSettled = streamSettled;
     }
     
     /**
@@ -377,6 +408,7 @@ public class Message {
         copy.usage = usage;
         copy.streaming = this.streaming;
         copy.streamKey = this.streamKey;
+        copy.streamSettled = this.streamSettled;
         return copy;
     }
 

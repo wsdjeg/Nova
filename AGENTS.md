@@ -124,7 +124,7 @@ GET /messages  ──────────────► MessageApi parses r
 GET /sessions/:id/stream ────► StreamEvent.reasoningContent
                               snapshot  -> StreamSnapshot.reasoningContent (authoritative seed)
                               delta     -> appended to ChatStreamHelper.reasoning buffer
-                              done      -> final text
+                              done      -> final text (frozen tail, see below)
                               ChatStreamHelper.buildMessage() attaches reasoning
                               so streaming renders before the answer exists
 ```
@@ -139,6 +139,55 @@ Rules to keep when touching this code path:
   matches the answer body.
 - DiffUtil comparison for `ReasoningItem` must include the "still thinking" flag,
   otherwise the title will not switch from `thinking…` to `thinking`.
+
+### SSE `done` Freeze (no "reply blinks away" gap)
+
+`done {complete:true}` only means the **server** persisted the reply. Nova still
+needs two more round trips (`GET /sessions/:id` -> `GET /messages?since=N`) to
+pull the official message into the list. Dropping the tail item on `done`
+leaves a gap where neither the tail item nor the history message exists — the
+whole reply vanishes for a moment and comes back (the "blink").
+
+So `persisted=true` does **not** drop the tail item; it **freezes** it:
+
+```
+done(complete=true) ──► ChatStreamHelper#finishRound
+                        applyDonePayload(event)  -- done's content / reasoning_content
+                                                     are the authoritative full text
+                                                     (overrides the delta buffer)
+                        freezeTail()             -- buffer kept, tail Message marked
+                                                    streamSettled=true, publish cancelled,
+                                                    PERSIST_GRACE_MS timer armed
+history arrives     ──► ChatActivity#fetchNewMessagesAndRestorePosition
+                        "addedNew && streamingActive" -> clearStreamBuffer()
+                                                     -- the ONLY normal release path
+grace timeout       ──► frozenTimeoutRunnable      -- safety net, never coexist forever
+new stream content  ──► releaseFrozen()            -- clears the already-persisted
+                                                     buffer, new round takes over the
+                                                     same tail item + stable key
+empty snapshot      ──► keep the frozen tail (that snapshot only confirms the round
+                        ended; clearing it reproduces the blink)
+```
+
+Rules to keep when touching this code path:
+
+- Never drop the tail item on `done(complete:true)`. `persisted=false`
+  (`aborted` / `complete:false`) is the opposite case: discard immediately,
+  since that partial text will never enter history.
+- `Message.streamSettled` must be treated as "thinking finished"
+  (`MessageAdapter.isThinking`), otherwise the reasoning card stays on
+  `thinking…` for the whole grace window.
+- Freeze keeps the **same** stable key (`stream:<session>:content`), so
+  DiffUtil reports a content update instead of delete + insert — that is what
+  makes the hand-over visually seamless. Do not mint a new key for the frozen tail.
+- `releaseFrozen()` must clear the buffer: the frozen round is already in
+  history, so a new round's deltas would otherwise append onto it and get
+  rendered twice (once in history, once in the tail).
+- `publish()` must stay suppressed while frozen, or an in-flight publish would
+  overwrite the settled snapshot and return the title to `thinking…`.
+- Whichever release path runs (history arrived / grace timeout / new content),
+  the frozen tail must never outlive `PERSIST_GRACE_MS` alongside the history
+  message — that would render the reply twice.
 
 ### Reasoning Effort & Account Meters
 
