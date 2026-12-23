@@ -2,9 +2,11 @@ package net.wsdjeg.nova;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -12,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -24,7 +27,6 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -139,12 +141,12 @@ public class ChatActivity extends AppCompatActivity {
     private LinearLayout llSessionUsage;
     private TextView tvSessionUsageTokens;
     private TextView tvSessionCacheHit;
-    // 顶栏收起态：标题行（只有标题 + 箭头指示）常显，详情块（provider · model /
+    // 顶栏收起态：标题行（只有标题，没有任何箭头 / 指示符号）常显，详情块（provider · model /
     // cwd / 用量摘要）默认隐藏。点标题行任意位置展开；点标题行以外的地方（含输入框）收起。
-    // 箭头只是方向指示（chevron_down / chevron_up），不是点击目标。
+    // 收起 / 展开的反馈只体现在详情块本身以及标题字号（收起态与其它页面 Toolbar 标题一致，
+    // 展开态保留本页原有的 16sp 粗体），不再有方向箭头。
     private View llSessionSummaryRow;
     private View llSessionDetail;
-    private ImageView ivSessionInfoToggle;
     private boolean sessionInfoExpanded = false;
     private TextView tvLoadMore;
     private RecyclerView rvMessages;
@@ -305,11 +307,10 @@ public class ChatActivity extends AppCompatActivity {
         tvSessionCacheHit = findViewById(R.id.tv_session_cache_hit);
         llSessionSummaryRow = findViewById(R.id.ll_session_summary_row);
         llSessionDetail = findViewById(R.id.ll_session_detail);
-        ivSessionInfoToggle = findViewById(R.id.iv_session_info_toggle);
         tvLoadMore = findViewById(R.id.tv_load_more);
 
         // 标题行整行可点击：展开 / 收起会话详情块（provider · model / cwd / 用量摘要）。
-        // 箭头只是指示，不需要精确点中某个按钮；点标题行的任意位置都算。
+        // 没有任何箭头 / 指示符号，点标题行的任意位置都算。
         if (llSessionSummaryRow != null) {
             llSessionSummaryRow.setOnClickListener(v -> toggleSessionInfoExpanded());
         }
@@ -1210,7 +1211,7 @@ public class ChatActivity extends AppCompatActivity {
     /**
      * 设置会话信息详情块的展开状态
      *
-     * 展开入口只有标题行（点标题行的任意位置，不需要精确点中箭头）；
+     * 展开入口只有标题行（点标题行的任意位置）；
      * 收起入口有两个：再点一次标题行，或点标题行以外的地方（消息列表、
      * 输入框……，见 dispatchTouchEvent）。
      */
@@ -1221,20 +1222,63 @@ public class ChatActivity extends AppCompatActivity {
     }
     
     /**
-     * 应用当前的展开状态到顶栏（详情块可见性 + 箭头图标 / 描述）
+     * 应用当前的展开状态到顶栏（详情块可见性 + 标题字号）
      *
-     * 收起态只留标题行，展开态追加详情块。箭头只是方向提示，不是点击目标：
-     * 收起时朝下（还能展开），展开时朝上（可以收起）。
+     * 收起态只留标题行，展开态追加详情块。标题行没有任何箭头 / 指示符号，
+     * 展开或收起只体现在详情块本身以及标题字号：
+     *  - 收起态（默认）标题字体与其它页面的 Toolbar 标题一致
+     *    （直接套用主题里给 Toolbar 的 titleTextAppearance）
+     *  - 展开态保持本页原有的 16sp 粗体
      */
     private void applySessionInfoExpanded() {
         if (llSessionDetail != null) {
             llSessionDetail.setVisibility(sessionInfoExpanded ? View.VISIBLE : View.GONE);
         }
-        if (ivSessionInfoToggle != null) {
-            ivSessionInfoToggle.setImageResource(sessionInfoExpanded
-                    ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
-            ivSessionInfoToggle.setContentDescription(getString(sessionInfoExpanded
-                    ? R.string.session_info_collapse : R.string.session_info_expand));
+        applySessionTitleAppearance();
+    }
+    
+    /**
+     * 按展开状态切换标题字号 / 字重
+     *
+     * 收起态的字体不写死在布局里，而是运行时从主题的 toolbarStyle 取
+     * titleTextAppearance —— 这样和其它 13 个页面的 Toolbar 标题永远是同一套，
+     * 主题换了标题字号这里跟着换。布局里的 22sp 只是解析不到 appearance 时的兜底。
+     */
+    private void applySessionTitleAppearance() {
+        if (tvSessionTitle == null) return;
+        if (sessionInfoExpanded) {
+            tvSessionTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            tvSessionTitle.setTypeface(null, Typeface.BOLD);
+        } else {
+            int appearance = resolveToolbarTitleTextAppearance();
+            if (appearance != 0) {
+                tvSessionTitle.setTextAppearance(appearance);
+            } else {
+                tvSessionTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+                tvSessionTitle.setTypeface(null, Typeface.NORMAL);
+            }
+        }
+        tvSessionTitle.setTextColor(Color.WHITE);
+    }
+    
+    /**
+     * 主题里 Toolbar 标题的 TextAppearance 资源 id（解析不到时返回 0）
+     *
+     * 走的是主题属性 toolbarStyle → 该样式里的 titleTextAppearance，
+     * 与 Toolbar 自己创建标题 TextView 时用的是同一个来源。
+     */
+    private int resolveToolbarTitleTextAppearance() {
+        TypedValue styleValue = new TypedValue();
+        if (!getTheme().resolveAttribute(androidx.appcompat.R.attr.toolbarStyle, styleValue, true)
+                || styleValue.resourceId == 0) {
+            return 0;
+        }
+        TypedArray a = obtainStyledAttributes(
+                styleValue.resourceId, new int[]{androidx.appcompat.R.attr.titleTextAppearance});
+        try {
+            return a.getResourceId(0, 0);
+        } finally {
+            a.recycle();
         }
     }
     

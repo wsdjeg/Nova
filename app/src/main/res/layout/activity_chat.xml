@@ -21,7 +21,7 @@
 
              标题是顶栏唯一常显的信息，任何状态下都必须可见，绝不放进默认隐藏的块：
 
-               行 1（常显，可点击）= 标题 + 指示箭头
+               行 1（常显，可点击）= 标题（没有箭头 / 没有任何指示符号）
                详情块（默认隐藏，点标题展开）=
                    行 2 provider · model
                    行 3 cwd 路径
@@ -35,11 +35,12 @@
             android:orientation="vertical"
             android:layout_marginEnd="16dp">
 
-            <!-- Row 1：标题行（常显）= 标题 + 指示箭头
-                 标题占满剩余宽度并只在尾部省略；本行不再承载任何其他信息，
+            <!-- Row 1：标题行（常显）= 只有标题，没有任何箭头 / 指示符号
+                 标题占满整行并只在尾部省略；本行不再承载任何其他信息，
                  默认态下顶栏就只有标题一段文字。
                  整行可点击（含标题中间位置）：点这一行展开详情块，
-                 点这一行以外的任何地方（消息列表 / 输入框……）收回。 -->
+                 点这一行以外的任何地方（消息列表 / 输入框……）收回。
+                 展开 / 收起的反馈只体现在详情块本身，不再有方向箭头。 -->
             <LinearLayout
                 android:id="@+id/ll_session_summary_row"
                 android:layout_width="match_parent"
@@ -51,7 +52,12 @@
                 android:clickable="true"
                 android:focusable="true">
 
-                <!-- 会话标题：顶栏唯一常显的文字信息 -->
+                <!-- 会话标题：顶栏唯一常显的文字信息
+                     收起态（默认）字体与其它页面的 Toolbar 标题一致 —— 由
+                     ChatActivity#applySessionTitleAppearance() 在运行时套用
+                     Toolbar 的 titleTextAppearance（M3 下为 22sp 非粗体），
+                     这里的 22sp 只是布局预览与解析不到 appearance 时的兜底；
+                     展开态保持本页原有的 16sp 粗体（同样由该方法切换）。 -->
                 <TextView
                     android:id="@+id/tv_session_title"
                     android:layout_width="0dp"
@@ -59,22 +65,9 @@
                     android:layout_weight="1"
                     android:text="@string/new_session"
                     android:textColor="@android:color/white"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
+                    android:textSize="22sp"
                     android:maxLines="1"
                     android:ellipsize="end" />
-
-                <!-- 展开 / 收起指示箭头（图标由 ChatActivity 切换 chevron_down / up）
-                     纯指示，不需要点它：点标题行展开，点标题行以外的地方收起 -->
-                <ImageView
-                    android:id="@+id/iv_session_info_toggle"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:layout_marginStart="4dp"
-                    android:src="@drawable/ic_chevron_down"
-                    android:tint="#CCCCCC"
-                    android:scaleType="fitCenter"
-                    android:contentDescription="@string/session_info_expand" />
             </LinearLayout>
 
             <!-- 详情块：默认隐藏，点标题行展开

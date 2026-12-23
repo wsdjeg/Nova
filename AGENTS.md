@@ -377,7 +377,7 @@ is visible by default, and that row carries **only the title**. Everything else
 
 | Part | Id | Content | Visibility |
 |------|----|---------|------------|
-| Title row | `ll_session_summary_row` | `tv_session_title` (title) + `iv_session_info_toggle` | always visible |
+| Title row | `ll_session_summary_row` | `tv_session_title` (title only, no arrow) | always visible |
 | Detail block, row 2 | `ll_session_meta` | `tv_session_provider` · `tv_session_meta_sep` · `tv_session_info` (model) | `GONE` by default |
 | Detail block, row 3 | `tv_session_path` | cwd path | `GONE` by default |
 | Detail block, row 4 | `ll_session_usage` | `tv_session_usage_tokens`, `tv_session_cache_hit` | `GONE` by default |
@@ -393,8 +393,9 @@ tap anywhere OUTSIDE the title row       ──► ChatActivity#dispatchTouchEve
                                              setSessionInfoExpanded(false)
         ChatActivity#setSessionInfoExpanded(boolean) -> applySessionInfoExpanded()
           ll_session_detail        -> VISIBLE / GONE
-          iv_session_info_toggle   -> ic_chevron_down / ic_chevron_up
-          contentDescription       -> R.string.session_info_expand / _collapse
+          applySessionTitleAppearance()
+            collapsed -> theme toolbar titleTextAppearance (same as other pages)
+            expanded  -> 16sp bold (this page's original title style)
 ```
 
 Rules to keep when touching this code path:
@@ -413,11 +414,24 @@ Rules to keep when touching this code path:
   `layout_weight="1"` and ellipsizes at the end; the separator is its own TextView
   (`tv_session_meta_sep`) so neither text has to be prefixed with "·".
 - `ll_session_title_row` still does not exist - the title lives directly in
-  `ll_session_summary_row` next to the arrow.
-- The arrow `iv_session_info_toggle` is a **direction indicator only**, never a click
-  target: expanding is "tap the title row anywhere", collapsing is "tap anywhere
-  else" (message list, input box, send button ...). Do not attach a click listener
-  to the arrow or shrink the expand hit area to it.
+  `ll_session_summary_row` and spans the full row (no arrow, no direction glyph).
+- There is **no expand/collapse arrow** on the title row: `iv_session_info_toggle`
+  was removed together with `R.string.session_info_expand` / `_collapse`. Expanding
+  is "tap the title row anywhere", collapsing is "tap anywhere else" (message list,
+  input box, send button ...); the only feedback is the detail block itself plus the
+  title text size. Do not re-add a chevron `ImageView` to the title row.
+- Title text size is state-dependent, driven by
+  `ChatActivity#applySessionTitleAppearance()` (called from
+  `applySessionInfoExpanded()`):
+  - collapsed (default) -> resolve the theme's `toolbarStyle` ->
+    `titleTextAppearance` and apply it via `tv_session_title.setTextAppearance(...)`,
+    so the chat title matches the Toolbar title of every other page. Never hardcode
+    a size for the collapsed state in the layout - the 22sp in `activity_chat.xml`
+    is only a preview / fallback when the appearance cannot be resolved.
+  - expanded -> 16sp bold (this page's original title style). Keep that pair
+    together; do not change one without the other.
+  - `tv_session_title.setTextColor(Color.WHITE)` is re-applied after switching the
+    appearance, because `setTextAppearance` also resets the text color.
 - Collapsing happens on `ACTION_DOWN` in `dispatchTouchEvent` and never consumes the
   event, so tapping the input box collapses the block *and* focuses the input in one
   gesture. `isPointInsideView` compares `getRawX/getRawY` against

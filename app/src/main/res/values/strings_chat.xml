@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 会话顶栏：标题行末尾指示箭头的无障碍描述（展开 / 收起方向） -->
-    <string name="session_info_expand">展开会话信息</string>
-    <string name="session_info_collapse">收起会话信息</string>
+    <!-- 会话顶栏：标题行不再有方向箭头，本文件仅保留标题文字所需的占位说明。
+         历史上这里只有 session_info_expand / session_info_collapse 两条给箭头用的
+         无障碍描述，箭头移除后一并删除；新增顶栏文案请写进 strings_chat.xml。 -->
 </resources>
 

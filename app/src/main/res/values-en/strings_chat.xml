@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Chat toolbar: content description of the direction indicator on the title row -->
-    <string name="session_info_expand">Expand session info</string>
-    <string name="session_info_collapse">Collapse session info</string>
+    <!-- Chat toolbar: the title row no longer carries a direction arrow, so the
+         old session_info_expand / session_info_collapse descriptions were dropped.
+         Add chat-toolbar strings here. -->
 </resources>
 
