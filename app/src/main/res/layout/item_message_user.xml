@@ -6,8 +6,8 @@
     android:padding="6dp"
     android:gravity="end">
 
-    <!-- 气泡本体：文本 + 图片引用（服务端只保存路径引用，没有下载端点，
-         所以显示为路径标签而不是缩略图） -->
+    <!-- 气泡本体：文本 + 图片（服务端只保存路径引用，像素来自
+         GET /session/:id/file，文件名标签作为占位 / 失败兜底） -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -25,7 +25,7 @@
             android:background="@drawable/user_message_bg"
             android:textColor="@color/user_message_text" />
 
-        <!-- 图片引用标签容器：无图片时 GONE -->
+        <!-- 图片容器：无图片时 GONE -->
         <LinearLayout
             android:id="@+id/ll_message_images"
             android:layout_width="wrap_content"

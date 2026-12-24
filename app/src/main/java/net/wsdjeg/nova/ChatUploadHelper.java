@@ -47,8 +47,10 @@ public class ChatUploadHelper {
          * @param relativePath 服务端写入的相对路径（如 images/a.png），
          *                     也是 POST / 的 images[].path 要用的值
          * @param mediaType    上传时声明的 MIME（如 image/png）
+         * @param sourceUri    这张图在手机上的原始 Uri：气泡用它在本地立刻
+         *                     解码出缩略图（等 GET /session/:id/file 往返要慢一拍）
          */
-        void onImageUploaded(String relativePath, String mediaType);
+        void onImageUploaded(String relativePath, String mediaType, Uri sourceUri);
     }
 
     private final AppCompatActivity activity;
@@ -310,6 +312,7 @@ public class ChatUploadHelper {
     private void performUpload(Uri imageUri, String relativePath, String mimeType) {
         final String finalRelativePath = relativePath;
         final String finalMimeType = mimeType;
+        final Uri sourceUri = imageUri;
 
         new Thread(() -> {
             try {
@@ -335,12 +338,14 @@ public class ChatUploadHelper {
                                 Log.i(TAG, "Image uploaded: " + fullPath + " (" + size + " bytes)");
                                 // 服务端返回的 path 就是 POST / 的 images[].path：
                                 // 交给上层累积成待发送附件，不能只弹个 Toast 就丢掉
+                                // sourceUri 一起交出去：气泡用它本地即时解码缩略图，
+                                // 不必等 GET /session/:id/file 的网络往返
                                 final String uploadedPath =
                                     (path != null && !path.isEmpty()) ? path : finalRelativePath;
                                 final UploadListener listener = uploadListener;
                                 if (listener != null) {
                                     activity.runOnUiThread(() ->
-                                        listener.onImageUploaded(uploadedPath, finalMimeType));
+                                        listener.onImageUploaded(uploadedPath, finalMimeType, sourceUri));
                                 }
                                 onSingleUploadComplete(true);
                             }

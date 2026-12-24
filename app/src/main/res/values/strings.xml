@@ -159,6 +159,8 @@
     <string name="attachment_remove">移除图片</string>
     <string name="attachment_uploading">图片仍在上传，请稍候再发送</string>
     <string name="attachment_chip_format">%1$s ✕</string>
+    <!-- 气泡图片预览（GET /session/:id/file 拿不到像素时的提示） -->
+    <string name="image_preview_failed">图片加载失败</string>
 
     <!-- Message actions -->
     <string name="copy">复制</string>

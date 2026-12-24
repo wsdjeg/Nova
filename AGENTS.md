@@ -19,6 +19,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── SessionListActivity.java          # Session list (launcher, search, swipe actions)
 ├── ChatActivity.java                 # Chat screen (in-session search, skills popup, token usage)
 ├── ChatUploadHelper.java             # Image upload helper (batch, progress)
+├── SessionImageLoader.java           # Bubble image loader (local Uri / file endpoint + caches)
 ├── ChatVoiceHelper.java              # Voice recognition helper (Vosk + system fallback)
 ├── ChatStreamHelper.java             # SSE buffer for the in-progress reply (content + reasoning + tool calls)
 ├── SessionSettingsActivity.java      # Session settings (title / provider / model / cwd / bridge / reasoning effort / quota)
@@ -37,6 +38,7 @@ app/src/main/java/net/wsdjeg/nova/
 │   ├── ApiConfig.java                # Per-account base URL / API key holder
 │   ├── BridgeApi.java                # Bridge / integration endpoints
 │   ├── ChatApi.java                  # Send message (POST /)
+│   ├── FileApi.java                  # Session file read (GET /session/:id/file, blocking)
 │   ├── LarkApi.java                  # Lark user authorization (status / code / credentials)
 │   ├── MessageApi.java               # Message fetch / pagination / delete / search
 │   ├── ProviderApi.java              # Provider / skill list endpoints
@@ -556,6 +558,7 @@ Client pipeline:
 | send | `ChatApi#sendMessage(sessionId, content, images, cb)` -> `images: [{path}]` |
 | read back | `MessageApi#parseMessage` -> `ChatMessage.images` -> `Message.images` |
 | render | `MessageAdapter#bindMessageImages` (`ll_message_images`) |
+| pixels | `FileApi#download` (`GET /session/:id/file?path=`) -> `SessionImageLoader` |
 | share entry | `ShareActivity` uploads, then passes `EXTRA_PENDING_IMAGES` / `_MIMES` |
 
 Rules to keep when touching this code path:
@@ -575,9 +578,11 @@ Rules to keep when touching this code path:
   `buildPendingKey(content, images)`, and the pending stable key includes the
   image paths: two pure-image turns share the same (empty) content and would
   otherwise collide.
-- Bubble images render as **file-name chips** (`image_ref_user_bg` /
-  `image_ref_bot_bg`), never an `ImageView`: the server has no download endpoint,
-  so pixels are not obtainable. `contentDescription` keeps the full path.
+- Bubble images render as a **thumbnail** (`ImageView`) once pixels arrive, with
+  the file-name chip (`image_ref_user_bg` / `image_ref_bot_bg`) kept underneath as
+  the placeholder / fallback: when `GET /session/:id/file` answers 404 (endpoint
+  not deployed) / 403 / network error, the chip stays visible, so the bubble is
+  never blank. `contentDescription` keeps the full path.
 - `media_type` is optional and may be omitted or normalised by the server, so
   pending <-> server matching compares **paths only** (`ImageRef.pathsEqual`);
   `ImageRef.listEquals` (which includes media_type) is for DiffUtil only.
@@ -586,6 +591,59 @@ Rules to keep when touching this code path:
   image is attached - never put chips inside the input row.
 - `ChatActivity#sendMessage()` refuses to send while `uploadHelper.isUploading()`:
   the paths have not arrived yet, so sending now would silently drop the batch.
+
+### Bubble Image Thumbnails (`GET /session/:id/file`)
+
+`message.images` carries only `{path, media_type}` - no bytes, no URL. To draw a
+thumbnail the client reads the file back through the session file endpoint:
+
+```
+GET /session/:id/file?path=images/a.png    X-API-Key: <key>
+  200 raw bytes (+ Content-Type / Content-Length / ETag / Last-Modified)
+  400 no path   403 traversal or outside allowed_path   404 session/file gone
+  413 over image.max_bytes (same limit as POST /)
+```
+
+```
+ChatActivity#onCreate ──► new SessionImageLoader(this, apiClient.getFileApi(),
+                            sessionId, apiClient.getBaseUrl())
+adapter.setImageLoader(imageLoader)     -- null => chip only (degrade)
+adapter.setOnImageClickListener(...)    -- full-screen preview on tap
+MessageAdapter#bindMessageImages        -- chip (placeholder) + ImageView (thumb)
+SessionImageLoader#load(path, cb)       -- memory -> disk+ETag -> endpoint
+ChatUploadHelper#onImageUploaded(path, mime, sourceUri)
+                                        -- sourceUri registered via putLocalUri
+```
+
+Cache layers:
+
+| Layer | Key | Purpose |
+|---|---|---|
+| memory `LruCache` | `baseUrl` + `sessionId` + `path@maxPx` | zero-latency scrolling |
+| disk `cacheDir/img_cache/<sha256>.bin` + `.etag` | same prefix + path | survives restart; `If-None-Match` -> 304 skips re-download |
+| failure memo (60 s) | path | a 404 path is not re-requested by every rebind |
+
+Rules to keep when touching this code path:
+
+- **Pending images must preview from the local `Uri`.** `UploadListener` passes
+  the picked `Uri` through, `putLocalUri()` registers it, and the loader decodes
+  it locally before touching the network. Dropping that `Uri` makes a just-sent
+  picture wait for a round trip (or stay a chip when the endpoint is missing).
+- The `ImageView` starts `GONE` and the chip stays visible underneath. Only a
+  successful decode swaps them; any failure (`httpCode` 404 / 403 / network) leaves
+  the chip, so the bubble is never an empty box.
+- `load()` is asynchronous with the callback on the main thread; the same
+  `path + maxPx` request is merged (`inFlight`), so a fast scroll cannot fire the
+  same download twice. Do not call `FileApi#download` from the UI thread - it is
+  a blocking call.
+- `memoryCache` is keyed with `maxPx`: thumbnails (160dp) and the full-screen
+  preview (screen width) must not evict each other's entry.
+- The disk cache prefix includes `baseUrl` + `sessionId`: two accounts (or two
+  sessions with `images/a.png`) must never share one cache entry.
+- `load()` never retries on its own; after the 60 s failure memo expires the next
+  bind retries. Expanding a stale failure into an error dialog is out of scope.
+- `shutdown()` runs in `ChatActivity#onDestroy`: it stops the executor and drops
+  the memory cache, but keeps the disk cache (next launch still hits it).
 
 ---
 
@@ -889,4 +947,8 @@ When starting a new development cycle:
    path in `POST /`'s `images`. Pure-image turns have an empty `content`, so every
    emptiness check on the send/render path must consider `images` too - see
    "Image Attachments" above.
+12. Bubble thumbnails need pixels the server does not inline: they come from
+   `GET /session/:id/file?path=` (`FileApi`) through `SessionImageLoader`, with the
+   file-name chip as placeholder / fallback so a missing endpoint only degrades -
+   see "Bubble Image Thumbnails" above.
 

@@ -11,7 +11,9 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -105,6 +107,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     // SSE 未完成内容（尚未写入会话历史），作为尾部临时项渲染，
     // 不进入 messages 列表，因此不会影响 ChatActivity 的服务端索引推进逻辑
     private Message streamingMessage;
+
+    // 气泡图片的缩略图加载器（null = 尚未注入，此时气泡只显示文件名标签）
+    private SessionImageLoader imageLoader;
 
     private static final int TYPE_USER = 1;
     private static final int TYPE_BOT = 2;
@@ -253,6 +258,19 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
     public void setOnMessageActionListener(OnMessageActionListener listener) {
         this.actionListener = listener;
+    }
+
+    /**
+     * 气泡图片点击监听器（点击缩略图查看大图）
+     */
+    public interface OnImageClickListener {
+        void onImageClick(ImageRef ref);
+    }
+
+    private OnImageClickListener imageClickListener;
+
+    public void setOnImageClickListener(OnImageClickListener listener) {
+        this.imageClickListener = listener;
     }
 
     public MessageAdapter(List<Message> messages, Context context) {
@@ -447,6 +465,16 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
      */
     public boolean hasStreamingMessage() {
         return streamingMessage != null;
+    }
+
+    /**
+     * 注入气泡图片的缩略图加载器
+     *
+     * 为 null 时气泡只显示文件名标签（端点未上线 / 加载器不可用），
+     * 保证"没有缩略图能力"时降级而不是留下空白。
+     */
+    public void setImageLoader(SessionImageLoader loader) {
+        this.imageLoader = loader;
     }
 
     /**
@@ -969,13 +997,16 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     }
 
     /**
-     * 绑定气泡内的图片引用标签
+     * 绑定气泡内的图片（缩略图），拿不到像素时回退为文件名标签
      *
-     * 服务端只保存路径引用（{path, media_type}），没有下载/缩略图端点，
-     * 所以这里渲染的是"可读的文件名标签"，不是图片本身 ——
-     * 不要试图把它显示成 ImageView（拿不到像素）。
+     * 服务端只保存路径引用（{path, media_type}），像素来自
+     * GET /session/:id/file?path= —— 由注入的 {@link SessionImageLoader} 负责
+     * （带 ETag 条件请求 + 磁盘/内存缓存；pending 气泡另有本地 Uri 可即时解码）。
      *
-     * 纯图片消息（content 为空）时这些标签就是气泡的全部内容，
+     * 加载失败（404 端点未上线 / 文件已删 / 网络异常）时保留文件名标签，
+     * 所以"端点上线前"和"后端没升级"都能正常显示，不会留下空白块。
+     *
+     * 纯图片消息（content 为空）时这些图片就是气泡的全部内容，
      * 因此容器不能随正文一起被隐藏。
      */
     private void bindMessageImages(MessageViewHolder holder, Message message) {
@@ -1006,10 +1037,14 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         int bgRes = message.isUser() ? R.drawable.image_ref_user_bg : R.drawable.image_ref_bot_bg;
         int textColor = ContextCompat.getColor(context,
             message.isUser() ? R.color.user_message_text : R.color.ai_message_text);
+        final int thumbPx = imageLoader != null ? imageLoader.thumbMaxPx() : 0;
 
         boolean first = true;
         for (ImageRef ref : images) {
             if (ref == null || ref.getPath() == null || ref.getPath().isEmpty()) continue;
+
+            // 每一项 = 文件名标签（占位 / 失败兜底） + 缩略图（加载成功后显示）
+            FrameLayout box = new FrameLayout(context);
 
             TextView tv = new TextView(context);
             String name = ref.getFileName();
@@ -1022,6 +1057,42 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             tv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             // 完整路径留在 contentDescription，长按 / 复制时可查
             tv.setContentDescription(ref.getPath());
+            box.addView(tv);
+
+            if (imageLoader != null) {
+                final ImageView thumb = new ImageView(context);
+                thumb.setVisibility(View.GONE);
+                thumb.setAdjustViewBounds(true);
+                thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                thumb.setMaxWidth(thumbPx);
+                thumb.setMaxHeight(thumbPx);
+                thumb.setContentDescription(ref.getPath());
+                box.addView(thumb, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                // 缩略图加载成功：显示图片，隐藏文件名标签（失败则保持标签）
+                // 每次重建 sub view 都是全新的 ImageView，不需要额外校验目标是否复用
+                imageLoader.load(ref.getPath(), new SessionImageLoader.Callback() {
+                    @Override
+                    public void onSuccess(android.graphics.Bitmap bitmap) {
+                        thumb.setImageBitmap(bitmap);
+                        thumb.setVisibility(View.VISIBLE);
+                        tv.setVisibility(View.GONE);
+                    }
+
+                    @Override
+                    public void onFailure(int httpCode) {
+                        // 端点未上线 / 文件不存在 / 越权：保留文件名标签
+                    }
+                });
+
+                // 点击查看大图（仅在有加载能力时）
+                box.setOnClickListener(v -> {
+                    if (imageClickListener != null) {
+                        imageClickListener.onImageClick(ref);
+                    }
+                });
+            }
 
             android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1029,8 +1100,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             if (!first) {
                 lp.topMargin = marginTop;
             }
-            tv.setLayoutParams(lp);
-            holder.imagesContainer.addView(tv);
+            box.setLayoutParams(lp);
+            holder.imagesContainer.addView(box);
             first = false;
         }
 

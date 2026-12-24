@@ -150,6 +150,8 @@
     <string name="attachment_remove">Remove image</string>
     <string name="attachment_uploading">Images are still uploading, please wait</string>
     <string name="attachment_chip_format">%1$s ✕</string>
+    <!-- Bubble image preview (shown when GET /session/:id/file gives no pixels) -->
+    <string name="image_preview_failed">Failed to load image</string>
 
     <!-- Message actions -->
     <string name="copy">Copy</string>

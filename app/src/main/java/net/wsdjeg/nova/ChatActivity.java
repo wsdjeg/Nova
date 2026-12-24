@@ -195,6 +195,9 @@ public class ChatActivity extends AppCompatActivity {
     // 图片上传辅助
     private ChatUploadHelper uploadHelper;
 
+    // 消息气泡图片的加载器（缩略图来自 GET /session/:id/file + 本地 Uri 即时预览）
+    private SessionImageLoader imageLoader;
+
     // 待发送图片引用（上传成功后累积，随 POST / 的 images 字段一起发送）
     // 服务端只接受已上传到会话目录的本地路径引用，远程 URL 会被拒绝
     private final List<ImageRef> pendingImages = new ArrayList<>();
@@ -390,6 +393,11 @@ public class ChatActivity extends AppCompatActivity {
         
         apiClient = new ApiClient(baseUrl, apiKey);
         apiClient.setSession(currentSessionId);
+
+        // 气泡缩略图加载器：服务端只保存路径引用，像素要从
+        // GET /session/:id/file?path= 拉；刚上传的图片另有本地 Uri 可即时解码
+        imageLoader = new SessionImageLoader(this, apiClient.getFileApi(),
+                currentSessionId, apiClient.getBaseUrl());
         
         // 先把 provider 展示名缓存刷新一次（过期才真的发请求）：
         // 工具栏第二行显示的是展示名，缓存未就绪时先回落模块名，拉到后再重绘
@@ -398,9 +406,10 @@ public class ChatActivity extends AppCompatActivity {
         uploadHelper = new ChatUploadHelper(this, apiClient, settingsManager);
         uploadHelper.setSessionId(currentSessionId);
         // 上传成功后把服务端返回的相对路径累积成待发送附件：
-        // 服务端 POST / 只接受已上传的本地路径引用，不交出 path 就等于图片白传
-        uploadHelper.setUploadListener((relativePath, mediaType) ->
-            onImageUploaded(relativePath, mediaType));
+        // 服务端 POST / 只接受已上传的本地路径引用，不交出 path 就等于图片白传。
+        // sourceUri 一并带上来：气泡用本地 Uri 即时解码缩略图（省一次网络往返）
+        uploadHelper.setUploadListener((relativePath, mediaType, sourceUri) ->
+            onImageUploaded(relativePath, mediaType, sourceUri));
         
         rvMessages = findViewById(R.id.rv_messages);
         etMessage = findViewById(R.id.et_message);
@@ -490,6 +499,9 @@ public class ChatActivity extends AppCompatActivity {
         
         messages = new ArrayList<>();
         adapter = new MessageAdapter(messages, this);
+        // 气泡缩略图的数据来源：服务端只给路径引用，像素要自己拉
+        adapter.setImageLoader(imageLoader);
+        adapter.setOnImageClickListener(this::showImagePreview);
         adapter.setOnMessageActionListener(new MessageAdapter.OnMessageActionListener() {
             @Override
             public void onCopyMessage(String text) {
@@ -2821,18 +2833,79 @@ public class ChatActivity extends AppCompatActivity {
      *
      * 服务端 POST / 只接受已上传到会话目录的本地路径引用（远程 URL 会被拒绝），
      * 所以上传接口返回的 path 必须保留下来，等用户点发送时随 images 一起提交。
+     *
+     * sourceUri 是这张图在手机上的原始 Uri，交给 imageLoader 做即时预览：
+     * 气泡用它在本地解码缩略图，不必等 GET /session/:id/file 的网络往返。
      */
-    private void onImageUploaded(String relativePath, String mediaType) {
+    private void onImageUploaded(String relativePath, String mediaType, Uri sourceUri) {
         if (relativePath == null || relativePath.isEmpty()) return;
+
+        // 登记本地 Uri：同一个 path 的缩略图请求会优先本地解码
+        if (sourceUri != null && imageLoader != null) {
+            imageLoader.putLocalUri(relativePath, sourceUri.toString());
+        }
+
         for (ImageRef existing : pendingImages) {
             if (relativePath.equals(existing.getPath())) {
                 // 同一路径重复上传：保留一份，避免 images 里出现重复引用
+                renderAttachments();
                 return;
             }
         }
         pendingImages.add(new ImageRef(relativePath, mediaType));
         renderAttachments();
         updateButtonAppearance();
+    }
+
+    /**
+     * 点击气泡里的图片：弹出大图预览
+     *
+     * 缩略图是降采样的（160dp），这里按屏幕宽度重新拉一次（同一份磁盘缓存，
+     * 不会再走网络），拿不到像素时提示而不是显示空白页。
+     */
+    private void showImagePreview(ImageRef ref) {
+        if (ref == null) return;
+        final String path = ref.getPath();
+        if (path == null || path.isEmpty()) return;
+        if (imageLoader == null) return;
+
+        android.widget.FrameLayout container = new android.widget.FrameLayout(this);
+        container.setBackgroundColor(android.graphics.Color.BLACK);
+
+        android.widget.ImageView imageView = new android.widget.ImageView(this);
+        imageView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        imageView.setContentDescription(path);
+        container.addView(imageView, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        android.widget.ProgressBar progress = new android.widget.ProgressBar(this);
+        container.addView(progress, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER));
+
+        androidx.appcompat.app.AlertDialog dialog =
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setView(container)
+                .create();
+        dialog.show();
+
+        // 点图片区域任意位置关闭
+        container.setOnClickListener(v -> dialog.dismiss());
+
+        imageLoader.load(path, imageLoader.largeMaxPx(), new SessionImageLoader.Callback() {
+            @Override
+            public void onSuccess(android.graphics.Bitmap bitmap) {
+                progress.setVisibility(View.GONE);
+                imageView.setImageBitmap(bitmap);
+            }
+
+            @Override
+            public void onFailure(int httpCode) {
+                progress.setVisibility(View.GONE);
+                Toast.makeText(ChatActivity.this,
+                        getString(R.string.image_preview_failed), Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     /**
@@ -2851,7 +2924,9 @@ public class ChatActivity extends AppCompatActivity {
             String path = paths.get(i);
             if (path == null || path.isEmpty()) continue;
             String mime = (mimes != null && i < mimes.size()) ? mimes.get(i) : null;
-            onImageUploaded(path, mime);
+            // 分享来的图片是在 ShareActivity 里上传的，本页没有本地 Uri，
+            // 缩略图只能走 GET /session/:id/file（端点未上线时回退文件名标签）
+            onImageUploaded(path, mime, null);
         }
         intent.removeExtra(EXTRA_PENDING_IMAGES);
         intent.removeExtra(EXTRA_PENDING_IMAGE_MIMES);
@@ -3506,6 +3581,11 @@ public class ChatActivity extends AppCompatActivity {
         // 取消初始加载超时定时器
         if (initialLoadTimeoutHandler != null && initialLoadTimeoutRunnable != null) {
             initialLoadTimeoutHandler.removeCallbacks(initialLoadTimeoutRunnable);
+        }
+        // 释放图片加载线程池与内存缓存（磁盘缓存保留，下次进入还能命中）
+        if (imageLoader != null) {
+            imageLoader.shutdown();
+            imageLoader = null;
         }
     }
 }

@@ -5,6 +5,7 @@ import java.util.Map;
 import net.wsdjeg.nova.api.ApiConfig;
 import net.wsdjeg.nova.api.BridgeApi;
 import net.wsdjeg.nova.api.ChatApi;
+import net.wsdjeg.nova.api.FileApi;
 import net.wsdjeg.nova.api.LarkApi;
 import net.wsdjeg.nova.api.MessageApi;
 import net.wsdjeg.nova.api.ProviderApi;
@@ -28,6 +29,7 @@ import net.wsdjeg.nova.api.WeChatApi;
  * - SessionSettingsApi 会话属性更新
  * - SessionActionApi  stop/clear/retry
  * - UploadApi         文件上传
+ * - FileApi           会话文件读取（GET /session/:id/file，图片缩略图的数据源）
  * - ProviderApi       providers/skills
  * - ServerApi         日志/连接测试/预览
  * - UsageStatsApi     用量统计查询/清空
@@ -56,6 +58,7 @@ public class ApiClient {
     private final LarkApi larkApi;
     private final BridgeApi bridgeApi;
     private final QuotaApi quotaApi;
+    private final FileApi fileApi;
     private String sessionId;
 
     public interface ApiCallback {
@@ -336,6 +339,7 @@ public class ApiClient {
         this.larkApi = new LarkApi(config);
         this.bridgeApi = new BridgeApi(config);
         this.quotaApi = new QuotaApi(config);
+        this.fileApi = new FileApi(config);
     }
 
     public ApiClient(String baseUrl, String apiKey) {
@@ -354,10 +358,25 @@ public class ApiClient {
         this.larkApi = new LarkApi(config);
         this.bridgeApi = new BridgeApi(config);
         this.quotaApi = new QuotaApi(config);
+        this.fileApi = new FileApi(config);
     }
 
     public void setSession(String sessionId) {
         this.sessionId = sessionId;
+    }
+
+    /**
+     * 读取会话文件（GET /session/:id/file）的模块
+     *
+     * 图片缩略图用它拿原始字节；调用方需要自己提供后台线程
+     * （{@code FileApi#download} 是阻塞调用）。
+     */
+    public FileApi getFileApi() {
+        return fileApi;
+    }
+
+    public String getBaseUrl() {
+        return config.getBaseUrl();
     }
 
     public boolean hasValidSettings() {
