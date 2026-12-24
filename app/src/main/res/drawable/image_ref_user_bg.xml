@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 用户气泡内的图片引用标签（气泡本身是蓝底，用半透明白区分） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#33FFFFFF" />
+    <corners android:radius="8dp" />
+    <stroke
+        android:width="0.5dp"
+        android:color="#66FFFFFF" />
+</shape>
+

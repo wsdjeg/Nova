@@ -65,6 +65,9 @@ public class ShareActivity extends AppCompatActivity {
     private String pendingSessionTitle = null;
     private TextView progressTextView = null;
     private ProgressBar progressProgressBar = null;
+    // 上传成功返回的相对路径（跳转聊天页后作为待发送图片附件）
+    private final List<String> uploadedPaths = new ArrayList<>();
+    private final List<String> uploadedMimes = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -270,6 +273,8 @@ public class ShareActivity extends AppCompatActivity {
         uploadCompleted = 0;
         uploadSuccess = 0;
         uploadFailed = 0;
+        uploadedPaths.clear();
+        uploadedMimes.clear();
         pendingSessionId = sessionId;
         pendingSessionTitle = sessionTitle;
 
@@ -351,7 +356,13 @@ public class ShareActivity extends AppCompatActivity {
                             @Override
                             public void onSuccess(String path, String fullPath, long size) {
                                 Log.i(TAG, "Upload success: " + fullPath);
+                                // 服务端的 path 就是 POST / 的 images[].path：
+                                // 记下来，跳转聊天页时交给对方作为待发送附件
+                                final String uploadedPath =
+                                    (path != null && !path.isEmpty()) ? path : relativePath;
                                 mainHandler.post(() -> {
+                                    uploadedPaths.add(uploadedPath);
+                                    uploadedMimes.add(mimeType);
                                     uploadSuccess++;
                                     onSingleUploadDone();
                                 });
@@ -405,9 +416,17 @@ public class ShareActivity extends AppCompatActivity {
             }
 
             // 跳转 ChatActivity
+            // 上传成功的图片引用路径一并带过去：聊天页把它们显示为待发送附件，
+            // 用户点发送即可随 POST / 的 images 发出（服务端只认已上传的本地路径）
             Intent chatIntent = new Intent(this, ChatActivity.class);
             chatIntent.putExtra(ChatActivity.EXTRA_SESSION_ID, pendingSessionId);
             chatIntent.putExtra(ChatActivity.EXTRA_SESSION_TITLE, pendingSessionTitle);
+            if (!uploadedPaths.isEmpty()) {
+                chatIntent.putStringArrayListExtra(ChatActivity.EXTRA_PENDING_IMAGES,
+                        new ArrayList<>(uploadedPaths));
+                chatIntent.putStringArrayListExtra(ChatActivity.EXTRA_PENDING_IMAGE_MIMES,
+                        new ArrayList<>(uploadedMimes));
+            }
             chatIntent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(chatIntent);
             finish();

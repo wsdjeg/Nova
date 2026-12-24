@@ -15,6 +15,7 @@ import net.wsdjeg.nova.ApiClient.DeleteMessageCallback;
 import net.wsdjeg.nova.ApiClient.MessagesCallback;
 import net.wsdjeg.nova.ApiClient.SearchCallback;
 import net.wsdjeg.nova.ChatMessage;
+import net.wsdjeg.nova.ImageRef;
 import net.wsdjeg.nova.MessageUsage;
 import net.wsdjeg.nova.ToolCall;
 import net.wsdjeg.nova.ToolCallFunction;
@@ -53,6 +54,9 @@ public class MessageApi {
         String toolCallId = msg.optString("tool_call_id", "");
         // thinking 模型的思考过程（服务端在 assistant 消息上给出的 reasoning_content）
         String reasoning = msg.optString("reasoning_content", "");
+
+        // 图片引用（{path, media_type}，服务端只保存路径，不含 base64 数据）
+        List<ImageRef> images = ImageRef.fromJsonArray(msg.optJSONArray("images"));
 
         // 解析消息级 usage（provider 原始形状，含缓存字段归一化）
         MessageUsage usage = MessageUsage.fromJson(msg.optJSONObject("usage"));
@@ -118,25 +122,35 @@ public class MessageApi {
             ChatMessage cm = new ChatMessage(role, content, created, toolCalls);
             cm.usage = usage;
             cm.reasoningContent = reasoning.isEmpty() ? null : reasoning;
+            if (!images.isEmpty()) {
+                cm.images = images;
+            }
             return cm;
         }
 
         // 否则创建正常消息
-        // 注意：thinking 模型在"纯思考"阶段 content 为空、只有 reasoning_content，
-        // 这类消息必须保留，否则思考过程完全不可见。
-        if (!content.isEmpty() || !reasoning.isEmpty()) {
+        // 注意：
+        // - thinking 模型在"纯思考"阶段 content 为空、只有 reasoning_content，
+        //   这类消息必须保留，否则思考过程完全不可见。
+        // - 纯图片消息（POST / 允许空 content + images）content 为空但 images 非空，
+        //   同样必须保留，否则带图轮次在历史里整条消失。
+        if (!content.isEmpty() || !reasoning.isEmpty() || !images.isEmpty()) {
             ChatMessage cm = new ChatMessage(role, content, created);
             if (!toolCallId.isEmpty()) {
                 cm.toolCallId = toolCallId;
             }
             cm.usage = usage;
             cm.reasoningContent = reasoning.isEmpty() ? null : reasoning;
+            if (!images.isEmpty()) {
+                cm.images = images;
+            }
             return cm;
         }
 
         // 无可显示内容，返回 null
         Log.d(TAG, "parseMessage: returning null for role=" + role + ", content empty=" + content.isEmpty()
                 + ", reasoning empty=" + reasoning.isEmpty()
+                + ", images=" + images.size()
                 + ", toolCalls=" + (toolCalls == null ? "null" : toolCalls.size()));
         return null;
     }

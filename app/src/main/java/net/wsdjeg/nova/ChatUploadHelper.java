@@ -24,14 +24,38 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 图片上传辅助类
  * 从 ChatActivity 提取，负责图片选择、批量上传和进度显示
+ *
+ * 图片发送链路（服务端 POST / 只接受本地路径引用，远程 URL 会被拒绝）：
+ * 1. 选图 -> POST /session/:id/upload?path=images/xxx.png 上传二进制
+ * 2. 上传成功返回相对 path -> 通过 {@link UploadListener#onImageUploaded} 交给
+ *    ChatActivity 累积为"待发送附件"（输入框上方的附件条）
+ * 3. 用户点发送 -> POST / 请求体带 images: [{ "path": "..." }]
+ *
+ * 上传成功的回调必须把 path 交出去：历史上这里只弹 Toast、把服务端返回的
+ * path 丢掉，导致图片上传了却没有办法随消息发送（"根本不能在 Nova 发图片"）。
  */
 public class ChatUploadHelper {
     private static final String TAG = "ChatUploadHelper";
+
+    /**
+     * 上传结果回调（主线程）
+     */
+    public interface UploadListener {
+        /**
+         * 单张图片上传成功
+         *
+         * @param relativePath 服务端写入的相对路径（如 images/a.png），
+         *                     也是 POST / 的 images[].path 要用的值
+         * @param mediaType    上传时声明的 MIME（如 image/png）
+         */
+        void onImageUploaded(String relativePath, String mediaType);
+    }
 
     private final AppCompatActivity activity;
     private final ApiClient apiClient;
     private final SettingsManager settingsManager;
     private String sessionId;
+    private UploadListener uploadListener;
 
     // 上传进度跟踪
     private AlertDialog uploadDialog;
@@ -40,6 +64,7 @@ public class ChatUploadHelper {
     private final AtomicInteger uploadCompleted = new AtomicInteger(0);
     private final AtomicInteger uploadSuccess = new AtomicInteger(0);
     private final AtomicInteger uploadFailed = new AtomicInteger(0);
+    private volatile boolean uploading = false;
     private int uploadTotal = 0;
 
     public ChatUploadHelper(AppCompatActivity activity, ApiClient apiClient,
@@ -51,6 +76,22 @@ public class ChatUploadHelper {
 
     public void setSessionId(String sessionId) {
         this.sessionId = sessionId;
+    }
+
+    /**
+     * 设置上传成功回调（用于把相对路径累积成待发送附件）
+     */
+    public void setUploadListener(UploadListener listener) {
+        this.uploadListener = listener;
+    }
+
+    /**
+     * 是否仍有图片在上传
+     *
+     * 发送前要检查：上传未完成时 path 还没回来，此刻发送等于丢掉这批图片。
+     */
+    public boolean isUploading() {
+        return uploading;
     }
 
     /**
@@ -178,6 +219,7 @@ public class ChatUploadHelper {
         uploadCompleted.set(0);
         uploadSuccess.set(0);
         uploadFailed.set(0);
+        uploading = true;
 
         showUploadDialog();
 
@@ -239,6 +281,7 @@ public class ChatUploadHelper {
             }
 
             if (completed >= uploadTotal) {
+                uploading = false;
                 if (uploadDialog != null && uploadDialog.isShowing()) {
                     uploadDialog.dismiss();
                 }
@@ -266,6 +309,7 @@ public class ChatUploadHelper {
      */
     private void performUpload(Uri imageUri, String relativePath, String mimeType) {
         final String finalRelativePath = relativePath;
+        final String finalMimeType = mimeType;
 
         new Thread(() -> {
             try {
@@ -284,11 +328,20 @@ public class ChatUploadHelper {
                 is.close();
                 byte[] fileData = baos.toByteArray();
 
-                apiClient.uploadFile(sessionId, fileData, finalRelativePath, mimeType,
+                apiClient.uploadFile(sessionId, fileData, finalRelativePath, finalMimeType,
                         new ApiClient.UploadCallback() {
                             @Override
                             public void onSuccess(String path, String fullPath, long size) {
                                 Log.i(TAG, "Image uploaded: " + fullPath + " (" + size + " bytes)");
+                                // 服务端返回的 path 就是 POST / 的 images[].path：
+                                // 交给上层累积成待发送附件，不能只弹个 Toast 就丢掉
+                                final String uploadedPath =
+                                    (path != null && !path.isEmpty()) ? path : finalRelativePath;
+                                final UploadListener listener = uploadListener;
+                                if (listener != null) {
+                                    activity.runOnUiThread(() ->
+                                        listener.onImageUploaded(uploadedPath, finalMimeType));
+                                }
                                 onSingleUploadComplete(true);
                             }
 

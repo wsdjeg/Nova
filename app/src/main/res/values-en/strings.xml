@@ -146,6 +146,11 @@
     <string name="upload_default_dir_failed">Failed to set default upload path</string>
     <string name="upload_current_default_dir">Current default: %s</string>
 
+    <!-- Pending image attachments (above input area, sent via POST / images) -->
+    <string name="attachment_remove">Remove image</string>
+    <string name="attachment_uploading">Images are still uploading, please wait</string>
+    <string name="attachment_chip_format">%1$s ✕</string>
+
     <!-- Message actions -->
     <string name="copy">Copy</string>
     <string name="select_text">Select Text</string>

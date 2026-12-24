@@ -55,8 +55,9 @@ app/src/main/java/net/wsdjeg/nova/
 ├── SessionManager.java               # Session management (persists reasoning_effort)
 ├── AccountManager.java               # Account management
 ├── Session.java                      # Session model (incl. reasoningEffort)
-├── Message.java                      # Message model (content / reasoning_content / tool calls)
+├── Message.java                      # Message model (content / reasoning_content / tool calls / images)
 ├── ChatMessage.java                  # Chat message DTO
+├── ImageRef.java                     # Image reference DTO (path / media_type; local paths only)
 ├── MessageUsage.java                 # Per-request token usage model
 ├── StreamEvent.java                  # SSE frame DTO (snapshot / delta / tool_call / partial / done)
 ├── StreamSnapshot.java               # SSE snapshot entry (in-progress state, incl. reasoning / reasoning_effort)
@@ -532,6 +533,60 @@ Rules to keep when touching this code path:
 - `sameContent()` compares every line, not just the first and last: two different
   filter results can share count, head and tail.
 
+### Image Attachments (`images` on `POST /`)
+
+Images are **path references, not bytes**. The server only reads local files
+(`allowed_path` checked, remote URLs rejected), so a picture has to be uploaded
+first and then referenced by the path that upload answered:
+
+```
+POST /session/:id/upload?path=images/a.png   (raw binary body)
+  -> { "path": "images/a.png", "full_path": "/…/images/a.png", "size": 1234 }
+POST /        { "session": "…", "content": "…", "images": [ { "path": "images/a.png" } ] }
+GET /messages -> message.images = [ { "path": "…", "media_type": "image/png" } ]
+```
+
+Client pipeline:
+
+| Stage | Where |
+|---|---|
+| pick + upload | `ChatUploadHelper` (`pickImage` / `handleImageResult`) |
+| keep the returned path | `ChatUploadHelper.UploadListener#onImageUploaded` -> `ChatActivity#onImageUploaded` |
+| pending list + chip row | `ChatActivity#pendingImages` / `hs_attachments` / `ll_attachments` |
+| send | `ChatApi#sendMessage(sessionId, content, images, cb)` -> `images: [{path}]` |
+| read back | `MessageApi#parseMessage` -> `ChatMessage.images` -> `Message.images` |
+| render | `MessageAdapter#bindMessageImages` (`ll_message_images`) |
+| share entry | `ShareActivity` uploads, then passes `EXTRA_PENDING_IMAGES` / `_MIMES` |
+
+Rules to keep when touching this code path:
+
+- **Never drop the path the upload returned.** `UploadListener` fires per
+  successful upload and the path accumulates into `pendingImages`; the old
+  behaviour (toast only, path discarded) is exactly why Nova could upload a
+  picture but never send it.
+- `content` may be empty when `images` is non-empty (server rule: at least one of
+  the two). Every emptiness check on the send path must consider both: the send
+  button state, `sendMessage()`, `Message#shouldDisplay()`,
+  `ChatMessage#hasDisplayableContent()`, `MessageAdapter#appendMessageItems`.
+- A pure-image message draws **no text bubble**: `bindMessageViewHolder` hides
+  `messageText` when content is blank but images exist, so no empty rounded chip
+  is left behind.
+- `pendingMessages` / `messagesInPool` keys come from
+  `buildPendingKey(content, images)`, and the pending stable key includes the
+  image paths: two pure-image turns share the same (empty) content and would
+  otherwise collide.
+- Bubble images render as **file-name chips** (`image_ref_user_bg` /
+  `image_ref_bot_bg`), never an `ImageView`: the server has no download endpoint,
+  so pixels are not obtainable. `contentDescription` keeps the full path.
+- `media_type` is optional and may be omitted or normalised by the server, so
+  pending <-> server matching compares **paths only** (`ImageRef.pathsEqual`);
+  `ImageRef.listEquals` (which includes media_type) is for DiffUtil only.
+- The attachment chip bar is its own row (`hs_attachments`) above `ll_input_row`
+  and is `GONE` when empty, so the input area keeps its original height when no
+  image is attached - never put chips inside the input row.
+- `ChatActivity#sendMessage()` refuses to send while `uploadHelper.isUploading()`:
+  the paths have not arrived yet, so sending now would silently drop the batch.
+
 ---
 
 ## Development Rules
@@ -782,10 +837,11 @@ When starting a new development cycle:
 - settings_menu.xml, log_viewer_menu.xml, server_log_menu.xml
 - usage_stats_menu.xml
 
-`res/drawable/` (71 files)
+`res/drawable/` (73 files)
 - Bubble / card backgrounds: ai_message_bg.xml, user_message_bg.xml, error_message_bg.xml
 - tool_call_bg.xml, tool_result_bg.xml, reasoning_bg.xml, notice_message_bg.xml
 - about_card_bg.xml, about_icon_bg.xml, usage_record_bg.xml, trash_snapshot_bg.xml
+- Image ref chips: image_ref_user_bg.xml (user bubble), image_ref_bot_bg.xml (AI bubble)
 - Input / buttons: input_bg.xml, send_button_bg.xml, btn_stop_bg.xml
 - listening_button_bg.xml, mic_button_bg.xml
 - Tags / chips: account_tag_bg.xml, provider_tag_bg.xml, builtin_tag_bg.xml
@@ -829,4 +885,8 @@ When starting a new development cycle:
    (`ll_lark_section`). It uses an `authorize_url` + `POST /lark/login/code` instead
    of a QR code, and `202` only means "code accepted" - see "Lark User Authorization
    Entry (per account)" above.
+11. Images are path references, never bytes: upload first, then send the returned
+   path in `POST /`'s `images`. Pure-image turns have an empty `content`, so every
+   emptiness check on the send/render path must consider `images` too - see
+   "Image Attachments" above.
 

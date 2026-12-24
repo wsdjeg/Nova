@@ -6,16 +6,35 @@
     android:padding="6dp"
     android:gravity="end">
 
-    <TextView
-        android:id="@+id/messageText"
+    <!-- 气泡本体：文本 + 图片引用（服务端只保存路径引用，没有下载端点，
+         所以显示为路径标签而不是缩略图） -->
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:maxWidth="320dp"
-        android:padding="12dp"
-        android:textSize="14sp"
-        android:lineSpacingExtra="4dp"
-        android:background="@drawable/user_message_bg"
-        android:textColor="@color/user_message_text" />
+        android:orientation="vertical"
+        android:gravity="end">
+
+        <TextView
+            android:id="@+id/messageText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="320dp"
+            android:padding="12dp"
+            android:textSize="14sp"
+            android:lineSpacingExtra="4dp"
+            android:background="@drawable/user_message_bg"
+            android:textColor="@color/user_message_text" />
+
+        <!-- 图片引用标签容器：无图片时 GONE -->
+        <LinearLayout
+            android:id="@+id/ll_message_images"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="4dp"
+            android:gravity="end"
+            android:visibility="gone" />
+    </LinearLayout>
 
 </LinearLayout>
 

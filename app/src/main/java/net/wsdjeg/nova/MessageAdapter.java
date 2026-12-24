@@ -12,6 +12,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -387,7 +388,10 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
 
         if (msg.isPending()) {
             int hash = msg.getContent() != null ? msg.getContent().hashCode() : 0;
-            return "pending:" + msg.getCreated() + ":" + hash;
+            // 纯图片消息 content 为空，必须把图片引用计入 key，
+            // 否则两条纯图 pending 会撞到同一个 stableKey（DiffUtil 认为同一项）
+            String imagesPart = msg.hasImages() ? ImageRef.joinPaths(msg.getImages()) : "";
+            return "pending:" + msg.getCreated() + ":" + hash + ":" + imagesPart.hashCode();
         }
 
         if (msg.isNotice()) {
@@ -546,9 +550,11 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         }
 
         // assistant 消息正文为空时（纯思考阶段只有 reasoning_content），
-        // 不生成空气泡；思考内容已由上面的 ReasoningItem 显示
+        // 不生成空气泡；思考内容已由上面的 ReasoningItem 显示。
+        // 但带 images 的消息必须保留：图片引用就是这条消息的全部可见内容。
         if (msg.isAssistant()
-                && (msg.getContent() == null || msg.getContent().trim().isEmpty())) {
+                && (msg.getContent() == null || msg.getContent().trim().isEmpty())
+                && !msg.hasImages()) {
             return lastItemTs;
         }
 
@@ -658,6 +664,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             }
             // pending 状态变化也算内容变化
             if (ma.isPending() != mb.isPending()) return false;
+            // 图片引用变化（含"纯图消息到达"）也算内容变化，否则气泡不重绘
+            if (!ImageRef.listEquals(ma.getImages(), mb.getImages())) return false;
             // token 用量变化（on_complete 标记延迟归属后替换对象）也算内容变化
             MessageUsage ua = ma.getUsage();
             MessageUsage ub = mb.getUsage();
@@ -909,15 +917,26 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             : message.isError() ? message.getError() : message.getContent();
         final String contentSafe = content == null ? "" : content;
 
+        // 纯图片消息（content 为空 + images 非空）不生成空气泡：
+        // 服务端 POST / 允许空 content，若照常 setMarkdown("") 会留下一个空壳圆角块
+        final boolean hasImages = message.hasImages();
+        final boolean emptyBody = contentSafe.trim().isEmpty() && hasImages
+            && !message.isError() && !message.isNotice();
+
         boolean keyMatch = stableKey != null && stableKey.equals(holder.lastKey);
         boolean contentMatch = contentSafe.equals(holder.lastContent);
         boolean errorMatch = message.isError() == holder.lastWasError;
         boolean shouldSkipText = keyMatch && contentMatch && errorMatch && holder.hasBound;
 
         if (!shouldSkipText) {
-            if (message.isError() || message.isNotice()) {
+            if (emptyBody) {
+                holder.messageText.setText("");
+                holder.messageText.setVisibility(View.GONE);
+            } else if (message.isError() || message.isNotice()) {
+                holder.messageText.setVisibility(View.VISIBLE);
                 holder.messageText.setText(content);
             } else {
+                holder.messageText.setVisibility(View.VISIBLE);
                 Markwon mk = message.isUser() ? userMarkwon : markwon;
                 mk.setMarkdown(holder.messageText, MarkdownUtils.preprocessMarkdown(contentSafe));
                 holder.messageText.setMovementMethod(LinkMovementMethod.getInstance());
@@ -928,6 +947,8 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             holder.lastWasError = message.isError();
             holder.hasBound = true;
         }
+
+        bindMessageImages(holder, message);
 
         // 绑定 token 用量徽标（仅 content 型 assistant 消息；
         // 带 tool_calls 的消息用量由 RoundUsageItem 显示在 tool_call 列表之后）
@@ -945,6 +966,77 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         final String copyText = contentSafe;
         setupLongPressMenu(holder.messageText, copyText, message, holder.messageText);
         setupLongPressMenu(holder.itemView, copyText, message, holder.messageText);
+    }
+
+    /**
+     * 绑定气泡内的图片引用标签
+     *
+     * 服务端只保存路径引用（{path, media_type}），没有下载/缩略图端点，
+     * 所以这里渲染的是"可读的文件名标签"，不是图片本身 ——
+     * 不要试图把它显示成 ImageView（拿不到像素）。
+     *
+     * 纯图片消息（content 为空）时这些标签就是气泡的全部内容，
+     * 因此容器不能随正文一起被隐藏。
+     */
+    private void bindMessageImages(MessageViewHolder holder, Message message) {
+        if (holder.imagesContainer == null) return;
+        java.util.List<ImageRef> images = message.getImages();
+        if (images == null || images.isEmpty()) {
+            holder.imagesContainer.setVisibility(View.GONE);
+            return;
+        }
+
+        // 复用性判断：同一份引用列表就不重建子 View（流式刷新时避免抖动）
+        StringBuilder signature = new StringBuilder();
+        for (ImageRef ref : images) {
+            if (ref == null) continue;
+            signature.append(ref.getPath()).append('|').append(ref.getMediaType()).append('\n');
+        }
+        String sig = signature.toString();
+        if (sig.equals(holder.lastImagesSignature)) {
+            holder.imagesContainer.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        holder.imagesContainer.removeAllViews();
+        float density = context.getResources().getDisplayMetrics().density;
+        int padH = (int) (8 * density + 0.5f);
+        int padV = (int) (4 * density + 0.5f);
+        int marginTop = (int) (4 * density + 0.5f);
+        int bgRes = message.isUser() ? R.drawable.image_ref_user_bg : R.drawable.image_ref_bot_bg;
+        int textColor = ContextCompat.getColor(context,
+            message.isUser() ? R.color.user_message_text : R.color.ai_message_text);
+
+        boolean first = true;
+        for (ImageRef ref : images) {
+            if (ref == null || ref.getPath() == null || ref.getPath().isEmpty()) continue;
+
+            TextView tv = new TextView(context);
+            String name = ref.getFileName();
+            tv.setText(name.isEmpty() ? ref.getPath() : name);
+            tv.setTextSize(11);
+            tv.setTextColor(textColor);
+            tv.setBackgroundResource(bgRes);
+            tv.setPadding(padH, padV, padH, padV);
+            tv.setSingleLine(true);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            // 完整路径留在 contentDescription，长按 / 复制时可查
+            tv.setContentDescription(ref.getPath());
+
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (!first) {
+                lp.topMargin = marginTop;
+            }
+            tv.setLayoutParams(lp);
+            holder.imagesContainer.addView(tv);
+            first = false;
+        }
+
+        holder.lastImagesSignature = sig;
+        holder.imagesContainer.setVisibility(
+            holder.imagesContainer.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
 
     /**
@@ -1592,6 +1684,10 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         TextView messageText;
         // 该次请求的 token 用量徽标（仅 item_message_bot 布局有此 id，其他布局为 null）
         TextView usageText;
+        // 图片引用标签容器（仅 user / bot 气泡有；error / notice 布局为 null）
+        LinearLayout imagesContainer;
+        // 上次渲染的图片引用签名，相同则跳过重建子 View
+        String lastImagesSignature;
         // 内容指纹（仅在 onBind 中读写，UI 线程，无需同步）
         String lastKey;
         String lastContent;
@@ -1602,6 +1698,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             super(itemView);
             messageText = itemView.findViewById(R.id.messageText);
             usageText = itemView.findViewById(R.id.usageText);
+            imagesContainer = itemView.findViewById(R.id.ll_message_images);
         }
     }
 

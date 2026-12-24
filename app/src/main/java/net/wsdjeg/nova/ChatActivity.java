@@ -26,6 +26,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -132,6 +133,12 @@ public class ChatActivity extends AppCompatActivity {
     
     public static final String EXTRA_SESSION_ID = "session_id";
     public static final String EXTRA_SESSION_TITLE = "session_title";
+    /**
+     * 待发送图片引用（相对路径）与对应 MIME，供 ShareActivity 上传完成后带入
+     * 本页作为待发送附件。路径必须是 POST /session/:id/upload 返回的 path。
+     */
+    public static final String EXTRA_PENDING_IMAGES = "pending_images";
+    public static final String EXTRA_PENDING_IMAGE_MIMES = "pending_image_mimes";
     
     private Toolbar toolbar;
     private TextView tvSessionTitle;
@@ -187,6 +194,13 @@ public class ChatActivity extends AppCompatActivity {
 
     // 图片上传辅助
     private ChatUploadHelper uploadHelper;
+
+    // 待发送图片引用（上传成功后累积，随 POST / 的 images 字段一起发送）
+    // 服务端只接受已上传到会话目录的本地路径引用，远程 URL 会被拒绝
+    private final List<ImageRef> pendingImages = new ArrayList<>();
+    // 输入框上方的附件条（有附件时才显示，不影响无图时的输入区高度）
+    private HorizontalScrollView hsAttachments;
+    private LinearLayout llAttachments;
 
     // SSE 流式订阅辅助：显示当前会话尚未落库的未完成内容
     // （GET /sessions/{id}/stream 推送的 assistant 输出）
@@ -383,12 +397,22 @@ public class ChatActivity extends AppCompatActivity {
         
         uploadHelper = new ChatUploadHelper(this, apiClient, settingsManager);
         uploadHelper.setSessionId(currentSessionId);
+        // 上传成功后把服务端返回的相对路径累积成待发送附件：
+        // 服务端 POST / 只接受已上传的本地路径引用，不交出 path 就等于图片白传
+        uploadHelper.setUploadListener((relativePath, mediaType) ->
+            onImageUploaded(relativePath, mediaType));
         
         rvMessages = findViewById(R.id.rv_messages);
         etMessage = findViewById(R.id.et_message);
         btnSend = findViewById(R.id.btn_send);
+        hsAttachments = findViewById(R.id.hs_attachments);
+        llAttachments = findViewById(R.id.ll_attachments);
         fabScrollBottom = findViewById(R.id.fab_scroll_bottom);
         fabScrollPrevUser = findViewById(R.id.fab_scroll_prev_user);
+
+        // 分享入口带入的待发送图片（ShareActivity 上传完成后跳转过来）：
+        // 这些 path 已经落盘在服务端，直接作为待发送附件显示，用户点发送即可
+        restorePendingImagesFromIntent(getIntent());
         
         // 输入层面即时规范化：输入法输出的斜杠变体（全角／分数⁄除号∕）
         // 直接转为半角 /，确保输入 / 立即触发 skills 补全，所见即所得
@@ -525,7 +549,9 @@ public class ChatActivity extends AppCompatActivity {
                 voiceHelper.stopListening();
             } else {
                 String content = etMessage.getText().toString().trim();
-                if (content.isEmpty()) {
+                // 纯图轮次（content 为空但有待发送图片）也要能发送：
+                // 服务端 POST / 允许 content 为空 + images 非空
+                if (content.isEmpty() && pendingImages.isEmpty()) {
                     voiceHelper.startVoiceInput(REQUEST_VOICE_INPUT, REQUEST_RECORD_AUDIO_PERMISSION);
                 } else {
                     sendMessage();
@@ -776,6 +802,10 @@ public class ChatActivity extends AppCompatActivity {
             message.setUsage(msg.usage);
             // thinking 模型的思考过程（reasoning_content），与正文分开显示
             message.setReasoningContent(msg.reasoningContent);
+            // 图片引用（服务端返回 {path, media_type}，纯图消息 content 为空）
+            if (msg.hasImages()) {
+                message.setImages(msg.images);
+            }
 
             if (msg.toolCalls != null && !msg.toolCalls.isEmpty()) {
                 message.setToolCalls(msg.toolCalls);
@@ -820,7 +850,11 @@ public class ChatActivity extends AppCompatActivity {
         } else if (msg.content != null) {
             content = msg.content;
         }
-        return msg.created + ":" + (msg.role != null ? msg.role : "") + ":" + toolCallId + ":" + content;
+        // 图片引用参与指纹：纯图消息 content 为空，若不计入 images，
+        // 同一秒内的两条带图消息会被判成重复而丢掉一条
+        String imagesPart = msg.hasImages() ? ImageRef.joinPaths(msg.images) : "";
+        return msg.created + ":" + (msg.role != null ? msg.role : "") + ":"
+            + toolCallId + ":" + content + ":" + imagesPart;
     }
 
     private void setupScrollListener() {
@@ -1687,12 +1721,13 @@ public class ChatActivity extends AppCompatActivity {
                             continue;
                         }
 
-                        if (msg.error == null && "user".equals(msg.role) && msg.content != null) {
-                            int pendingIndex = findPendingMessageIndex(msg.content);
+                        if (msg.error == null && "user".equals(msg.role)) {
+                            int pendingIndex = findPendingMessageIndex(msg.content, msg.images);
                             if (pendingIndex >= 0) {
                                 Log.d(TAG, "  -> REPLACE pending at " + pendingIndex);
                                 messages.set(pendingIndex, createMessageFromChatMessage(msg, serverIndex));
-                                pendingMessages.remove(msg.content);
+                                pendingMessages.remove(buildPendingKey(msg.content, msg.images));
+                                messagesInPool.remove(buildPendingKey(msg.content, msg.images));
                                 messageFingerprints.add(getMessageFingerprint(msg));
                                 continue;
                             }
@@ -1740,12 +1775,23 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
 
-    private int findPendingMessageIndex(String content) {
-        if (content == null) return -1;
-        
+    /**
+     * 按内容 / 图片引用查找待确认的 user 气泡
+     *
+     * 纯图片消息（content 为空 + images 非空）必须按图片引用匹配：
+     * 只比 content 的话两条纯图消息（都是空字符串）会命中同一条气泡。
+     */
+    private int findPendingMessageIndex(String content, List<ImageRef> images) {
+        boolean hasImages = images != null && !images.isEmpty();
+        if (content == null && !hasImages) return -1;
+
         for (int i = messages.size() - 1; i >= 0; i--) {
             Message msg = messages.get(i);
-            if (msg.isPending() && msg.isUser() && content.equals(msg.getContent())) {
+            if (!msg.isPending() || !msg.isUser()) continue;
+            boolean contentEq = content != null && content.equals(msg.getContent());
+            // 只比路径：服务端回传的 media_type 可能省略或归一化，比它会让匹配失败
+            boolean imagesEq = ImageRef.pathsEqual(images, msg.getImages());
+            if (contentEq && imagesEq) {
                 return i;
             }
         }
@@ -1761,7 +1807,8 @@ public class ChatActivity extends AppCompatActivity {
                 toRemove.add(entry.getKey());
                 for (int i = messages.size() - 1; i >= 0; i--) {
                     Message msg = messages.get(i);
-                    if (msg.isPending() && entry.getKey().equals(msg.getContent())) {
+                    if (msg.isPending() && entry.getKey().equals(
+                            buildPendingKey(msg.getContent(), msg.getImages()))) {
                         messages.remove(i);
                         Log.d(TAG, "Removed timeout pending message");
                         break;
@@ -2687,9 +2734,20 @@ public class ChatActivity extends AppCompatActivity {
         // Fix: 各种 Unicode 斜杠变体统一规范化为半角，确保 /clear 等命令在中文输入法下生效
         // 注意声明为 final：后续 lambda 回调需要引用该变量
         final String content = normalizeSlashVariants(raw);
-        if (content.isEmpty()) return;
+
+        // 图片还在上传：path 还没回到本地，此刻发送等于把这批图丢掉
+        if (uploadHelper != null && uploadHelper.isUploading()) {
+            Toast.makeText(this, getString(R.string.attachment_uploading), Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // 本次发送携带的图片引用快照（发送后即清空待发送列表）
+        final List<ImageRef> images = new ArrayList<>(pendingImages);
+
+        // content 与 images 至少要有一项（服务端 POST / 的校验规则）
+        if (content.isEmpty() && images.isEmpty()) return;
         
-        // 斜杠命令（skill）：不进入消息列表
+        // 斜杠命令（skill）：不进入消息列表（skill 不携带图片）
         if (content.startsWith("/")) {
             sendSkillCommand(content);
             return;
@@ -2697,21 +2755,29 @@ public class ChatActivity extends AppCompatActivity {
         
         hideSkillsPopup();
         etMessage.setText("");
+        clearPendingImages();
         
         Message pendingMsg = Message.createPending(content, true);
+        if (!images.isEmpty()) {
+            pendingMsg.setImages(images);
+        }
         messages.add(pendingMsg);
-        pendingMessages.put(content, System.currentTimeMillis());
+        // pendingMessages 的键必须区分带图轮次：纯图片消息 content 为空，
+        // 只用 content 当键会让两条纯图消息互相覆盖、超时清理时删错气泡
+        final String pendingKey = buildPendingKey(content, images);
+        pendingMessages.put(pendingKey, System.currentTimeMillis());
         adapter.notifyDataSetChangedWithUpdate();
         scrollToBottomSmooth();
         
         setButtonStateSending();
         isInProgress = true;
         
-        apiClient.sendMessage(currentSessionId, content, new ApiClient.MessageCallback() {
+        apiClient.sendMessage(currentSessionId, content, images.isEmpty() ? null : images,
+                new ApiClient.MessageCallback() {
             @Override
             public void onSuccess() {
                 runOnUiThread(() -> {
-                    messagesInPool.add(content);
+                    messagesInPool.add(pendingKey);
                     fetchNewMessagesAndRestorePosition();
                 });
             }
@@ -2719,11 +2785,12 @@ public class ChatActivity extends AppCompatActivity {
             @Override
             public void onError(String error) {
                 runOnUiThread(() -> {
-                    pendingMessages.remove(content);
-                    messagesInPool.remove(content);
+                    pendingMessages.remove(pendingKey);
+                    messagesInPool.remove(pendingKey);
                     for (int i = messages.size() - 1; i >= 0; i--) {
                         Message msg = messages.get(i);
-                        if (msg.isPending() && content.equals(msg.getContent())) {
+                        if (msg.isPending() && pendingKey.equals(
+                                buildPendingKey(msg.getContent(), msg.getImages()))) {
                             messages.remove(i);
                             break;
                         }
@@ -2735,6 +2802,142 @@ public class ChatActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    /**
+     * 待确认消息的键
+     *
+     * 文本消息仍是纯 content（与服务端回传的 content 一一对应）；
+     * 带图消息追加图片引用路径，避免纯图轮次（content 为空）互相碰撞。
+     */
+    private static String buildPendingKey(String content, List<ImageRef> images) {
+        String text = content != null ? content : "";
+        if (images == null || images.isEmpty()) return text;
+        return text + "\u0000" + ImageRef.joinPaths(images);
+    }
+
+    /**
+     * 单张图片上传成功：累积为待发送附件引用
+     *
+     * 服务端 POST / 只接受已上传到会话目录的本地路径引用（远程 URL 会被拒绝），
+     * 所以上传接口返回的 path 必须保留下来，等用户点发送时随 images 一起提交。
+     */
+    private void onImageUploaded(String relativePath, String mediaType) {
+        if (relativePath == null || relativePath.isEmpty()) return;
+        for (ImageRef existing : pendingImages) {
+            if (relativePath.equals(existing.getPath())) {
+                // 同一路径重复上传：保留一份，避免 images 里出现重复引用
+                return;
+            }
+        }
+        pendingImages.add(new ImageRef(relativePath, mediaType));
+        renderAttachments();
+        updateButtonAppearance();
+    }
+
+    /**
+     * 接收外部带入的待发送图片（ShareActivity 上传完成后跳转 / 复用本页）
+     *
+     * path 已在服务端落盘，直接进待发送附件列表；
+     * mime 数组按同一下标补齐（缺项时留空即可，服务端只读 path）。
+     */
+    private void restorePendingImagesFromIntent(Intent intent) {
+        if (intent == null) return;
+        ArrayList<String> paths = intent.getStringArrayListExtra(EXTRA_PENDING_IMAGES);
+        if (paths == null || paths.isEmpty()) return;
+        ArrayList<String> mimes = intent.getStringArrayListExtra(EXTRA_PENDING_IMAGE_MIMES);
+
+        for (int i = 0; i < paths.size(); i++) {
+            String path = paths.get(i);
+            if (path == null || path.isEmpty()) continue;
+            String mime = (mimes != null && i < mimes.size()) ? mimes.get(i) : null;
+            onImageUploaded(path, mime);
+        }
+        intent.removeExtra(EXTRA_PENDING_IMAGES);
+        intent.removeExtra(EXTRA_PENDING_IMAGE_MIMES);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // ShareActivity 用 CLEAR_TOP|SINGLE_TOP 跳转过来，本页可能被复用而不是新建：
+        // 此时要接住它带来的图片引用，否则分享的图片到不了待发送列表
+        if (intent != null) {
+            String newSessionId = intent.getStringExtra(EXTRA_SESSION_ID);
+            if (newSessionId != null && !newSessionId.isEmpty()
+                    && !newSessionId.equals(currentSessionId)) {
+                // 会话不同：重新走一遍加载流程
+                recreate();
+                return;
+            }
+            restorePendingImagesFromIntent(intent);
+        }
+    }
+
+    /**
+     * 清空待发送图片（发送成功后 / 会话被清空 / 页面销毁）
+     */
+    private void clearPendingImages() {
+        if (pendingImages.isEmpty()) {
+            renderAttachments();
+            return;
+        }
+        pendingImages.clear();
+        renderAttachments();
+        updateButtonAppearance();
+    }
+
+    /**
+     * 重绘输入框上方的附件条
+     *
+     * 无附件时整条 GONE，输入区高度与之前完全一致；
+     * 每张图一个可点删除的 chip（显示文件名），多张时横向滚动。
+     */
+    private void renderAttachments() {
+        if (hsAttachments == null || llAttachments == null) return;
+        llAttachments.removeAllViews();
+
+        if (pendingImages.isEmpty()) {
+            hsAttachments.setVisibility(View.GONE);
+            return;
+        }
+
+        float density = getResources().getDisplayMetrics().density;
+        int padH = (int) (8 * density);
+        int padV = (int) (4 * density);
+        int marginEnd = (int) (6 * density);
+
+        for (int i = 0; i < pendingImages.size(); i++) {
+            final ImageRef ref = pendingImages.get(i);
+            TextView chip = new TextView(this);
+            String name = ref.getFileName();
+            if (name == null || name.isEmpty()) {
+                name = ref.getPath();
+            }
+            chip.setText(getString(R.string.attachment_chip_format, name));
+            chip.setTextSize(12);
+            chip.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            chip.setBackgroundResource(R.drawable.account_tag_bg);
+            chip.setPadding(padH, padV, padH, padV);
+            chip.setSingleLine(true);
+            chip.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            chip.setContentDescription(getString(R.string.attachment_remove));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(marginEnd);
+            chip.setLayoutParams(lp);
+
+            chip.setOnClickListener(v -> {
+                pendingImages.remove(ref);
+                renderAttachments();
+                updateButtonAppearance();
+            });
+
+            llAttachments.addView(chip);
+        }
+        hsAttachments.setVisibility(View.VISIBLE);
     }
     
     /**
@@ -2852,7 +3055,9 @@ public class ChatActivity extends AppCompatActivity {
             btnSend.setBackgroundResource(R.drawable.listening_button_bg);
         } else {
             String content = etMessage.getText().toString().trim();
-            if (!content.isEmpty()) {
+            // 有待发送图片时按钮也必须是"发送"：纯图轮次的输入框可以空着，
+            // 若只看输入框文本会一直显示麦克风，用户无法把图片发出去
+            if (!content.isEmpty() || !pendingImages.isEmpty()) {
                 btnSend.setImageResource(R.drawable.ic_send);
                 btnSend.setBackgroundResource(R.drawable.send_button_bg);
             } else {
@@ -2879,6 +3084,8 @@ public class ChatActivity extends AppCompatActivity {
                             processedServerMessageCount = 0;
                             currentSince = 0;
                             totalMessageCount = 0;
+                            // 会话已清空：待发送的图片引用同样失效（服务端文件已不在会话目录）
+                            clearPendingImages();
                             // 会话已清空：SSE 尾部未完成内容同样失效
                             clearStreamBuffer();
                             adapter.notifyDataSetChangedWithUpdate();

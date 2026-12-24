@@ -4,10 +4,11 @@ import java.util.List;
 
 /**
  * 聊天消息数据模型
- * 包含 role、content、reasoning_content、error、notice、created、tool_calls 和 tool_call_state 字段
+ * 包含 role、content、reasoning_content、error、notice、created、tool_calls、images 和 tool_call_state 字段
  * 
  * 消息类型：
  * - 正常消息：有 role 和 content
+ * - 带图消息：images 非空（content 可以为空 —— 服务端 POST / 允许空 content + images）
  * - 思考消息：有 role=assistant 和 reasoning_content（thinking 模型）
  * - 错误消息：有 error 字段（无 role 或 role 为空）
  * - 通知消息：有 notice 字段（UI-only，无 role，如 API key 轮换提示）
@@ -23,6 +24,7 @@ public class ChatMessage {
     public String notice;   // UI-only 通知字段（无 role，不发送给模型）
     public long created;
     public List<ToolCall> toolCalls;  // 工具调用（AI 调用工具时）
+    public List<ImageRef> images;     // 图片引用（{path, media_type}，仅路径引用，不是 base64）
     public ToolCallState toolCallState;  // 工具状态（工具结果消息）
     public String toolCallId;  // tool 消息引用的 tool_call.id（顶层 tool_call_id）
     public int rawIndex = -1;  // 在 API 原始响应中的位置（0-based），用于计算正确的 serverIndex
@@ -37,6 +39,7 @@ public class ChatMessage {
         this.notice = null;
         this.created = created;
         this.toolCalls = null;
+        this.images = null;
         this.toolCallState = null;
         this.toolCallId = null;
         this.onComplete = false;
@@ -54,6 +57,7 @@ public class ChatMessage {
         this.notice = null;
         this.created = created;
         this.toolCalls = null;
+        this.images = null;
         this.toolCallState = null;
         this.toolCallId = null;
         this.onComplete = false;
@@ -71,6 +75,7 @@ public class ChatMessage {
         this.notice = null;
         this.created = created;
         this.toolCalls = toolCalls;
+        this.images = null;
         this.toolCallState = null;
         this.toolCallId = null;
         this.onComplete = false;
@@ -166,11 +171,22 @@ public class ChatMessage {
     }
     
     /**
-     * 是否有可显示的内容（content、reasoning_content、error 或 notice）
+     * 是否有图片引用（服务端 allowed_path 内的本地路径）
+     */
+    public boolean hasImages() {
+        return images != null && !images.isEmpty();
+    }
+    
+    /**
+     * 是否有可显示的内容（content、reasoning_content、images、error 或 notice）
+     *
+     * 纯图片消息（content 为空 + images 非空）必须算作可显示，
+     * 否则服务端返回的带图 user 消息会在解析阶段被丢掉。
      */
     public boolean hasDisplayableContent() {
         return (content != null && !content.isEmpty())
             || hasReasoningContent()
+            || hasImages()
             || isError()
             || hasNotice();
     }

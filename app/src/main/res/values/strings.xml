@@ -155,6 +155,11 @@
     <string name="upload_default_dir_failed">设置默认上传路径失败</string>
     <string name="upload_current_default_dir">当前默认: %s</string>
 
+    <!-- 待发送图片附件（输入框上方，上传成功后累积，随 POST / 的 images 发送） -->
+    <string name="attachment_remove">移除图片</string>
+    <string name="attachment_uploading">图片仍在上传，请稍候再发送</string>
+    <string name="attachment_chip_format">%1$s ✕</string>
+
     <!-- Message actions -->
     <string name="copy">复制</string>
     <string name="select_text">选择文本</string>

@@ -8,17 +8,22 @@ import java.util.List;
  * 存储完整的消息信息，包括原始 role 类型
  * 
  * 支持的消息类型：
- * - user: 用户消息
+ * - user: 用户消息（可带图片引用 images）
  * - assistant: AI 消息（可能包含 tool_calls，可能包含 reasoning_content 思考过程）
  * - tool: 工具执行结果
  * - error: 错误消息
  * - notice: UI-only 通知消息（服务端提示，如 API key 轮换，不发送给模型）
  * 
  * 显示过滤规则：
- * - 只显示 content 不为空的消息，或 reasoning_content 不为空，或 tool_calls 不为空
+ * - 只显示 content 不为空的消息，或 reasoning_content 不为空，
+ *   或 images 不为空（纯图消息 content 可以为空），或 tool_calls 不为空
  * - tool 消息单独显示
  * - 错误消息特殊显示
  * - 通知消息居中提示样式显示
+ *
+ * 图片引用（images）：
+ * 服务端只保存路径引用（{path, media_type}），不含 base64 数据；
+ * 发送前必须先 POST /session/{id}/upload 上传，再把返回的 path 放进 images。
  *
  * 流式标记（streaming）：
  * 通过 SSE（GET /sessions/{id}/stream）收到的未完成内容不属于会话历史，
@@ -49,6 +54,9 @@ public class Message {
     // thinking 模型的思考过程（reasoning_content），与正文 content 分开显示
     private String reasoningContent;
 
+    // 图片引用（{path, media_type}，服务端只存路径，不含 base64）
+    private List<ImageRef> images;
+
     // Tool calls 支持
     private List<ToolCall> toolCalls;  // assistant 消息中的工具调用请求
     private String toolCallId;                   // tool 消息关联的工具调用 ID
@@ -75,6 +83,7 @@ public class Message {
         this.error = null;
         this.notice = null;
         this.reasoningContent = null;
+        this.images = null;
         this.toolCalls = null;
         this.toolCallId = null;
         this.toolName = null;
@@ -96,6 +105,7 @@ public class Message {
         this.error = null;
         this.notice = null;
         this.reasoningContent = null;
+        this.images = null;
         this.toolCalls = null;
         this.toolCallId = null;
         this.toolName = null;
@@ -117,6 +127,7 @@ public class Message {
         this.isPending = false;
         this.notice = null;
         this.reasoningContent = null;
+        this.images = null;
         this.toolCalls = null;
         this.toolCallId = null;
         this.toolName = null;
@@ -138,6 +149,7 @@ public class Message {
         this.error = null;
         this.notice = null;
         this.reasoningContent = null;
+        this.images = null;
         this.toolCalls = null;
         this.toolCallId = null;
         this.toolName = null;
@@ -298,6 +310,27 @@ public class Message {
     public boolean hasReasoning() {
         return reasoningContent != null && !reasoningContent.trim().isEmpty();
     }
+
+    /**
+     * 获取图片引用列表（{path, media_type}，服务端只保存路径）
+     */
+    public List<ImageRef> getImages() {
+        return images;
+    }
+
+    /**
+     * 设置图片引用列表
+     */
+    public void setImages(List<ImageRef> images) {
+        this.images = images;
+    }
+
+    /**
+     * 是否有图片引用
+     */
+    public boolean hasImages() {
+        return images != null && !images.isEmpty();
+    }
     
     /**
      * 获取 tool_calls
@@ -391,7 +424,8 @@ public class Message {
      * 原地修改无法触发内容变化检测，必须替换为新对象。
      *
      * 注意：所有字段都必须复制，否则替换对象会导致内容丢失
-     * （尤其 reasoningContent：漏了它思考过程会凭空消失）。
+     * （尤其 reasoningContent：漏了它思考过程会凭空消失；
+     * images：漏了它带图消息的气泡在用量归属后图片就没了）。
      */
     public Message copyWithUsage(MessageUsage usage) {
         Message copy = new Message(this.content, this.role, this.created);
@@ -401,6 +435,7 @@ public class Message {
         copy.notice = this.notice;
         copy.serverIndex = this.serverIndex;
         copy.reasoningContent = this.reasoningContent;
+        copy.images = this.images;
         copy.toolCalls = this.toolCalls;
         copy.toolCallId = this.toolCallId;
         copy.toolName = this.toolName;
@@ -420,6 +455,7 @@ public class Message {
      * - 或者是 tool 消息
      * - 或者有 tool_calls（assistant 消息）
      * - 或者有 reasoning_content（thinking 模型纯思考阶段，content 为空）
+     * - 或者有 images（纯图片消息，content 可以为空）
      */
     public boolean shouldDisplay() {
         // 错误消息需要显示
@@ -444,6 +480,12 @@ public class Message {
         
         // assistant 消息：有思考过程就显示（纯思考阶段 content 为空）
         if (isAssistant() && hasReasoning()) {
+            return true;
+        }
+
+        // 有图片引用就显示：服务端 POST / 允许空 content + images，
+        // 这类纯图消息的 content 是空字符串，不能按 content 判空丢弃
+        if (hasImages()) {
             return true;
         }
         

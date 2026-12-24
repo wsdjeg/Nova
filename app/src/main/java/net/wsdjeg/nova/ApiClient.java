@@ -367,7 +367,7 @@ public class ApiClient {
     // ===== ChatApi =====
 
     public void sendMessage(String sessionId, String content, ApiCallback callback) {
-        chatApi.sendMessage(sessionId, content, callback);
+        chatApi.sendMessage(sessionId, content, null, callback);
     }
 
     public void sendMessage(String content, ApiCallback callback) {
@@ -375,7 +375,19 @@ public class ApiClient {
     }
 
     public void sendMessage(String sessionId, String content, MessageCallback callback) {
-        chatApi.sendMessage(sessionId, content, callback);
+        chatApi.sendMessage(sessionId, content, null, callback);
+    }
+
+    /**
+     * 发送带图片引用的消息
+     * API 端点: POST / （请求体附带 images: [{ "path": "..." }]）
+     *
+     * 图片必须先经 POST /session/:id/upload 上传，path 用上传返回的相对路径；
+     * content 可以为空（纯图片轮次），但 content 与 images 不能同时为空。
+     */
+    public void sendMessage(String sessionId, String content, java.util.List<ImageRef> images,
+                            MessageCallback callback) {
+        chatApi.sendMessage(sessionId, content, images, callback);
     }
 
     // ===== StreamSubscription (SSE) =====

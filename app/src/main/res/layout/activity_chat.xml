@@ -328,49 +328,75 @@
 
 
     <!-- Input Area Container -->
-    <RelativeLayout
+    <LinearLayout
         android:id="@+id/inputArea"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
+        android:orientation="vertical"
         android:padding="8dp"
         android:background="@color/input_area_bg">
 
-        <!-- EditText Input -->
-        <EditText
-            android:id="@+id/et_message"
+        <!-- 待发送图片附件条：上传成功才出现（服务端 POST / 只认已上传的本地路径）。
+             纯图轮次允许 content 为空，所以附件条单独占一行、输入框仍可空着。
+             使用 HorizontalScrollView 包裹，多张图横向滚动，无附件时整条 GONE。 -->
+        <HorizontalScrollView
+            android:id="@+id/hs_attachments"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_toStartOf="@id/btn_send"
-            android:layout_marginEnd="8dp"
-            android:minHeight="44dp"
-            android:maxHeight="100dp"
-            android:background="@drawable/input_bg"
-            android:hint="@string/type_message"
-            android:textSize="14sp"
-            android:inputType="textMultiLine|textCapSentences"
-            android:maxLines="4"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:gravity="center_vertical"
-            android:scrollbars="vertical"
-            android:importantForAutofill="no" />
+            android:layout_marginBottom="6dp"
+            android:scrollbars="none"
+            android:visibility="gone">
 
-        <!-- Combined Button: Mic / Send / Stop -->
-        <ImageButton
-            android:id="@+id/btn_send"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:layout_alignParentEnd="true"
-            android:layout_alignBottom="@id/et_message"
-            android:src="@drawable/ic_mic"
-            android:background="@drawable/mic_button_bg"
-            android:contentDescription="@string/send"
-            android:scaleType="centerInside"
-            app:backgroundTint="@null" />
-    </RelativeLayout>
+            <LinearLayout
+                android:id="@+id/ll_attachments"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <!-- 输入行：输入框 + 发送/麦克风/停止按钮 -->
+        <RelativeLayout
+            android:id="@+id/ll_input_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <!-- EditText Input -->
+            <EditText
+                android:id="@+id/et_message"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_toStartOf="@id/btn_send"
+                android:layout_marginEnd="8dp"
+                android:minHeight="44dp"
+                android:maxHeight="100dp"
+                android:background="@drawable/input_bg"
+                android:hint="@string/type_message"
+                android:textSize="14sp"
+                android:inputType="textMultiLine|textCapSentences"
+                android:maxLines="4"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:gravity="center_vertical"
+                android:scrollbars="vertical"
+                android:importantForAutofill="no" />
+
+            <!-- Combined Button: Mic / Send / Stop -->
+            <ImageButton
+                android:id="@+id/btn_send"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_alignParentEnd="true"
+                android:layout_alignBottom="@id/et_message"
+                android:src="@drawable/ic_mic"
+                android:background="@drawable/mic_button_bg"
+                android:contentDescription="@string/send"
+                android:scaleType="centerInside"
+                app:backgroundTint="@null" />
+        </RelativeLayout>
+    </LinearLayout>
 
     <!-- Skills Autocomplete Popup
          Root-level floating layer: anchored above inputArea, drawn over rv_messages.
