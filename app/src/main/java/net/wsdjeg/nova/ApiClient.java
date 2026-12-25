@@ -3,6 +3,7 @@ package net.wsdjeg.nova;
 import java.util.List;
 import java.util.Map;
 import net.wsdjeg.nova.api.ApiConfig;
+import net.wsdjeg.nova.api.AsrApi;
 import net.wsdjeg.nova.api.BridgeApi;
 import net.wsdjeg.nova.api.ChatApi;
 import net.wsdjeg.nova.api.FileApi;
@@ -38,6 +39,7 @@ import net.wsdjeg.nova.api.WeChatApi;
  * - LarkApi           飞书用户授权（登录状态 / 提交 code / 清除授权）
  * - BridgeApi         集成桥接
  * - QuotaApi          订阅配额快照（GET /quota）
+ * - AsrApi            服务端语音识别（POST /asr，上传 WAV 取回文本）
  * - StreamSubscription SSE 订阅（GET /sessions/{id}/stream）
  *
  * 支持多账号：可以指定 baseUrl 和 apiKey，或使用 SettingsManager 的默认设置
@@ -58,6 +60,7 @@ public class ApiClient {
     private final LarkApi larkApi;
     private final BridgeApi bridgeApi;
     private final QuotaApi quotaApi;
+    private final AsrApi asrApi;
     private final FileApi fileApi;
     private String sessionId;
 
@@ -323,6 +326,19 @@ public class ApiClient {
         void onError(String error);
     }
 
+    /**
+     * 服务端语音识别的回调接口
+     * 用于 POST /asr API
+     *
+     * 失败时带回 HTTP 状态码，调用方据此分流：
+     * 404（旧版服务端没有该端点）静默回退本地识别，503（引擎 / 模型不可用）
+     * 把服务端 error 文案原样给用户，AsrApi.NETWORK_ERROR 表示网络异常。
+     */
+    public interface AsrCallback {
+        void onSuccess(AsrResult result);
+        void onError(int httpCode, String error);
+    }
+
     public ApiClient(SettingsManager settingsManager) {
         this.config = new ApiConfig(settingsManager);
         this.chatApi = new ChatApi(config);
@@ -339,6 +355,7 @@ public class ApiClient {
         this.larkApi = new LarkApi(config);
         this.bridgeApi = new BridgeApi(config);
         this.quotaApi = new QuotaApi(config);
+        this.asrApi = new AsrApi(config);
         this.fileApi = new FileApi(config);
     }
 
@@ -358,6 +375,7 @@ public class ApiClient {
         this.larkApi = new LarkApi(config);
         this.bridgeApi = new BridgeApi(config);
         this.quotaApi = new QuotaApi(config);
+        this.asrApi = new AsrApi(config);
         this.fileApi = new FileApi(config);
     }
 
@@ -563,6 +581,27 @@ public class ApiClient {
      */
     public void getQuota(String provider, boolean force, QuotaCallback callback) {
         quotaApi.getQuota(provider, force, callback);
+    }
+
+    // ===== AsrApi =====
+
+    /**
+     * 服务端语音识别
+     * API 端点: POST /asr
+     *
+     * 手机只负责录音（{@link ChatVoiceRecorder}），识别跑在 chat.nvim。
+     * 上传的是完整 WAV 字节（16kHz / mono / 16bit PCM）。
+     *
+     * 失败回调带 HTTP 状态码：
+     * - 404：旧版服务端没有该端点 —— 调用方静默回退本地 Vosk / 系统识别
+     * - 503：识别引擎 / 模型不可用 —— 把服务端 error 文案弹给用户
+     * - {@link AsrApi#NETWORK_ERROR}：网络异常（拿不到状态码）
+     *
+     * @param wav      含 44 字节 RIFF 头的 WAV 字节
+     * @param language 语言提示（"zh" / "en"）；null 或空串用服务端默认
+     */
+    public void transcribe(byte[] wav, String language, AsrCallback callback) {
+        asrApi.transcribe(wav, language, callback);
     }
 
     // ===== TrashApi =====

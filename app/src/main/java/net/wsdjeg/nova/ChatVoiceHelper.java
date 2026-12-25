@@ -13,14 +13,47 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 
+import net.wsdjeg.nova.api.AsrApi;
+
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 语音识别辅助类
- * 从 ChatActivity 提取，负责 Vosk 离线识别和系统语音识别的切换管理
+ * 从 ChatActivity 提取，负责语音输入的全链路（录音 / 上传 / 回退）
+ *
+ * 两条路，优先服务端：
+ *
+ * 1. 服务端识别（POST /asr）：
+ *    麦克风 -> {@link ChatVoiceRecorder} 录 16kHz/mono/16bit PCM -> 封 WAV ->
+ *    ApiClient#transcribe -> 服务端返回 text -> VoiceTextNormalizer 归一化 ->
+ *    追加到输入框。录音上限 60s 自动结束并上传。
+ *
+ * 2. 本地回退（Vosk 离线模型 → Android 系统 RecognizerIntent）：
+ *    - 服务端不支持（404，旧版 chat.nvim 没有 /asr）：记入
+ *      {@link #UNSUPPORTED_ASR_SERVERS}（按 baseUrl，进程级），本次**静默**
+ *      回退本地识别，之后该服务器直接走本地，不再白传一次音频；
+ *    - 引擎/模型不可用（503）等带状态码的错误：把服务端 error 文案弹给用户，
+ *      不回退（服务端是醒着的，只是没配引擎，静默降级会掩盖配置问题）；
+ *    - Vosk 模型未就绪 / 不可用：走系统 RecognizerIntent（与历史行为一致）。
+ *
+ * 按钮状态协作：录音与等待识别结果期间都算 isListening()，这样
+ * ChatActivity 的 setButtonStateSending/Normal 守卫不会把 LISTENING 覆盖掉，
+ * 发送按钮保持脉动样式，用户再点一次就停止录音并提交识别。
  */
 public class ChatVoiceHelper {
     private static final String TAG = "ChatVoiceHelper";
+
+    /**
+     * 已确认没有 POST /asr 的服务端（按 baseUrl 记录，只在内存里）
+     *
+     * 404 是"旧版服务端没有这个端点"，不是错误；记住它让后续语音输入直接
+     * 走本地识别，省掉一次必然失败的录音上传。
+     */
+    private static final Set<String> UNSUPPORTED_ASR_SERVERS =
+            Collections.synchronizedSet(new HashSet<>());
 
     public interface VoiceCallback {
         EditText getEditText();
@@ -33,6 +66,19 @@ public class ChatVoiceHelper {
     private final AppCompatActivity activity;
     private final VoiceCallback callback;
 
+    /** 服务端语音识别用的 API 客户端（由 ChatActivity 注入） */
+    private ApiClient apiClient;
+
+    // ==================== 服务端识别状态 ====================
+    private ChatVoiceRecorder recorder;
+    private boolean remoteListening = false;
+    private boolean remoteUploading = false;
+    /** 请求序号：取消 / 重新开始后让在途的识别结果作废 */
+    private int remoteSeq = 0;
+    /** 记住 requestCode：服务端返回 404 回退本地识别时要用它启动系统识别 */
+    private int lastRequestCodeVoiceInput = 0;
+
+    // ==================== 本地 Vosk 回退状态 ====================
     private VoskSpeechRecognizer voskRecognizer;
     private boolean isVoskListening = false;
     private String voskBaseText = "";
@@ -43,12 +89,22 @@ public class ChatVoiceHelper {
         this.callback = callback;
     }
 
-    public boolean isListening() {
-        return isVoskListening;
+    /** 注入当前账号的 API 客户端（服务端语音识别用；null 时直接走本地） */
+    public void setApiClient(ApiClient client) {
+        this.apiClient = client;
     }
 
     /**
-     * 初始化 Vosk 离线语音识别
+     * 是否正在语音输入流程中（录音中 或 等待服务端识别结果）
+     *
+     * ChatActivity 用它守住发送/停止的按钮状态：为 true 时不覆盖 LISTENING。
+     */
+    public boolean isListening() {
+        return remoteListening || remoteUploading || isVoskListening;
+    }
+
+    /**
+     * 初始化本地 Vosk 离线语音识别（模型异步加载）
      */
     public void init() {
         try {
@@ -134,9 +190,14 @@ public class ChatVoiceHelper {
     }
 
     /**
-     * 优先使用 Vosk 离线识别，不可用时回退到 Android 系统语音识别
+     * 语音输入入口：优先服务端识别，服务端不支持时回退本地方案
+     *
+     * @param requestCodeVoiceInput  系统语音识别（RecognizerIntent）的 requestCode
+     * @param requestCodePermission  麦克风权限请求的 requestCode
      */
     public void startVoiceInput(int requestCodeVoiceInput, int requestCodePermission) {
+        this.lastRequestCodeVoiceInput = requestCodeVoiceInput;
+
         if (ActivityCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(activity,
@@ -145,6 +206,187 @@ public class ChatVoiceHelper {
             return;
         }
 
+        if (canUseRemoteAsr()) {
+            startRemoteAsr();
+            return;
+        }
+        startLocalVoiceInput();
+    }
+
+    /**
+     * 处理权限请求结果（在 Activity.onRequestPermissionsResult 中调用）
+     */
+    public boolean handlePermissionResult(int requestCode, int[] grantResults,
+                                          int expectedCode, int requestCodeVoiceInput,
+                                          int requestCodePermission) {
+        if (requestCode == expectedCode) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startVoiceInput(requestCodeVoiceInput, requestCodePermission);
+            } else {
+                Toast.makeText(activity,
+                        activity.getString(R.string.need_mic_permission),
+                        Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // ==================== 服务端识别（POST /asr） ====================
+
+    /** 当前账号的服务端是否支持 /asr（未注入客户端 / 未配置 / 已确认 404 时为 false） */
+    private boolean canUseRemoteAsr() {
+        if (apiClient == null || !apiClient.hasValidSettings()) return false;
+        String baseUrl = apiClient.getBaseUrl();
+        return baseUrl != null && !baseUrl.isEmpty()
+                && !UNSUPPORTED_ASR_SERVERS.contains(baseUrl);
+    }
+
+    /** 开始本地录音（16kHz/mono/16bit PCM），结束后封 WAV 上传识别 */
+    private void startRemoteAsr() {
+        if (remoteListening || remoteUploading) return;
+
+        final int seq = ++remoteSeq;
+        recorder = new ChatVoiceRecorder();
+        boolean started = recorder.start(new ChatVoiceRecorder.Listener() {
+            @Override
+            public void onRecordingCapReached() {
+                // 录音到上限：自动结束并上传，用户不用再点
+                activity.runOnUiThread(() -> {
+                    if (seq == remoteSeq) finishRemoteRecording();
+                });
+            }
+
+            @Override
+            public void onRecordingError(String error) {
+                activity.runOnUiThread(() -> {
+                    if (seq != remoteSeq) return;
+                    Log.e(TAG, "Remote recording failed: " + error);
+                    recorder = null;
+                    remoteListening = false;
+                    stopListeningPulse();
+                    restoreButtonState();
+                    Toast.makeText(activity,
+                            activity.getString(R.string.voice_recognize_failed, error),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+
+        if (!started) {
+            recorder = null;
+            Toast.makeText(activity,
+                    activity.getString(R.string.voice_start_failed, "AudioRecord unavailable"),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        remoteListening = true;
+        callback.onButtonStateChanged(ChatActivity.STATE_LISTENING);
+        callback.onUpdateButtonAppearance();
+        startListeningPulse();
+    }
+
+    /**
+     * 结束录音 -> WAV -> POST /asr
+     *
+     * 没录到任何样本（只有 44 字节 WAV 头）时不上传，直接提示并复位。
+     */
+    private void finishRemoteRecording() {
+        if (!remoteListening || recorder == null) return;
+        remoteListening = false;
+
+        byte[] wav = recorder.stop();
+        recorder = null;
+
+        if (wav == null || wav.length <= ChatVoiceRecorder.WAV_HEADER_SIZE) {
+            stopListeningPulse();
+            restoreButtonState();
+            Toast.makeText(activity,
+                    activity.getString(R.string.voice_asr_no_speech),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        remoteUploading = true;
+        final int seq = remoteSeq;
+        Toast.makeText(activity,
+                activity.getString(R.string.voice_asr_recognizing),
+                Toast.LENGTH_SHORT).show();
+
+        apiClient.transcribe(wav, asrLanguage(), new ApiClient.AsrCallback() {
+            @Override
+            public void onSuccess(AsrResult result) {
+                activity.runOnUiThread(() -> {
+                    if (seq != remoteSeq) return;
+                    remoteUploading = false;
+                    stopListeningPulse();
+                    restoreButtonState();
+
+                    String text = VoiceTextNormalizer.normalizeFinal(result.getText());
+                    if (text.isEmpty()) {
+                        Toast.makeText(activity,
+                                activity.getString(R.string.voice_asr_no_speech),
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    appendRecognizedText(text);
+                });
+            }
+
+            @Override
+            public void onError(int httpCode, String error) {
+                activity.runOnUiThread(() -> {
+                    if (seq != remoteSeq) return;
+                    remoteUploading = false;
+                    stopListeningPulse();
+                    restoreButtonState();
+
+                    if (httpCode == AsrApi.HTTP_NOT_IMPLEMENTED) {
+                        // 404 = 旧版服务端没有 POST /asr：不是错误，记住并静默回退本地
+                        String baseUrl = apiClient != null ? apiClient.getBaseUrl() : null;
+                        if (baseUrl != null && !baseUrl.isEmpty()) {
+                            UNSUPPORTED_ASR_SERVERS.add(baseUrl);
+                        }
+                        Log.i(TAG, "Server has no POST /asr, falling back to local recognition");
+                        startLocalVoiceInput();
+                        return;
+                    }
+
+                    // 503（引擎/模型不可用）等：把服务端的 error 文案原样弹给用户
+                    Toast.makeText(activity,
+                            activity.getString(R.string.voice_recognize_failed, error),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    /** 识别出的文本按两侧字符插空格并接到输入框现有内容之后 */
+    private void appendRecognizedText(String text) {
+        EditText edit = callback.getEditText();
+        if (edit == null) return;
+        String current = edit.getText().toString().trim();
+        edit.setText(VoiceTextNormalizer.join(current, text));
+        edit.setSelection(edit.length());
+        edit.requestFocus();
+    }
+
+    /** 服务端识别语言提示：只报 zh / en，其它语言用服务端默认 */
+    private static String asrLanguage() {
+        String lang = Locale.getDefault().getLanguage();
+        if ("zh".equals(lang) || "en".equals(lang)) {
+            return lang;
+        }
+        return null;
+    }
+
+    // ==================== 本地回退（Vosk / 系统识别） ====================
+
+    /**
+     * 本地识别：Vosk 离线模型可用时直接听，模型未就绪/缺失时走系统识别
+     */
+    private void startLocalVoiceInput() {
         if (voskRecognizer != null && voskRecognizer.isModelReady()) {
             startVoskListening();
             return;
@@ -169,7 +411,7 @@ public class ChatVoiceHelper {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
         intent.putExtra(RecognizerIntent.EXTRA_PROMPT, activity.getString(R.string.speak));
         try {
-            activity.startActivityForResult(intent, requestCodeVoiceInput);
+            activity.startActivityForResult(intent, lastRequestCodeVoiceInput);
         } catch (ActivityNotFoundException e) {
             Toast.makeText(activity,
                     activity.getString(R.string.no_speech_engine),
@@ -179,25 +421,6 @@ public class ChatVoiceHelper {
                     activity.getString(R.string.voice_start_failed, e.getMessage()),
                     Toast.LENGTH_SHORT).show();
         }
-    }
-
-    /**
-     * 处理权限请求结果（在 Activity.onRequestPermissionsResult 中调用）
-     */
-    public boolean handlePermissionResult(int requestCode, int[] grantResults,
-                                          int expectedCode, int requestCodeVoiceInput,
-                                          int requestCodePermission) {
-        if (requestCode == expectedCode) {
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startVoiceInput(requestCodeVoiceInput, requestCodePermission);
-            } else {
-                Toast.makeText(activity,
-                        activity.getString(R.string.need_mic_permission),
-                        Toast.LENGTH_SHORT).show();
-            }
-            return true;
-        }
-        return false;
     }
 
     private void startVoskListening() {
@@ -225,10 +448,22 @@ public class ChatVoiceHelper {
         }
     }
 
+    // ==================== 停止 / 取消 ====================
+
     /**
-     * 停止 Vosk 监听
+     * 停止当前语音输入
+     *
+     * 服务端链路：录音中 -> 结束录音并上传识别；等待识别结果时再点忽略
+     * （同一段录音不重复上传）。本地链路：停止 Vosk 监听。
      */
     public void stopListening() {
+        if (remoteListening) {
+            finishRemoteRecording();
+            return;
+        }
+        if (remoteUploading) {
+            return;
+        }
         if (voskRecognizer == null || !isVoskListening) return;
         try {
             voskRecognizer.stopListening();
@@ -237,14 +472,48 @@ public class ChatVoiceHelper {
         } finally {
             isVoskListening = false;
             voskBaseText = "";
-            if (callback.isInProgress()) {
-                callback.onButtonStateChanged(ChatActivity.STATE_SENDING);
-            } else {
-                callback.onButtonStateChanged(ChatActivity.STATE_NORMAL);
-            }
-            callback.onUpdateButtonAppearance();
+            restoreButtonState();
             stopListeningPulse();
         }
+    }
+
+    /**
+     * 取消服务端语音输入（录音中或等待识别结果）
+     *
+     * 在 Activity onPause 里调用：页面不可见时不该继续占着麦克风，也不该让
+     * 在途的识别结果回来改写输入框。本地 Vosk 监听不受影响（沿用旧行为）。
+     */
+    public void cancelRemoteListening() {
+        if (!remoteListening && !remoteUploading) return;
+        remoteSeq++;
+        remoteListening = false;
+        remoteUploading = false;
+        if (recorder != null) {
+            recorder.cancel();
+            recorder = null;
+        }
+        stopListeningPulse();
+        restoreButtonState();
+    }
+
+    /**
+     * 取消当前语音输入并丢弃已录数据（页面销毁时用，不上传）
+     *
+     * 会让在途的识别结果作废（remoteSeq 自增），避免结果回来改写输入框。
+     */
+    public void cancelListening() {
+        cancelRemoteListening();
+        if (isVoskListening) {
+            stopListening();
+        }
+    }
+
+    /** 收尾：按钮状态回到"请求中 -> 发送 / 空闲" */
+    private void restoreButtonState() {
+        callback.onButtonStateChanged(callback.isInProgress()
+                ? ChatActivity.STATE_SENDING
+                : ChatActivity.STATE_NORMAL);
+        callback.onUpdateButtonAppearance();
     }
 
     private void startListeningPulse() {
@@ -270,8 +539,8 @@ public class ChatVoiceHelper {
      * 销毁，释放资源（在 Activity.onDestroy 中调用）
      */
     public void destroy() {
+        cancelListening();
         stopListeningPulse();
-        stopListening();
         if (voskRecognizer != null) {
             voskRecognizer.destroy();
             voskRecognizer = null;

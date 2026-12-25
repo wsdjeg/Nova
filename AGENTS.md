@@ -20,7 +20,8 @@ app/src/main/java/net/wsdjeg/nova/
 ├── ChatActivity.java                 # Chat screen (in-session search, skills popup, token usage)
 ├── ChatUploadHelper.java             # Image upload helper (batch, progress)
 ├── SessionImageLoader.java           # Bubble image loader (local Uri / file endpoint + caches)
-├── ChatVoiceHelper.java              # Voice recognition helper (Vosk + system fallback)
+├── ChatVoiceHelper.java              # Voice input helper (server ASR -> local Vosk / system fallback)
+├── ChatVoiceRecorder.java            # Microphone capture -> WAV (POST /asr audio source)
 ├── ChatStreamHelper.java             # SSE buffer for the in-progress reply (content + reasoning + tool calls)
 ├── SessionSettingsActivity.java      # Session settings (title / provider / model / cwd / bridge / reasoning effort / quota)
 ├── SettingsActivity.java             # App settings (theme / language / session defaults) - no WeChat entry
@@ -36,6 +37,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── LarkLoginActivity.java            # Lark user authorization (per account, authorize_url + code)
 ├── api/                              # HTTP API modules (split from ApiClient, each under 500 lines)
 │   ├── ApiConfig.java                # Per-account base URL / API key holder
+│   ├── AsrApi.java                   # Server speech recognition (POST /asr, WAV in, text out)
 │   ├── BridgeApi.java                # Bridge / integration endpoints
 │   ├── ChatApi.java                  # Send message (POST /)
 │   ├── FileApi.java                  # Session file read (GET /session/:id/file, blocking)
@@ -53,6 +55,7 @@ app/src/main/java/net/wsdjeg/nova/
 │   ├── UsageStatsApi.java            # Usage stats query / clear
 │   └── WeChatApi.java                # WeChat login status / credentials
 ├── ApiClient.java                    # HTTP API facade (delegates to api/ modules)
+├── AsrResult.java                    # POST /asr result (text / language / durationMs)
 ├── SettingsManager.java              # Settings management (+ per-account provider display-name cache)
 ├── SessionManager.java               # Session management (persists reasoning_effort)
 ├── AccountManager.java               # Account management
@@ -645,6 +648,62 @@ Rules to keep when touching this code path:
 - `shutdown()` runs in `ChatActivity#onDestroy`: it stops the executor and drops
   the memory cache, but keeps the disk cache (next launch still hits it).
 
+### Server-Side Speech Recognition (`POST /asr`)
+
+Voice input runs on the **server** (chat.nvim) and the phone only records. The
+audio source is our own `AudioRecord` capture, because Vosk's `SpeechService`
+owns the microphone itself and never exposes raw PCM:
+
+```
+ChatVoiceHelper#startVoiceInput ─► permission ok?
+    ├─ canUseRemoteAsr() ─► ChatVoiceRecorder: AudioRecord 16kHz/mono/16bit PCM
+    │                         stop() -> WAV (44-byte RIFF header)
+    │                       AsrApi#transcribe -> POST /asr (raw WAV body)
+    │                         200  { text, language, duration_ms }
+    │                         404  no such endpoint  -> remember + fall back, silently
+    │                         503  engine/model down -> show the server's error text
+    └─ otherwise ─► local Vosk (model ready) / system RecognizerIntent
+```
+
+Server contract (implemented in chat.nvim, Nova only consumes it):
+`POST /asr`, `X-API-Key`, `Content-Type: audio/wav`, optional `?language=zh|en`,
+raw WAV body; `200 {text, language, duration_ms}` (`text:""` is still a 200),
+`400` empty/unparsable, `401` bad key, `413` over the size limit, `415`
+unsupported container, `503` engine/model unavailable.
+
+Rules to keep when touching this code path:
+
+- **404 is not an error.** It means "this server predates `/asr`": record the
+  `baseUrl` in `ChatVoiceHelper#UNSUPPORTED_ASR_SERVERS` (process-wide, in-memory)
+  and fall back to local recognition for that attempt and every later one, so the
+  user does not re-upload audio to a server that will never accept it. `503` is
+  the opposite case - the server is alive but has no engine, so show its `error`
+  text verbatim and do **not** silently downgrade.
+- `AsrCallback` carries the HTTP status code (`AsrApi.NETWORK_ERROR` for network
+  failures) precisely so the two codes above stay distinguishable. Do not fold
+  every non-200 into a text-only error like the other `api/` modules do.
+- An empty capture never hits the network: `stop()` returns a 44-byte header-only
+  WAV (`ChatVoiceRecorder#WAV_HEADER_SIZE`) and the helper shows
+  `R.string.voice_asr_no_speech` instead of uploading.
+- The recording cap (`ChatVoiceRecorder#MAX_DURATION_MS`, 60 s) only notifies
+  `onRecordingCapReached()` from the capture thread; the helper hops to the UI
+  thread and calls `finishRemoteRecording()`. Do not stop the recorder from the
+  capture thread itself.
+- Recording **and** waiting for the reply both count as `isListening()`, so
+  `ChatActivity#setButtonStateSending/Normal` keep the LISTENING button while a
+  recognition is in flight. Tapping the button again during that wait is a no-op
+  (one recording must not be uploaded twice).
+- `onPause` calls `cancelRemoteListening()`: leaving the page must release the
+  microphone and must not let a late reply rewrite the input box. Every remote
+  callback compares `remoteSeq` (bumped by cancel / new start) and returns early
+  when stale.
+- Recognized text goes through `VoiceTextNormalizer.normalizeFinal()` and then
+  `join()` against the existing draft (same path as Vosk), so CJK spacing and the
+  trailing `。` stay identical whichever engine produced the text.
+- `AudioRecord` lifecycle: `stop()` joins the reader thread **before**
+  `releaseRecord()`, and the read loop holds the record in a local variable - the
+  field is nulled by the UI thread.
+
 ---
 
 ## Development Rules
@@ -917,7 +976,7 @@ When starting a new development cycle:
 - ic_quota_refresh.xml, ic_quota_updated.xml
 - ic_selector_arrow.xml
 - ic_trash_restore.xml, ic_trash_delete.xml
-- Other values: colors.xml, strings.xml, strings_chat.xml, themes.xml (values/), values-en/, values-night/
+- Other values: colors.xml, strings.xml, strings_chat.xml, strings_asr.xml, themes.xml (values/), values-en/, values-night/
 
 ---
 
@@ -951,4 +1010,9 @@ When starting a new development cycle:
    `GET /session/:id/file?path=` (`FileApi`) through `SessionImageLoader`, with the
    file-name chip as placeholder / fallback so a missing endpoint only degrades -
    see "Bubble Image Thumbnails" above.
+13. Voice input prefers the server (`POST /asr` through `AsrApi`), with
+   `ChatVoiceRecorder` capturing the WAV; `404` means the server has no such
+   endpoint and must silently fall back to local Vosk / system recognition, while
+   `503` shows the server's error text - see "Server-Side Speech Recognition"
+   above.
 

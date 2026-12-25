@@ -601,6 +601,8 @@ public class ChatActivity extends AppCompatActivity {
             @Override
             public void onUpdateButtonAppearance() { updateButtonAppearance(); }
         });
+        // 语音输入走服务端识别（POST /asr），服务端不支持（404）时自动回退本地 Vosk / 系统识别
+        voiceHelper.setApiClient(apiClient);
         voiceHelper.init();
         
         messages.add(new Message(getString(R.string.loading_messages), false));
@@ -1074,6 +1076,10 @@ public class ChatActivity extends AppCompatActivity {
         isAutoRefreshEnabled = false;
         stopAutoRefresh();
         stopStreamSubscription();
+        // 页面不可见时不该继续占着麦克风，也不该让在途的服务端识别结果回来改写输入框
+        if (voiceHelper != null) {
+            voiceHelper.cancelRemoteListening();
+        }
         saveDraft();
     }
     

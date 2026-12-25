@@ -1,0 +1,6 @@
+<resources>
+    <!-- Server-side speech recognition (POST /asr) -->
+    <string name="voice_asr_recognizing">Recognizing speech...</string>
+    <string name="voice_asr_no_speech">No speech recognized</string>
+</resources>
+
