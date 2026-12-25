@@ -69,9 +69,12 @@ public class ChatVoiceHelper {
 
                 @Override
                 public void onFinalResult(String text) {
-                    if (text != null && !text.trim().isEmpty()) {
+                    // 一句话结束：补齐句末标点再接到 base 后面，
+                    // 这样下一句接上来时两句之间有标点隔开
+                    String finalPart = VoiceTextNormalizer.normalizeFinal(text);
+                    if (!finalPart.isEmpty()) {
                         activity.runOnUiThread(() -> {
-                            voskBaseText += text.trim();
+                            voskBaseText = VoiceTextNormalizer.join(voskBaseText, finalPart);
                             callback.getEditText().setText(voskBaseText);
                             callback.getEditText().setSelection(callback.getEditText().length());
                         });
@@ -80,9 +83,13 @@ public class ChatVoiceHelper {
 
                 @Override
                 public void onPartialResult(String text) {
-                    if (text != null && !text.trim().isEmpty()) {
+                    // 实时结果不补标点（否则句末句号会在说话过程中反复出现 / 消失），
+                    // 只合并 CJK 之间的空格
+                    String partialPart = VoiceTextNormalizer.normalize(text);
+                    if (!partialPart.isEmpty()) {
                         activity.runOnUiThread(() -> {
-                            callback.getEditText().setText(voskBaseText + text.trim());
+                            callback.getEditText().setText(
+                                    VoiceTextNormalizer.join(voskBaseText, partialPart));
                             callback.getEditText().setSelection(callback.getEditText().length());
                         });
                     }
@@ -202,10 +209,9 @@ public class ChatVoiceHelper {
             return;
         }
         try {
+            // 已有草稿原样作为 base，分隔符由 VoiceTextNormalizer.join() 按两侧字符决定，
+            // 这里不再手动补空格（否则中文草稿后面会多出一个空格）
             voskBaseText = callback.getEditText().getText().toString().trim();
-            if (!voskBaseText.isEmpty()) {
-                voskBaseText += " ";
-            }
             voskRecognizer.startListening();
             isVoskListening = true;
             callback.onButtonStateChanged(ChatActivity.STATE_LISTENING);

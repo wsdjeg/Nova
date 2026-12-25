@@ -3531,13 +3531,11 @@ public class ChatActivity extends AppCompatActivity {
         } else if (requestCode == REQUEST_VOICE_INPUT && resultCode == RESULT_OK && data != null) {
             ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty()) {
-                String text = results.get(0);
+                // 系统识别回退同样走归一化：合并 CJK 之间的空格并补句末标点，
+                // 然后按两侧字符决定与已有草稿之间是否插空格
+                String text = VoiceTextNormalizer.normalizeFinal(results.get(0));
                 String current = etMessage.getText().toString().trim();
-                if (!current.isEmpty()) {
-                    etMessage.setText(current + " " + text);
-                } else {
-                    etMessage.setText(text);
-                }
+                etMessage.setText(VoiceTextNormalizer.join(current, text));
                 etMessage.setSelection(etMessage.length());
                 etMessage.requestFocus();
             }
