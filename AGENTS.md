@@ -656,14 +656,26 @@ owns the microphone itself and never exposes raw PCM:
 
 ```
 ChatVoiceHelper#startVoiceInput ─► permission ok?
-    ├─ canUseRemoteAsr() ─► ChatVoiceRecorder: AudioRecord 16kHz/mono/16bit PCM
-    │                         stop() -> WAV (44-byte RIFF header)
-    │                       AsrApi#transcribe -> POST /asr (raw WAV body)
-    │                         200  { text, language, duration_ms }
-    │                         404  no such endpoint  -> remember + fall back, silently
-    │                         503  engine/model down -> show the server's error text
-    └─ otherwise ─► local Vosk (model ready) / system RecognizerIntent
+    int mode = SettingsManager#getVoiceInputMode()
+    ├─ VOICE_LOCAL  ─► startLocalVoiceInput()          (no recording, no upload)
+    ├─ VOICE_SERVER ─► canUseRemoteAsr(true)           (ignores the 404 memo)
+    │                    true  ─► startRemoteAsr()
+    │                    false ─► toast voice_asr_server_unavailable
+    └─ VOICE_AUTO (default)
+          ├─ canUseRemoteAsr(false) ─► ChatVoiceRecorder: AudioRecord 16kHz/mono/16bit PCM
+          │                         stop() -> WAV (44-byte RIFF header)
+          │                       AsrApi#transcribe -> POST /asr (raw WAV body)
+          │                         200  { text, language, duration_ms }
+          │                         404  no such endpoint  -> remember + fall back, silently
+          │                         503  engine/model down -> show the server's error text
+          └─ otherwise ─► local Vosk (model ready) / system RecognizerIntent
 ```
+
+Voice-input mode is a **client-side, account-independent preference**
+(`SettingsManager.VOICE_AUTO` / `VOICE_SERVER` / `VOICE_LOCAL`, key
+`voice_input_mode`), set from the "Voice Input" card in `SettingsActivity`
+(`spinner_voice_mode`) and read fresh on every `startVoiceInput()` so a change
+takes effect without rebuilding the chat page.
 
 Server contract (implemented in chat.nvim, Nova only consumes it):
 `POST /asr`, `X-API-Key`, `Content-Type: audio/wav`, optional `?language=zh|en`,
@@ -679,6 +691,20 @@ Rules to keep when touching this code path:
   user does not re-upload audio to a server that will never accept it. `503` is
   the opposite case - the server is alive but has no engine, so show its `error`
   text verbatim and do **not** silently downgrade.
+- The 404 memo is silently honoured **only in `VOICE_AUTO`**. In `VOICE_SERVER`
+  the fallback is suppressed (toast `voice_asr_unsupported_server` instead) and
+  `canUseRemoteAsr(true)` deliberately ignores the memo, so a user who explicitly
+  asked for the server still gets one attempt and the explanatory toast rather
+  than a silent switch to local. `VOICE_LOCAL` never reads the memo at all - it
+  must not touch the microphone, upload audio, or consult `apiClient`.
+- `startVoiceInput()` reads `getVoiceInputMode()` fresh on every call; do not
+  cache the mode in a field, and do not require a page rebuild after changing the
+  spinner in `SettingsActivity` (the mode writes through immediately, unlike the
+  provider/model pickers which save on the toolbar button).
+- The voice-mode preference belongs to `SettingsActivity` (account-independent
+  client behaviour). Do not move it into `SessionSettingsActivity` (that is
+  per-session, and the mode applies to every session) or into an account editor
+  (the mode is not a credential or per-server fact).
 - `AsrCallback` carries the HTTP status code (`AsrApi.NETWORK_ERROR` for network
   failures) precisely so the two codes above stay distinguishable. Do not fold
   every non-200 into a text-only error like the other `api/` modules do.
@@ -1010,9 +1036,11 @@ When starting a new development cycle:
    `GET /session/:id/file?path=` (`FileApi`) through `SessionImageLoader`, with the
    file-name chip as placeholder / fallback so a missing endpoint only degrades -
    see "Bubble Image Thumbnails" above.
-13. Voice input prefers the server (`POST /asr` through `AsrApi`), with
-   `ChatVoiceRecorder` capturing the WAV; `404` means the server has no such
-   endpoint and must silently fall back to local Vosk / system recognition, while
-   `503` shows the server's error text - see "Server-Side Speech Recognition"
-   above.
+13. Voice input mode is a client-side preference in `SettingsActivity`
+   (`SettingsManager.VOICE_AUTO` / `_SERVER` / `_LOCAL`): auto tries
+   `POST /asr` (`AsrApi`, `ChatVoiceRecorder` captures the WAV) and silently
+   falls back to local Vosk / system recognition on `404`; server-only keeps the
+   attempt and explains the 404 instead of downgrading; local-only never records
+   or uploads. `503` always shows the server's error text - see
+   "Server-Side Speech Recognition" above.
 

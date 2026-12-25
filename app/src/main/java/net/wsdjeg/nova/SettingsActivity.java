@@ -73,11 +73,18 @@ public class SettingsActivity extends AppCompatActivity {
         SettingsManager.LANGUAGE_CHINESE
     };
     
+    /** 语音识别方式选择器的项顺序：与 SettingsManager.VOICE_* 一致，可直接当索引用 */
+    private static final int[] VOICE_MODE_VALUES = {
+        SettingsManager.VOICE_AUTO,
+        SettingsManager.VOICE_SERVER,
+        SettingsManager.VOICE_LOCAL
+    };
+    
     // 表示"留空/服务端默认"的占位字符串
     private String getEmptyOption() { return getString(R.string.empty_option); } // Localized "empty" option
     
-    private Spinner spinnerTheme, spinnerLanguage;
-    private ImageView ivThemeArrow, ivLanguageArrow, ivProviderArrow, ivModelArrow;
+    private Spinner spinnerTheme, spinnerLanguage, spinnerVoiceMode;
+    private ImageView ivThemeArrow, ivLanguageArrow, ivProviderArrow, ivModelArrow, ivVoiceModeArrow;
     private TextView tvAiStatusBadge;
     private LinearLayout colorPickerContainer;
     private Spinner spinnerProvider, spinnerModel;
@@ -108,6 +115,8 @@ public class SettingsActivity extends AppCompatActivity {
     // loadSettings 设置完真实选中项后才把它们置回 false。
     private boolean isInitializingLanguage = true;
     private boolean isInitializingTheme = true;
+    // 语音识别方式同理：初始化时选中项会回调一次 onItemSelected，先用守卫跳过
+    private boolean isInitializingVoiceMode = true;
     private int selectedProviderIndex = -1;
     private int selectedModelIndex = -1;
     
@@ -147,8 +156,10 @@ public class SettingsActivity extends AppCompatActivity {
     private void initViews() {
         spinnerTheme = findViewById(R.id.spinner_theme);
         spinnerLanguage = findViewById(R.id.spinner_language);
+        spinnerVoiceMode = findViewById(R.id.spinner_voice_mode);
         ivThemeArrow = findViewById(R.id.iv_theme_arrow);
         ivLanguageArrow = findViewById(R.id.iv_language_arrow);
+        ivVoiceModeArrow = findViewById(R.id.iv_voice_mode_arrow);
         colorPickerContainer = findViewById(R.id.color_picker_container);
         spinnerProvider = findViewById(R.id.spinner_provider);
         spinnerModel = findViewById(R.id.spinner_model);
@@ -161,6 +172,7 @@ public class SettingsActivity extends AppCompatActivity {
         // 下拉箭头：点击等同于点击 Spinner（与 SessionSettingsActivity 一致）
         ivThemeArrow.setOnClickListener(v -> spinnerTheme.performClick());
         ivLanguageArrow.setOnClickListener(v -> spinnerLanguage.performClick());
+        ivVoiceModeArrow.setOnClickListener(v -> spinnerVoiceMode.performClick());
         ivProviderArrow.setOnClickListener(v -> spinnerProvider.performClick());
         ivModelArrow.setOnClickListener(v -> spinnerModel.performClick());
         
@@ -229,6 +241,33 @@ public class SettingsActivity extends AppCompatActivity {
                 // 手动 recreate() 会与 setApplicationLocales() 的重建冲突，
                 // 导致重建时 locale 尚未更新，UI 仍显示旧语言
                 SettingsManager.applyLanguage(language);
+            }
+            
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        
+        // 语音识别方式选择器（项顺序与 SettingsManager.VOICE_* 一致）
+        String[] voiceModeLabels = {
+            getString(R.string.voice_mode_auto),
+            getString(R.string.voice_mode_server),
+            getString(R.string.voice_mode_local)
+        };
+        ArrayAdapter<String> voiceModeAdapter = new ArrayAdapter<>(this,
+            R.layout.item_selector_spinner, new ArrayList<>(Arrays.asList(voiceModeLabels)));
+        voiceModeAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
+        spinnerVoiceMode.setAdapter(voiceModeAdapter);
+        spinnerVoiceMode.setSelection(0);
+        
+        spinnerVoiceMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (isInitializingVoiceMode) return;
+                if (position < 0 || position >= VOICE_MODE_VALUES.length) return;
+                // 立即落盘：ChatVoiceHelper 每次开始语音输入时现读该设置项，
+                // 返回聊天页即可生效，不必等右上角保存
+                settingsManager.setVoiceInputMode(VOICE_MODE_VALUES[position]);
             }
             
             @Override
@@ -336,6 +375,11 @@ public class SettingsActivity extends AppCompatActivity {
         spinnerLanguage.setSelection(languageIndex(settingsManager.getLanguage()));
         isInitializingLanguage = false;
         
+        // 加载语音识别方式
+        isInitializingVoiceMode = true;
+        spinnerVoiceMode.setSelection(voiceModeIndex(settingsManager.getVoiceInputMode()));
+        isInitializingVoiceMode = false;
+        
         // 加载账户标签颜色设置
         tagColorPicker.setSelected(settingsManager.getAccountTagColorIndex());
         
@@ -370,6 +414,16 @@ public class SettingsActivity extends AppCompatActivity {
     private static int languageIndex(int language) {
         for (int i = 0; i < LANGUAGE_VALUES.length; i++) {
             if (LANGUAGE_VALUES[i] == language) {
+                return i;
+            }
+        }
+        return 0;
+    }
+    
+    /** 语音识别方式值 -> 选择器项下标（未知值回落到「自动」） */
+    private static int voiceModeIndex(int voiceMode) {
+        for (int i = 0; i < VOICE_MODE_VALUES.length; i++) {
+            if (VOICE_MODE_VALUES[i] == voiceMode) {
                 return i;
             }
         }

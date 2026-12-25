@@ -23,6 +23,7 @@ public class SettingsManager {
     private static final String KEY_DEFAULT_PROVIDER = "default_provider";
     private static final String KEY_DEFAULT_MODEL = "default_model";
     private static final String KEY_UPLOAD_PATH_PREFIX = "upload_path_";
+    private static final String KEY_VOICE_INPUT_MODE = "voice_input_mode";
     // provider 展示名缓存：provider_labels_<accountId> 存 JSON（模块名 -> 展示名），
     // provider_labels_ts_<accountId> 存最近一次拉取时间戳
     private static final String KEY_PROVIDER_LABELS_PREFIX = "provider_labels_";
@@ -39,6 +40,14 @@ public class SettingsManager {
     public static final int LANGUAGE_SYSTEM = 0;
     public static final int LANGUAGE_ENGLISH = 1;
     public static final int LANGUAGE_CHINESE = 2;
+    
+    // 语音识别方式常量（客户端偏好，与账号无关）
+    // VOICE_AUTO：服务端 POST /asr 优先，服务端没有该端点（404）时静默回退本地
+    // VOICE_SERVER：只用服务端，永不降级本地（404 提示用户改设置）
+    // VOICE_LOCAL：只用本地（Vosk 离线模型 -> 系统 RecognizerIntent），完全不录音上传
+    public static final int VOICE_AUTO = 0;
+    public static final int VOICE_SERVER = 1;
+    public static final int VOICE_LOCAL = 2;
     
     // 自动分配颜色模式（使用索引 -1 表示自动）
     public static final int AUTO_COLOR_INDEX = -1;
@@ -70,6 +79,26 @@ public class SettingsManager {
         prefs.edit()
             .putString(KEY_SESSION, session)
             .apply();
+    }
+
+    // ==================== 语音识别方式 ====================
+
+    /**
+     * 设置语音识别方式（客户端偏好，与账号无关）
+     *
+     * @param mode {@link #VOICE_AUTO}、{@link #VOICE_SERVER} 或 {@link #VOICE_LOCAL}
+     */
+    public void setVoiceInputMode(int mode) {
+        prefs.edit()
+            .putInt(KEY_VOICE_INPUT_MODE, mode)
+            .apply();
+    }
+
+    /**
+     * 获取语音识别方式，默认 {@link #VOICE_AUTO}（服务端优先，404 静默回退本地）
+     */
+    public int getVoiceInputMode() {
+        return prefs.getInt(KEY_VOICE_INPUT_MODE, VOICE_AUTO);
     }
 
     // ==================== Provider 展示名（display_name）====================

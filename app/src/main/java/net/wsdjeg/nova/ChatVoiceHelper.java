@@ -24,7 +24,8 @@ import java.util.Set;
  * 语音识别辅助类
  * 从 ChatActivity 提取，负责语音输入的全链路（录音 / 上传 / 回退）
  *
- * 两条路，优先服务端：
+ * 两条路，默认优先服务端，具体走哪条/能否回退由设置项
+ * {@link SettingsManager#getVoiceInputMode()}（"语音输入 → 识别方式"）决定：
  *
  * 1. 服务端识别（POST /asr）：
  *    麦克风 -> {@link ChatVoiceRecorder} 录 16kHz/mono/16bit PCM -> 封 WAV ->
@@ -38,6 +39,11 @@ import java.util.Set;
  *    - 引擎/模型不可用（503）等带状态码的错误：把服务端 error 文案弹给用户，
  *      不回退（服务端是醒着的，只是没配引擎，静默降级会掩盖配置问题）；
  *    - Vosk 模型未就绪 / 不可用：走系统 RecognizerIntent（与历史行为一致）。
+ *
+ * 三种模式（SettingsManager.VOICE_*）：
+ *    AUTO   服务端优先，404 静默回退本地（上面描述的行为，默认）
+ *    SERVER 只用服务端：404 也不回退，改为提示用户去设置里换模式
+ *    LOCAL  只用本地：不录音、不上传，直接从 Vosk / 系统识别开始
  *
  * 按钮状态协作：录音与等待识别结果期间都算 isListening()，这样
  * ChatActivity 的 setButtonStateSending/Normal 守卫不会把 LISTENING 覆盖掉，
@@ -69,6 +75,9 @@ public class ChatVoiceHelper {
     /** 服务端语音识别用的 API 客户端（由 ChatActivity 注入） */
     private ApiClient apiClient;
 
+    /** 设置项读取（语音识别方式，每次开始语音输入时现读，设置改完无需重建页面） */
+    private final SettingsManager settingsManager;
+
     // ==================== 服务端识别状态 ====================
     private ChatVoiceRecorder recorder;
     private boolean remoteListening = false;
@@ -87,6 +96,7 @@ public class ChatVoiceHelper {
     public ChatVoiceHelper(AppCompatActivity activity, VoiceCallback callback) {
         this.activity = activity;
         this.callback = callback;
+        this.settingsManager = new SettingsManager(activity);
     }
 
     /** 注入当前账号的 API 客户端（服务端语音识别用；null 时直接走本地） */
@@ -206,7 +216,28 @@ public class ChatVoiceHelper {
             return;
         }
 
-        if (canUseRemoteAsr()) {
+        int mode = settingsManager.getVoiceInputMode();
+
+        if (mode == SettingsManager.VOICE_LOCAL) {
+            // 仅本地：完全不录音、不上传
+            startLocalVoiceInput();
+            return;
+        }
+
+        if (mode == SettingsManager.VOICE_SERVER) {
+            // 仅服务端：不回退本地；缺少可用服务端配置时直接提示
+            if (canUseRemoteAsr(true)) {
+                startRemoteAsr();
+            } else {
+                Toast.makeText(activity,
+                        activity.getString(R.string.voice_asr_server_unavailable),
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+
+        // 自动：服务端优先，服务端没有 /asr（404）时静默回退本地
+        if (canUseRemoteAsr(false)) {
             startRemoteAsr();
             return;
         }
@@ -234,12 +265,17 @@ public class ChatVoiceHelper {
 
     // ==================== 服务端识别（POST /asr） ====================
 
-    /** 当前账号的服务端是否支持 /asr（未注入客户端 / 未配置 / 已确认 404 时为 false） */
-    private boolean canUseRemoteAsr() {
+    /**
+     * 当前账号的服务端是否支持 /asr
+     *
+     * @param strictServerOnly true = "仅服务端"模式：忽略 404 记忆（用户显式要求走服务端，
+     *                         该服务端之前回过 404 也照试一次，让上层的 404 处理给出提示）
+     */
+    private boolean canUseRemoteAsr(boolean strictServerOnly) {
         if (apiClient == null || !apiClient.hasValidSettings()) return false;
         String baseUrl = apiClient.getBaseUrl();
-        return baseUrl != null && !baseUrl.isEmpty()
-                && !UNSUPPORTED_ASR_SERVERS.contains(baseUrl);
+        if (baseUrl == null || baseUrl.isEmpty()) return false;
+        return strictServerOnly || !UNSUPPORTED_ASR_SERVERS.contains(baseUrl);
     }
 
     /** 开始本地录音（16kHz/mono/16bit PCM），结束后封 WAV 上传识别 */
@@ -343,10 +379,17 @@ public class ChatVoiceHelper {
                     restoreButtonState();
 
                     if (httpCode == AsrApi.HTTP_NOT_IMPLEMENTED) {
-                        // 404 = 旧版服务端没有 POST /asr：不是错误，记住并静默回退本地
+                        // 404 = 旧版服务端没有 POST /asr：不是错误，记住它
                         String baseUrl = apiClient != null ? apiClient.getBaseUrl() : null;
                         if (baseUrl != null && !baseUrl.isEmpty()) {
                             UNSUPPORTED_ASR_SERVERS.add(baseUrl);
+                        }
+                        if (settingsManager.getVoiceInputMode() == SettingsManager.VOICE_SERVER) {
+                            // 仅服务端模式：用户明确要求走服务端，不回退本地，提示改设置
+                            Toast.makeText(activity,
+                                    activity.getString(R.string.voice_asr_unsupported_server),
+                                    Toast.LENGTH_LONG).show();
+                            return;
                         }
                         Log.i(TAG, "Server has no POST /asr, falling back to local recognition");
                         startLocalVoiceInput();

@@ -2,5 +2,17 @@
     <!-- 服务端语音识别（POST /asr） -->
     <string name="voice_asr_recognizing">正在识别语音...</string>
     <string name="voice_asr_no_speech">未识别到语音内容</string>
+
+    <!-- 语音识别方式设置（SettingsActivity） -->
+    <string name="voice_input_section">语音输入</string>
+    <string name="voice_input_mode">识别方式</string>
+    <string name="voice_mode_auto">自动（服务端优先）</string>
+    <string name="voice_mode_server">仅服务端（chat.nvim /asr）</string>
+    <string name="voice_mode_local">仅本地（Vosk / 系统）</string>
+    <string name="voice_mode_hint">自动：先用服务端 POST /asr，服务端没有该端点（404）时静默回退本地；仅服务端：不回退，失败时提示；仅本地：只在本机识别，音频不上传。</string>
+
+    <!-- 仅服务端模式下的失败提示 -->
+    <string name="voice_asr_unsupported_server">服务端不支持语音识别（404），请在设置中改用「自动」或「仅本地」</string>
+    <string name="voice_asr_server_unavailable">当前账号未配置服务端地址，无法使用服务端语音识别</string>
 </resources>
 

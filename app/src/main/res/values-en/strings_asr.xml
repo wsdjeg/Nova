@@ -2,5 +2,17 @@
     <!-- Server-side speech recognition (POST /asr) -->
     <string name="voice_asr_recognizing">Recognizing speech...</string>
     <string name="voice_asr_no_speech">No speech recognized</string>
+
+    <!-- Voice input mode setting (SettingsActivity) -->
+    <string name="voice_input_section">Voice Input</string>
+    <string name="voice_input_mode">Recognition Mode</string>
+    <string name="voice_mode_auto">Auto (server first)</string>
+    <string name="voice_mode_server">Server only (chat.nvim /asr)</string>
+    <string name="voice_mode_local">Local only (Vosk / system)</string>
+    <string name="voice_mode_hint">Auto: try server POST /asr first and fall back to local silently on 404; Server only: never fall back, show the failure; Local only: on-device recognition, no audio is uploaded.</string>
+
+    <!-- Failures shown only in server-only mode -->
+    <string name="voice_asr_unsupported_server">This server has no speech recognition (404). Switch to "Auto" or "Local only" in Settings</string>
+    <string name="voice_asr_server_unavailable">No server address configured for the current account, cannot use server speech recognition</string>
 </resources>
 
