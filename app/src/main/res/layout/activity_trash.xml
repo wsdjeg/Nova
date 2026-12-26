@@ -31,12 +31,13 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
+        <!-- 与主会话列表一致：8dp 内边距让分割线两端留出同样的缩进 -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rv_trash"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingBottom="16dp"
+            android:padding="8dp"
             android:scrollbars="vertical" />
 
         <TextView

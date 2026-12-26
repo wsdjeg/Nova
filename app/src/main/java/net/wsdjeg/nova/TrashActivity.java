@@ -10,6 +10,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import androidx.recyclerview.widget.DividerItemDecoration;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -17,8 +18,12 @@ import net.wsdjeg.nova.api.TrashApi;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 回收站界面
@@ -31,6 +36,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 与会话列表一致，回收站也是**跨账号聚合视图**：每台服务器各自维护
  * 一份回收站，这里并行拉取所有配置完整的账号后合并展示，条目上标注
  * 账号标签；恢复 / 永久删除时按条目的 accountId 回到对应服务器执行。
+ *
+ * **渐进式渲染**：列表按账号分片保存（{@link #entriesByAccount}），
+ * 任意一个账号的应答到达就立刻重排并刷新界面，绝不等待全部账号返回。
+ * 一台服务器慢或连不上，只会让「其余账号加载中 / 部分账号加载失败」
+ * 出现在统计栏，其它账号的条目照常可见可操作。
  *
  * 寻址使用回收站文件名而不是会话 ID：
  * 同一会话被删除多次会留下多份快照（id.json、id~1.json …），
@@ -49,8 +59,27 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
     private TextView tvStats;
     private TextView tvEmpty;
 
-    /** 是否正在向服务器拉取列表 */
-    private boolean loading = false;
+    /**
+     * 按账号分片保存的回收站数据（key = 账号 ID）。
+     *
+     * 分片而不是一个大列表：每个账号的应答只替换自己那一片，
+     * 于是任意时刻都能把「已到达的部分」立即渲染出来。
+     */
+    private final Map<String, List<TrashEntry>> entriesByAccount = new LinkedHashMap<>();
+    /** 按账号保存的拉取失败信息（成功应答会移除该账号的记录） */
+    private final Map<String, String> errorsByAccount = new LinkedHashMap<>();
+    /** 仍在等待应答的账号 ID（空 = 没有进行中的请求） */
+    private final Set<String> pendingAccounts = new LinkedHashSet<>();
+
+    /**
+     * 全量刷新的世代号：refresh() 递增，迟到的旧应答直接被丢弃，
+     * 避免上一轮的结果污染新一轮的列表 / 统计。
+     */
+    private int requestSeq = 0;
+    /** 每个账号的请求世代号（按账号单独刷新时用） */
+    private final Map<String, Integer> accountEpochs = new HashMap<>();
+    private int epochCounter = 0;
+
     /** 是否有恢复 / 删除操作尚未完成（避免重复点击） */
     private boolean operating = false;
 
@@ -84,7 +113,7 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
         super.onResume();
         // 从聊天页返回时服务端回收站可能已经变化（例如又删了一个会话），
         // 重新拉取一次保证列表与服务器一致。
-        if (!loading && adapter != null) {
+        if (adapter != null && pendingAccounts.isEmpty()) {
             refresh();
         }
     }
@@ -100,6 +129,10 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
 
         rvTrash.setLayoutManager(new LinearLayoutManager(this));
         rvTrash.setAdapter(adapter);
+
+        // 与主会话列表保持一致：条目之间用 DividerItemDecoration 分割
+        rvTrash.addItemDecoration(
+                new DividerItemDecoration(this, DividerItemDecoration.VERTICAL));
     }
 
     @Override
@@ -123,7 +156,7 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
     }
 
     // ------------------------------------------------------------------
-    // 数据加载（跨账号聚合）
+    // 数据加载（跨账号聚合，渐进式渲染）
     // ------------------------------------------------------------------
 
     /**
@@ -144,17 +177,15 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
     }
 
     /**
-     * 并行拉取所有账号的回收站，全部返回后合并展示。
+     * 并行拉取所有账号的回收站，**每个账号返回就立刻渲染**。
      *
-     * 单个账号失败不会清空其它账号的数据：把失败信息收集起来，
-     * 成功的数据照常显示，统计栏追加失败提示 —— 一台服务器连不上
-     * 不应该让另外几台的回收站也看不见。
+     * 上一轮的条目不会先清空：整页先保留旧数据，各账号的应答陆续替换
+     * 自己那一片，界面因此不会出现「整页空白 -> 全部出现」的跳变。
+     * 单个账号失败只影响它自己那一片：移除该账号旧数据、记一条错误，
+     * 其它账号的条目照常显示 —— 一台服务器连不上不应该让另外几台的
+     * 回收站也看不见。
      */
     private void refresh() {
-        if (loading) {
-            return;
-        }
-
         List<Account> accounts = usableAccounts();
         if (accounts.isEmpty()) {
             Toast.makeText(this, R.string.account_config_incomplete, Toast.LENGTH_SHORT).show();
@@ -162,93 +193,164 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
             return;
         }
 
-        loading = true;
-        tvStats.setText(R.string.trash_loading);
-        tvEmpty.setVisibility(View.GONE);
+        final int seq = ++requestSeq;
 
-        final List<TrashEntry> collected = new ArrayList<>();
-        final List<String> errors = new ArrayList<>();
-        final AtomicInteger remaining = new AtomicInteger(accounts.size());
+        // 账号列表可能已变化（账号被删掉），清掉不再存在的账号分片
+        Set<String> ids = new LinkedHashSet<>();
+        for (Account account : accounts) {
+            ids.add(account.getId());
+        }
+        entriesByAccount.keySet().retainAll(ids);
+        errorsByAccount.keySet().retainAll(ids);
+
+        // 先登记所有待返回账号，再发请求：应答到达前统计栏就能显示「加载中」
+        // （上一轮的失败信息一并清掉：本轮重新拉取，失败时会被重新记录，
+        //  否则旧错误会和「加载中」同时挂在统计栏上）
+        pendingAccounts.clear();
+        pendingAccounts.addAll(ids);
+        errorsByAccount.clear();
+        applyState();
 
         for (Account account : accounts) {
-            final String accountId = account.getId();
-            final String accountName = account.getDisplayName();
-            ApiClient client = new ApiClient(account.getUrl(), account.getApiKey());
-
-            client.listTrash(new ApiClient.TrashCallback() {
-                @Override
-                public void onSuccess(List<TrashEntry> entries) {
-                    synchronized (collected) {
-                        for (TrashEntry entry : entries) {
-                            // 标注归属，界面显示账号标签，操作时按此回到对应服务器
-                            entry.setAccountId(accountId);
-                            collected.add(entry);
-                        }
-                    }
-                    if (remaining.decrementAndGet() == 0) {
-                        applyData(collected, errors);
-                    }
-                }
-
-                @Override
-                public void onError(String error) {
-                    synchronized (errors) {
-                        errors.add(accountName + ": " + error);
-                    }
-                    if (remaining.decrementAndGet() == 0) {
-                        applyData(collected, errors);
-                    }
-                }
-            });
+            fetchAccount(account, seq);
         }
     }
 
     /**
-     * 合并结果排序后刷新 UI（回调来自网络线程，统一切回主线程）
+     * 只重新拉取一个账号的回收站（恢复 / 永久删除成功后使用）。
      *
-     * @param entries 聚合后的条目（可能来自多个账号）
-     * @param errors  拉取失败的账号描述
+     * 全量刷新会重发 N 个请求，而一次操作只影响一台服务器；
+     * 其它账号的条目保持原位，界面不抖动。
      */
-    private void applyData(List<TrashEntry> entries, List<String> errors) {
-        runOnUiThread(() -> {
-            loading = false;
-
-            // 最近删除的排在前面；删除时间缺失（0）的条目自然沉底
-            Collections.sort(entries, (a, b) ->
-                    Long.compare(b.getDeletedAtMillis(), a.getDeletedAtMillis()));
-
-            adapter.setData(entries);
-
-            int count = entries.size();
-            tvEmpty.setVisibility(count == 0 ? View.VISIBLE : View.GONE);
-
-            if (errors.isEmpty()) {
-                tvStats.setText(getString(R.string.trash_count_format, count));
-            } else {
-                String message = count == 0
-                        ? getString(R.string.trash_load_failed, joinErrors(errors))
-                        : getString(R.string.trash_count_format, count) + " · "
-                          + getString(R.string.trash_load_partial, joinErrors(errors));
-                tvStats.setText(message);
-            }
-        });
+    private void refreshAccount(Account account) {
+        if (account == null) {
+            return;
+        }
+        pendingAccounts.add(account.getId());
+        applyState();
+        fetchAccount(account, requestSeq);
     }
 
-    /** 多条失败信息合成一行 */
-    private String joinErrors(List<String> errors) {
-        synchronized (errors) {
-            if (errors.size() == 1) {
-                return errors.get(0);
-            }
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < errors.size(); i++) {
-                if (i > 0) {
-                    sb.append("; ");
-                }
-                sb.append(errors.get(i));
-            }
-            return sb.toString();
+    /**
+     * 发出单个账号的 GET /trash 请求。
+     *
+     * @param seq 发起时的全量世代号；应答返回时若世代号已变化则丢弃
+     */
+    private void fetchAccount(final Account account, final int seq) {
+        final String accountId = account.getId();
+        final String accountName = account.getDisplayName();
+        final int epoch = ++epochCounter;
+        accountEpochs.put(accountId, epoch);
+
+        new ApiClient(account.getUrl(), account.getApiKey())
+                .listTrash(new ApiClient.TrashCallback() {
+                    @Override
+                    public void onSuccess(List<TrashEntry> entries) {
+                        runOnUiThread(() -> {
+                            if (isStale(accountId, seq, epoch)) {
+                                return;
+                            }
+                            List<TrashEntry> slice = new ArrayList<>();
+                            for (TrashEntry entry : entries) {
+                                // 标注归属，界面显示账号标签，操作时按此回到对应服务器
+                                entry.setAccountId(accountId);
+                                slice.add(entry);
+                            }
+                            entriesByAccount.put(accountId, slice);
+                            errorsByAccount.remove(accountId);
+                            pendingAccounts.remove(accountId);
+                            applyState();
+                        });
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        runOnUiThread(() -> {
+                            if (isStale(accountId, seq, epoch)) {
+                                return;
+                            }
+                            // 失败账号不保留旧数据（服务端可能已经连不上），
+                            // 由统计栏说明原因
+                            entriesByAccount.remove(accountId);
+                            errorsByAccount.put(accountId, accountName + ": " + error);
+                            pendingAccounts.remove(accountId);
+                            applyState();
+                        });
+                    }
+                });
+    }
+
+    /**
+     * 应答是否已经过期：全量刷新被重新发起，或该账号又发了一次请求
+     */
+    private boolean isStale(String accountId, int seq, int epoch) {
+        if (seq != requestSeq) {
+            return true;
         }
+        Integer current = accountEpochs.get(accountId);
+        return current == null || current != epoch;
+    }
+
+    /**
+     * 把当前已到达的分片合并、排序后刷到界面（必须在主线程调用）。
+     */
+    private void applyState() {
+        List<TrashEntry> merged = new ArrayList<>();
+        for (List<TrashEntry> slice : entriesByAccount.values()) {
+            merged.addAll(slice);
+        }
+        // 最近删除的排在前面；删除时间缺失（0）的条目自然沉底
+        Collections.sort(merged, (a, b) ->
+                Long.compare(b.getDeletedAtMillis(), a.getDeletedAtMillis()));
+
+        adapter.setData(merged);
+
+        int count = merged.size();
+        int pending = pendingAccounts.size();
+
+        // 还有账号没回来时不要显示「回收站是空的」，否则加载中会闪一下空态
+        tvEmpty.setVisibility(count == 0 && pending == 0 && errorsByAccount.isEmpty()
+                ? View.VISIBLE : View.GONE);
+
+        tvStats.setText(buildStatsText(count, pending));
+    }
+
+    /**
+     * 统计栏文案：条目数 + 仍在加载的账号数 + 失败账号说明
+     *
+     * 三种信息都可能同时成立，因此逐段拼接，而不是互斥分支。
+     */
+    private String buildStatsText(int count, int pending) {
+        if (count == 0) {
+            if (pending > 0) {
+                return getString(R.string.trash_loading);
+            }
+            if (!errorsByAccount.isEmpty()) {
+                return getString(R.string.trash_load_failed, joinErrors());
+            }
+            return getString(R.string.trash_count_format, 0);
+        }
+
+        StringBuilder sb = new StringBuilder(getString(R.string.trash_count_format, count));
+        if (pending > 0) {
+            sb.append(" · ").append(getString(R.string.trash_loading_remaining, pending));
+        }
+        if (!errorsByAccount.isEmpty()) {
+            sb.append(" · ").append(getString(R.string.trash_load_partial, joinErrors()));
+        }
+        return sb.toString();
+    }
+
+    /** 多条失败信息合成一行（按账号添加顺序） */
+    private String joinErrors() {
+        StringBuilder sb = new StringBuilder();
+        for (String message : errorsByAccount.values()) {
+            if (sb.length() > 0) {
+                sb.append("; ");
+            }
+            sb.append(message);
+        }
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------
@@ -267,6 +369,23 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
             }
         }
         return null;
+    }
+
+    /**
+     * 从本地分片里移除一个条目（恢复 / 永久删除成功后立即生效，不等网络）
+     */
+    private void removeEntryLocally(TrashEntry entry) {
+        List<TrashEntry> slice = entriesByAccount.get(entry.getAccountId());
+        if (slice == null) {
+            return;
+        }
+        for (int i = 0; i < slice.size(); i++) {
+            if (slice.get(i).getTarget().equals(entry.getTarget())) {
+                slice.remove(i);
+                break;
+            }
+        }
+        applyState();
     }
 
     @Override
@@ -320,7 +439,7 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
         if (operating) {
             return;
         }
-        Account account = accountFor(entry);
+        final Account account = accountFor(entry);
         if (account == null) {
             Toast.makeText(this, R.string.account_not_exist, Toast.LENGTH_SHORT).show();
             return;
@@ -339,8 +458,10 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
                                     ? getString(R.string.trash_restored, sessionId)
                                     : getString(R.string.trash_restored_unknown_id);
                             Toast.makeText(TrashActivity.this, message, Toast.LENGTH_SHORT).show();
-                            // 该条目已离开回收站，重新拉取列表
-                            refresh();
+                            // 该条目已离开回收站：先从本地分片摘掉（即时可见），
+                            // 再只回刷这一台服务器核对真实结果
+                            removeEntryLocally(entry);
+                            refreshAccount(account);
                         });
                     }
 
@@ -377,7 +498,7 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
         if (operating) {
             return;
         }
-        Account account = accountFor(entry);
+        final Account account = accountFor(entry);
         if (account == null) {
             Toast.makeText(this, R.string.account_not_exist, Toast.LENGTH_SHORT).show();
             return;
@@ -394,7 +515,8 @@ public class TrashActivity extends AppCompatActivity implements TrashAdapter.OnT
                             operating = false;
                             Toast.makeText(TrashActivity.this,
                                     R.string.trash_purged, Toast.LENGTH_SHORT).show();
-                            refresh();
+                            removeEntryLocally(entry);
+                            refreshAccount(account);
                         });
                     }
 

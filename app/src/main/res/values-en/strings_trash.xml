@@ -43,5 +43,6 @@
     <string name="trash_refresh">Refresh</string>
     <string name="trash_load_failed">Failed to load trash: %s</string>
     <string name="trash_load_partial">Some accounts failed to load: %s</string>
+    <string name="trash_loading_remaining">%d accounts loading</string>
 </resources>
 

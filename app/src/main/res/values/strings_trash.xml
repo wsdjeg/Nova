@@ -43,5 +43,6 @@
     <string name="trash_refresh">刷新</string>
     <string name="trash_load_failed">加载回收站失败: %s</string>
     <string name="trash_load_partial">部分账号加载失败: %s</string>
+    <string name="trash_loading_remaining">%d 个账号加载中</string>
 </resources>
 
