@@ -9,6 +9,9 @@
         app:actionViewClass="androidx.appcompat.widget.SearchView"
         app:showAsAction="always|collapseActionView" />
     
+    <!-- action_more 是 action 按钮，点击走 ActionMenuPresenter#onSubMenuSelected()，
+         子菜单里只要有一个可见项带图标就 setForceShowIcon(true)，所以这里只需
+         给子项加 android:icon，无需反射 setOptionalIconsVisible。 -->
     <item
         android:id="@+id/action_more"
         android:icon="@drawable/ic_more_vert_white"
@@ -17,24 +20,31 @@
         <menu>
             <item
                 android:id="@+id/action_accounts"
+                android:icon="@drawable/ic_menu_accounts"
                 android:title="@string/menu_account_manager" />
             <item
                 android:id="@+id/action_settings"
+                android:icon="@drawable/ic_menu_settings"
                 android:title="@string/menu_settings" />
             <item
                 android:id="@+id/action_usage_stats"
+                android:icon="@drawable/ic_menu_usage"
                 android:title="@string/menu_usage_stats" />
             <item
                 android:id="@+id/action_trash"
+                android:icon="@drawable/ic_menu_trash"
                 android:title="@string/trash_menu" />
             <item
                 android:id="@+id/action_view_log"
+                android:icon="@drawable/ic_menu_log"
                 android:title="@string/menu_view_log" />
             <item
                 android:id="@+id/action_server_log"
+                android:icon="@drawable/ic_menu_server_log"
                 android:title="@string/menu_server_log" />
             <item
                 android:id="@+id/action_about"
+                android:icon="@drawable/ic_menu_about"
                 android:title="@string/menu_about" />
         </menu>
     </item>
