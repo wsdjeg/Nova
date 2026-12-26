@@ -57,6 +57,7 @@
                 android:textSize="14sp" />
         </LinearLayout>
 
+        <!-- Add account FAB (style matches the New session FAB in SessionListActivity) -->
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/fab_add_account"
             android:layout_width="wrap_content"
@@ -65,8 +66,9 @@
             android:layout_alignParentBottom="true"
             android:layout_margin="16dp"
             android:contentDescription="@string/add_account"
-            android:src="@android:drawable/ic_input_add"
-            app:backgroundTint="@color/colorPrimary" />
+            android:src="@drawable/ic_add"
+            app:backgroundTint="@color/fab_background"
+            app:fabSize="mini" />
 
     </RelativeLayout>
 
