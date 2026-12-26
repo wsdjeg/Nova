@@ -90,11 +90,13 @@
     <color name="link_color">#1976D2</color>
 
     <!-- ==== 卡片外观（所有卡片页共用：会话设置 / 设置 / 账号编辑 / 微信登录 / 飞书授权 / 关于）====
-         页面背景是极浅的冷灰蓝，卡片本身纯白；卡片不描边，只靠 18dp 圆角 +
-         极淡阴影与页面区分（阴影见 themes.xml 的 outlineAmbientShadowColor / outlineSpotShadowColor）。 -->
-    <color name="card_page_bg">#F5F7FC</color>
-    <!-- 0 4px 16px rgba(30, 60, 100, 0.08)：alpha 0x14 ≈ 8%，RGB = 30/60/100 -->
-    <color name="card_shadow_color">#141E3C64</color>
+         页面背景是浅一档的冷灰蓝，卡片本身纯白；卡片不描边，只靠 18dp 圆角 +
+         阴影与页面区分（阴影见 themes.xml 的 outlineAmbientShadowColor / outlineSpotShadowColor）。
+         亮色下页面底色不能太白（原来 #F5F7FC 和 #FFFFFF 只差约 3% 亮度，
+         卡片边界实际上看不出来），因此压到 #E9EEF7（≈14% 亮度差）。 -->
+    <color name="card_page_bg">#E9EEF7</color>
+    <!-- 0 4px 16px rgba(30, 60, 100, 0.12)：alpha 0x1F ≈ 12%，RGB = 30/60/100 -->
+    <color name="card_shadow_color">#1F1E3C64</color>
 
     <!-- About page -->
     <color name="about_page_bg">@color/card_page_bg</color>
