@@ -418,9 +418,12 @@
                    6. 数据更新时间 + 独立刷新按钮
                    7. 浅蓝色额度说明区域
                    8. Model 标签 + 全宽下拉选择器（与 Provider 选择器视觉完全一致）
-                   9. 思考强度标签 + 全宽下拉选择器 + 说明（卡片最后一个配置项）
-                 Provider / Model / 思考强度三个选择器共用 ai_selector_bg 及同一份 item 布局，
-                 因此高度 / 圆角 / 背景 / 字体 / 内边距天然一致。 -->
+                   9. 思考强度标签 + 全宽下拉选择器 + 说明
+                  10. 语音识别引擎标签 + 全宽下拉选择器 + 说明（每会话 asr_engine，
+                      PUT /session/:id/asr；整节只在 GET /asr 返回 engine_override=true
+                      时可见，旧服务端不支持 ?engine= 则保持 GONE）
+                 Provider / Model / 思考强度 / 语音识别引擎四个选择器共用 ai_selector_bg
+                 及同一份 item 布局，因此高度 / 圆角 / 背景 / 字体 / 内边距天然一致。 -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_ai_settings"
                 android:layout_width="match_parent"
@@ -724,6 +727,63 @@
                         android:textSize="11sp"
                         android:lineSpacingExtra="2dp"
                         android:textColor="?android:attr/textColorSecondary" />
+                    
+                    <!-- 10. 语音识别引擎（每会话 asr_engine，PUT /session/:id/asr）
+                         与 Model / 思考强度同款选择器；整节只在服务端 GET /asr 返回
+                         engine_override=true 时显示（旧服务端不支持就整块隐藏）。 -->
+                    <LinearLayout
+                        android:id="@+id/ll_asr_engine_section"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+                        
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:layout_marginBottom="6dp"
+                            android:text="@string/asr_engine"
+                            android:textSize="12sp"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:maxLines="1" />
+                        
+                        <FrameLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp">
+                            
+                            <Spinner
+                                android:id="@+id/spinner_asr_engine"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:background="@drawable/ai_selector_bg"
+                                android:spinnerMode="dropdown" />
+                            
+                            <ImageView
+                                android:id="@+id/iv_asr_engine_arrow"
+                                android:layout_width="36dp"
+                                android:layout_height="48dp"
+                                android:layout_gravity="end|center_vertical"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="12dp"
+                                android:paddingTop="14dp"
+                                android:paddingBottom="14dp"
+                                android:layout_marginEnd="2dp"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_selector_arrow"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no" />
+                        </FrameLayout>
+                        
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/asr_engine_hint"
+                            android:textSize="11sp"
+                            android:lineSpacingExtra="2dp"
+                            android:textColor="?android:attr/textColorSecondary" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
             

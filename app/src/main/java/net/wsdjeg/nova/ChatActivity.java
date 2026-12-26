@@ -603,6 +603,8 @@ public class ChatActivity extends AppCompatActivity {
         });
         // 语音输入走服务端识别（POST /asr），服务端不支持（404）时自动回退本地 Vosk / 系统识别
         voiceHelper.setApiClient(apiClient);
+        // 每会话 ASR 引擎（asr_engine）：上传时按当前会话读取，没设置就不带 ?engine=
+        voiceHelper.setSessionId(currentSessionId);
         voiceHelper.init();
         
         messages.add(new Message(getString(R.string.loading_messages), false));
@@ -1405,8 +1407,10 @@ public class ChatActivity extends AppCompatActivity {
     /**
      * 应用会话设置页返回的结果
      * @param effort 思考强度（low/medium/high，空串表示 provider 默认），null 表示本次未修改
+     * @param asrEngine 每会话 ASR 引擎（空串表示跟随服务端默认），null 表示本次未修改
      */
-    private void updateSessionInfoFromResult(String provider, String model, String cwd, String title, String effort) {
+    private void updateSessionInfoFromResult(String provider, String model, String cwd, String title,
+                                            String effort, String asrEngine) {
         if (provider != null && !provider.isEmpty()) {
             currentProvider = provider;
         }
@@ -1442,6 +1446,10 @@ public class ChatActivity extends AppCompatActivity {
             // 思考强度：空串是合法取值（表示回落 provider 默认），仅 null 视为未修改
             if (effort != null) {
                 session.setReasoningEffort(effort);
+            }
+            // 每会话 ASR 引擎：空串是合法取值（跟随服务端默认），仅 null 视为未修改
+            if (asrEngine != null) {
+                session.setAsrEngine(asrEngine);
             }
             sessionManager.updateSession(session);
         }
@@ -3532,8 +3540,9 @@ public class ChatActivity extends AppCompatActivity {
             String newCwd = data.getStringExtra(SessionSettingsActivity.RESULT_CWD);
             String newTitle = data.getStringExtra(SessionSettingsActivity.RESULT_TITLE);
             String newEffort = data.getStringExtra(SessionSettingsActivity.RESULT_REASONING_EFFORT);
+            String newAsrEngine = data.getStringExtra(SessionSettingsActivity.RESULT_ASR_ENGINE);
             
-            updateSessionInfoFromResult(newProvider, newModel, newCwd, newTitle, newEffort);
+            updateSessionInfoFromResult(newProvider, newModel, newCwd, newTitle, newEffort, newAsrEngine);
         } else if (requestCode == REQUEST_VOICE_INPUT && resultCode == RESULT_OK && data != null) {
             ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (results != null && !results.isEmpty()) {

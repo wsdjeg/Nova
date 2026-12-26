@@ -17,6 +17,10 @@ import java.util.List;
  *
  * 未声明 display_name（或映射尚未拉到）时 {@link LabelResolver} 原样返回模块名，
  * 因此"留空 / 服务端默认"这类占位项也会原样透传，不会变成空字符串。
+ *
+ * 空字符串条目（每会话 ASR 引擎选择器下标 0 = "跟随服务端默认"）也要交给
+ * resolver：那一条没有模块名可显示，只能由调用方给出占位文案；直接 return
+ * 会让 Spinner 里出现一行空白。
  */
 public class ProviderLabelAdapter extends ArrayAdapter<String> {
 
@@ -49,9 +53,11 @@ public class ProviderLabelAdapter extends ArrayAdapter<String> {
             return view;
         }
         String name = getItem(position);
-        if (name == null || name.isEmpty()) {
+        if (name == null) {
             return view;
         }
+        // 空串条目不跳过：resolver 会给它一个占位文案（如"跟随服务端默认"），
+        // 否则 Spinner 中那一行是空白
         String label = resolver != null ? resolver.label(name) : name;
         ((TextView) view).setText(label != null && !label.isEmpty() ? label : name);
         return view;

@@ -40,6 +40,12 @@ import java.util.Set;
  *      不回退（服务端是醒着的，只是没配引擎，静默降级会掩盖配置问题）；
  *    - Vosk 模型未就绪 / 不可用：走系统 RecognizerIntent（与历史行为一致）。
  *
+ * 每会话 ASR 引擎（服务端会话属性 asr_engine，PUT /session/:id/asr）：
+ *    上传前现读当前会话的 asrEngine（SessionManager），非空就带 ?engine=<name>；
+ *    空串 = 会话没设置 → **不带**该参数，由服务端 asr.engine 决定（服务端默认）。
+ *    会话固定了一个服务端已不认识的引擎（400 unknown engine）时，本次改用默认
+ *    引擎重试一次并提示（同一段录音，不重新录），不把用户卡在死路上。
+ *
  * 三种模式（SettingsManager.VOICE_*）：
  *    AUTO   服务端优先，404 静默回退本地（上面描述的行为，默认）
  *    SERVER 只用服务端：404 也不回退，改为提示用户去设置里换模式
@@ -78,6 +84,12 @@ public class ChatVoiceHelper {
     /** 设置项读取（语音识别方式，每次开始语音输入时现读，设置改完无需重建页面） */
     private final SettingsManager settingsManager;
 
+    /** 会话读取（每会话 ASR 引擎，每次上传时现读，设置改完无需重建页面） */
+    private final SessionManager sessionManager;
+
+    /** 当前会话 ID：用于解析该会话的 asrEngine（由 ChatActivity 注入） */
+    private String sessionId = "";
+
     // ==================== 服务端识别状态 ====================
     private ChatVoiceRecorder recorder;
     private boolean remoteListening = false;
@@ -97,11 +109,22 @@ public class ChatVoiceHelper {
         this.activity = activity;
         this.callback = callback;
         this.settingsManager = new SettingsManager(activity);
+        this.sessionManager = new SessionManager(activity);
     }
 
     /** 注入当前账号的 API 客户端（服务端语音识别用；null 时直接走本地） */
     public void setApiClient(ApiClient client) {
         this.apiClient = client;
+    }
+
+    /**
+     * 注入当前会话 ID（用于按会话读取 ASR 引擎设置）
+     *
+     * 引擎值每次上传时从 SessionManager 现读，因此会话设置页改完返回即可生效，
+     * 不需要重新创建 helper。
+     */
+    public void setSessionId(String sessionId) {
+        this.sessionId = sessionId != null ? sessionId : "";
     }
 
     /**
@@ -278,6 +301,20 @@ public class ChatVoiceHelper {
         return strictServerOnly || !UNSUPPORTED_ASR_SERVERS.contains(baseUrl);
     }
 
+    /**
+     * 当前会话设置的 ASR 引擎（每次上传时现读）
+     *
+     * @return 引擎名（GET /asr 的 engines[].name）；null 表示会话没设置，
+     *         请求不带 ?engine=，由服务端 asr.engine 决定
+     */
+    private String resolveSessionAsrEngine() {
+        if (sessionId == null || sessionId.isEmpty()) return null;
+        Session session = sessionManager != null ? sessionManager.getSession(sessionId) : null;
+        if (session == null) return null;
+        String engine = session.getAsrEngine();
+        return (engine == null || engine.isEmpty()) ? null : engine;
+    }
+
     /** 开始本地录音（16kHz/mono/16bit PCM），结束后封 WAV 上传识别 */
     private void startRemoteAsr() {
         if (remoteListening || remoteUploading) return;
@@ -350,7 +387,21 @@ public class ChatVoiceHelper {
                 activity.getString(R.string.voice_asr_recognizing),
                 Toast.LENGTH_SHORT).show();
 
-        apiClient.transcribe(wav, asrLanguage(), new ApiClient.AsrCallback() {
+        // 会话设置了引擎就带上；没设置则不带参数 —— 服务端用 asr.engine 默认
+        sendRemoteAsr(wav, resolveSessionAsrEngine(), seq, true);
+    }
+
+    /**
+     * 上传录音并等待识别结果
+     *
+     * @param wav           完整 WAV 字节
+     * @param engine        本次使用的引擎名；null = 跟随服务端默认（不带 ?engine=）
+     * @param seq           当前请求序号（取消 / 新一轮后过期）
+     * @param allowFallback true 时允许「会话引擎已失效 -> 用默认引擎重试一次」
+     */
+    private void sendRemoteAsr(final byte[] wav, final String engine,
+                               final int seq, final boolean allowFallback) {
+        apiClient.transcribe(wav, asrLanguage(), engine, new ApiClient.AsrCallback() {
             @Override
             public void onSuccess(AsrResult result) {
                 activity.runOnUiThread(() -> {
@@ -374,6 +425,19 @@ public class ChatVoiceHelper {
             public void onError(int httpCode, String error) {
                 activity.runOnUiThread(() -> {
                     if (seq != remoteSeq) return;
+
+                    // 会话固定的引擎服务端已不认识（400 unknown engine）：
+                    // 保持 listening 状态，用服务端默认引擎把同一段录音重试一次
+                    if (allowFallback && engine != null
+                            && httpCode == AsrApi.HTTP_UNKNOWN_ENGINE) {
+                        Log.w(TAG, "Session ASR engine rejected by server: " + engine);
+                        Toast.makeText(activity,
+                                activity.getString(R.string.voice_asr_engine_fallback, engine),
+                                Toast.LENGTH_LONG).show();
+                        sendRemoteAsr(wav, null, seq, false);
+                        return;
+                    }
+
                     remoteUploading = false;
                     stopListeningPulse();
                     restoreButtonState();

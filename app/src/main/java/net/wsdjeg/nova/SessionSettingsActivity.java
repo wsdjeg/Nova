@@ -70,6 +70,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     public static final String RESULT_TITLE = "result_title";
     public static final String RESULT_UPLOAD_PATH = "result_upload_path";
     public static final String RESULT_REASONING_EFFORT = "result_reasoning_effort";
+    public static final String RESULT_ASR_ENGINE = "result_asr_engine";
     
     private Toolbar toolbar;
     private TextView tvSessionId;
@@ -80,6 +81,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private Spinner spinnerProvider;
     private Spinner spinnerModel;
     private Spinner spinnerReasoningEffort;
+    private Spinner spinnerAsrEngine;
     private ProgressBar progressBar;
     private TextView tvStatus;
     
@@ -107,6 +109,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private ImageView ivProviderArrow;
     private ImageView ivModelArrow;
     private ImageView ivEffortArrow;
+    // 每会话 ASR 引擎区块（GET /asr 的 engine_override=true 时才显示）
+    private LinearLayout llAsrEngineSection;
+    private ImageView ivAsrEngineArrow;
 
     // 配额刷新中标记：防止重复点击，同时驱动刷新按钮与加载圈的切换
     private boolean quotaRefreshing = false;
@@ -124,6 +129,17 @@ public class SessionSettingsActivity extends AppCompatActivity {
     private String originalUploadPath;  // 保存原始上传路径用于比较
     private String originalReasoningEffort = "";  // 保存原始思考强度用于比较
     private String pendingReasoningEffort = "";   // 本次待保存的思考强度（供收尾流程使用）
+
+    // 每会话 ASR 引擎（服务端会话属性 asr_engine）：空字符串 = 跟随服务端默认 asr.engine
+    private String currentAsrEngine = "";
+    private String originalAsrEngine = "";
+    private String pendingAsrEngine = "";
+    // GET /asr 能力清单（null 表示尚未拿到 / 服务端不支持）：决定选择器是否可用
+    private AsrCapabilities asrCapabilities;
+    // 选择器候选引擎名：下标 0 恒为 ""（跟随服务端默认），其余来自 capabilities.engines
+    private final List<String> asrEngineNames = new ArrayList<>();
+    private ArrayAdapter<String> asrEngineAdapter;
+    private boolean isInitializingAsrSpinner = false;
 
     // 思考强度选项：UI 文案对应 API 的 reasoning_effort 取值
     // 索引 0 为"默认"（清除，回落 provider 自身默认思考深度），其余对应 low/medium/high
@@ -229,6 +245,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
         spinnerProvider = findViewById(R.id.spinner_provider);
         spinnerModel = findViewById(R.id.spinner_model);
         spinnerReasoningEffort = findViewById(R.id.spinner_reasoning_effort);
+        spinnerAsrEngine = findViewById(R.id.spinner_asr_engine);
+        ivAsrEngineArrow = findViewById(R.id.iv_asr_engine_arrow);
+        llAsrEngineSection = findViewById(R.id.ll_asr_engine_section);
         progressBar = findViewById(R.id.progress_bar);
         tvStatus = findViewById(R.id.tv_status);
         
@@ -314,6 +333,50 @@ public class SessionSettingsActivity extends AppCompatActivity {
             
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        
+        // 每会话 ASR 引擎 Spinner：下标 0 恒为"跟随服务端默认"（""），
+        // 其余项来自 GET /asr 的 engines[]（数据是引擎名，渲染换成 display_name）。
+        // 图标/文字只在能力清单确认 engine_override=true 后才可见 —— 旧服务端
+        // 不支持 ?engine=，选中了也不会生效，因此整块保持 GONE。
+        asrEngineAdapter = new ProviderLabelAdapter(this,
+            R.layout.item_selector_spinner, asrEngineNames,
+            name -> {
+                if (name == null || name.isEmpty()) {
+                    return getString(R.string.asr_engine_default);
+                }
+                AsrEngine engine = asrCapabilities != null
+                        ? asrCapabilities.findEngine(name) : null;
+                if (engine == null) {
+                    return name;
+                }
+                String label = engine.getDisplayName();
+                return engine.isAvailable() ? label
+                        : getString(R.string.asr_engine_unavailable_suffix, label);
+            });
+        asrEngineAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
+        spinnerAsrEngine.setAdapter(asrEngineAdapter);
+        asrEngineNames.add("");
+        asrEngineAdapter.notifyDataSetChanged();
+        spinnerAsrEngine.setSelection(0);
+        
+        spinnerAsrEngine.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (isInitializingAsrSpinner) return;
+                if (position < 0 || position >= asrEngineNames.size()) return;
+                currentAsrEngine = asrEngineNames.get(position);
+            }
+            
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        
+        ivAsrEngineArrow.setOnClickListener(v -> {
+            if (llAsrEngineSection != null && llAsrEngineSection.getVisibility() == View.VISIBLE) {
+                spinnerAsrEngine.performClick();
             }
         });
         
@@ -481,6 +544,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
                     // 思考强度以服务器为准（本地缓存可能落后）
                     originalReasoningEffort = session.getReasoningEffort();
                     setEffortSelection(originalReasoningEffort);
+                    // 每会话 ASR 引擎同样以服务器为准（'' = 跟随服务端默认）
+                    originalAsrEngine = session.getAsrEngine();
+                    currentAsrEngine = originalAsrEngine;
                     
                     // 更新显示
                     etCwd.setText(cwd != null ? cwd : "");
@@ -499,6 +565,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         localSession.setCwd(cwd);
                         localSession.setTitle(title);
                         localSession.setReasoningEffort(originalReasoningEffort);
+                        localSession.setAsrEngine(originalAsrEngine);
                         localSession.setUsageTotalTokens(session.getUsageTotalTokens());
                         localSession.setUsagePromptTokens(session.getUsagePromptTokens());
                         localSession.setUsageCompletionTokens(session.getUsageCompletionTokens());
@@ -510,6 +577,8 @@ public class SessionSettingsActivity extends AppCompatActivity {
                     loadProviders();
                     // 加载 bridge 列表
                     loadBridges();
+                    // 加载 ASR 能力清单（GET /asr，决定每会话引擎选择器是否可用）
+                    loadAsrCapabilities();
                 });
             }
             
@@ -531,12 +600,16 @@ public class SessionSettingsActivity extends AppCompatActivity {
                         // 离线降级：思考强度回落到本地缓存值
                         originalReasoningEffort = localSession.getReasoningEffort();
                         setEffortSelection(originalReasoningEffort);
+                        // 每会话 ASR 引擎同样回落到本地缓存（'' = 跟随服务端默认）
+                        originalAsrEngine = localSession.getAsrEngine();
+                        currentAsrEngine = originalAsrEngine;
                         etCwd.setText(cwd != null ? cwd : "");
                         etTitle.setText(title != null ? title : "");
                         // 用本地缓存的用量数据备用显示
                         updateUsageDisplay(localSession);
                         loadProviders();
                         loadBridges();
+                        loadAsrCapabilities();
                     }
                 });
             }
@@ -1272,6 +1345,93 @@ public class SessionSettingsActivity extends AppCompatActivity {
         currentReasoningEffort = EFFORT_TOKENS[index];
     }
     
+    // ==================== 每会话 ASR 引擎（GET / PUT /session/:id/asr） ====================
+    
+    /**
+     * 拉取服务端 ASR 能力清单（GET /asr），据 engine_override 决定是否显示选择器
+     *
+     * 旧版服务端没有该端点（404），或 engine_override=false（服务端忽略 ?engine=）时
+     * 整节保持 GONE：选择了也不会生效，不该给用户假的控制力。
+     */
+    private void loadAsrCapabilities() {
+        if (apiClient == null) {
+            return;
+        }
+        apiClient.getAsrCapabilities(new ApiClient.AsrCapabilitiesCallback() {
+            @Override
+            public void onSuccess(AsrCapabilities capabilities) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    asrCapabilities = capabilities;
+                    if (capabilities == null || !capabilities.isEngineOverride()) {
+                        // 服务端不支持 ?engine=：整节隐藏
+                        if (llAsrEngineSection != null) {
+                            llAsrEngineSection.setVisibility(View.GONE);
+                        }
+                        return;
+                    }
+                    rebuildAsrEngineSpinner();
+                    if (llAsrEngineSection != null) {
+                        llAsrEngineSection.setVisibility(View.VISIBLE);
+                    }
+                });
+            }
+            
+            @Override
+            public void onError(int httpCode, String error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    Log.w(TAG, "loadAsrCapabilities failed: " + httpCode + " " + error);
+                    // 404（旧服务端）/ 网络错误：不显示选择器，不影响其它设置
+                    if (llAsrEngineSection != null) {
+                        llAsrEngineSection.setVisibility(View.GONE);
+                    }
+                });
+            }
+        });
+    }
+    
+    /**
+     * 用能力清单重建引擎选择器：下标 0 恒为 ""（跟随服务端默认），
+     * 其余按服务端顺序列出；并同步当前会话的 asrEngine 选中项。
+     *
+     * 服务端返回的 asrEngine 可能不在清单里（引擎被卸载了）：追加到末尾并保留，
+     * 不静默改成"默认"，否则用户一保存就把服务端设置覆盖掉了。
+     */
+    private void rebuildAsrEngineSpinner() {
+        isInitializingAsrSpinner = true;
+        asrEngineNames.clear();
+        asrEngineNames.add("");
+        if (asrCapabilities != null) {
+            for (AsrEngine engine : asrCapabilities.getEngines()) {
+                if (!engine.getName().isEmpty()) {
+                    asrEngineNames.add(engine.getName());
+                }
+            }
+        }
+        if (currentAsrEngine != null && !currentAsrEngine.isEmpty()
+                && !asrEngineNames.contains(currentAsrEngine)) {
+            asrEngineNames.add(currentAsrEngine);
+        }
+        asrEngineAdapter.notifyDataSetChanged();
+        int index = 0;
+        if (currentAsrEngine != null && !currentAsrEngine.isEmpty()) {
+            int found = asrEngineNames.indexOf(currentAsrEngine);
+            if (found >= 0) {
+                index = found;
+            }
+        }
+        spinnerAsrEngine.setSelection(index);
+        if (index < asrEngineNames.size()) {
+            currentAsrEngine = asrEngineNames.get(index);
+        }
+        isInitializingAsrSpinner = false;
+    }
+    
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) {
@@ -1320,6 +1480,9 @@ public class SessionSettingsActivity extends AppCompatActivity {
         // 思考强度：空串表示清除（回落 provider 默认）
         String newEffort = currentReasoningEffort != null ? currentReasoningEffort : "";
         pendingReasoningEffort = newEffort;
+        // 每会话 ASR 引擎：空串表示清除（跟随服务端 asr.engine）
+        String newAsrEngine = currentAsrEngine != null ? currentAsrEngine : "";
+        pendingAsrEngine = newAsrEngine;
         
         // 检查是否有变化
         boolean providerChanged = !newProvider.equals(currentProvider);
@@ -1328,6 +1491,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         boolean titleChanged = !newTitle.equals(originalTitle != null ? originalTitle : "");
         boolean uploadPathChanged = !newUploadPath.equals(originalUploadPath != null ? originalUploadPath : "");
         boolean effortChanged = !newEffort.equals(originalReasoningEffort != null ? originalReasoningEffort : "");
+        boolean asrEngineChanged = !newAsrEngine.equals(originalAsrEngine != null ? originalAsrEngine : "");
         
         // 上传路径是本地存储，立即保存
         if (uploadPathChanged) {
@@ -1338,7 +1502,8 @@ public class SessionSettingsActivity extends AppCompatActivity {
             }
         }
         
-        if (!providerChanged && !modelChanged && !cwdChanged && !titleChanged && !effortChanged) {
+        if (!providerChanged && !modelChanged && !cwdChanged && !titleChanged
+                && !effortChanged && !asrEngineChanged) {
             if (uploadPathChanged) {
                 // 只有上传路径变化，无需调用服务器 API
                 Toast.makeText(this, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show();
@@ -1358,7 +1523,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         
         Log.d(TAG, "Saving session settings: provider=" + newProvider + ", model=" + newModel
                 + ", modelAutoSelect=" + modelAutoSelect + ", cwd=" + newCwd + ", title=" + newTitle
-                + ", effort=" + newEffort);
+                + ", effort=" + newEffort + ", asrEngine=" + newAsrEngine);
         
         // 使用计数器跟踪多个 API 调用的完成状态
         final int[] pendingCalls = new int[1];
@@ -1367,7 +1532,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         
         // 需要调用的 API 数量
         int apiCallsNeeded = (providerChanged || modelChanged ? 1 : 0) + (cwdChanged ? 1 : 0)
-                + (titleChanged ? 1 : 0) + (effortChanged ? 1 : 0);
+                + (titleChanged ? 1 : 0) + (effortChanged ? 1 : 0) + (asrEngineChanged ? 1 : 0);
         
         if (apiCallsNeeded == 0) {
             // 没有需要调用的 API，直接保存到本地
@@ -1514,6 +1679,43 @@ public class SessionSettingsActivity extends AppCompatActivity {
                 }
             });
         }
+        
+        // 更新每会话 ASR 引擎（PUT /session/:id/asr）
+        // 空串表示清除，API 层会发送 JSON null 回落服务端默认 asr.engine。
+        // 该端点没有 409：ASR 引擎只影响客户端上传音频时的选择，会话生成中也能改。
+        if (asrEngineChanged) {
+            apiClient.setSessionAsrEngine(sessionId, newAsrEngine, new ApiClient.UpdateSessionCallback() {
+                @Override
+                public void onSuccess() {
+                    runOnUiThread(() -> {
+                        pendingCalls[0]--;
+                        if (pendingCalls[0] == 0 && !hasError[0]) {
+                            completeSave(newProvider, newModel, modelAutoSelect, newCwd, newTitle, newUploadPath);
+                        }
+                    });
+                }
+                
+                @Override
+                public void onError(String error) {
+                    runOnUiThread(() -> {
+                        pendingCalls[0]--;
+                        // 旧版服务端没有该端点（404）时不阻断其它设置，但也不静默丢掉：
+                        // 本地缓存照样记下来，由下次进入页面时与服务端对齐
+                        if (error.contains("404") || error.contains("not supported")) {
+                            if (pendingCalls[0] == 0) {
+                                completeSave(newProvider, newModel, modelAutoSelect, newCwd, newTitle, newUploadPath);
+                            }
+                        } else {
+                            hasError[0] = true;
+                            errorMessage[0] = getString(R.string.asr_engine_update_failed, error);
+                            progressBar.setVisibility(View.GONE);
+                            tvStatus.setText("");
+                            Toast.makeText(SessionSettingsActivity.this, errorMessage[0], Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+            });
+        }
     }
     
     /**
@@ -1571,6 +1773,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
             session.setCwd(newCwd);
             session.setTitle(newTitle);
             session.setReasoningEffort(pendingReasoningEffort);
+            session.setAsrEngine(pendingAsrEngine);
             sessionManager.updateSession(session);
         }
         
@@ -1582,6 +1785,7 @@ public class SessionSettingsActivity extends AppCompatActivity {
         result.putExtra(RESULT_TITLE, newTitle);
         result.putExtra(RESULT_UPLOAD_PATH, newUploadPath);
         result.putExtra(RESULT_REASONING_EFFORT, pendingReasoningEffort);
+        result.putExtra(RESULT_ASR_ENGINE, pendingAsrEngine);
         setResult(RESULT_OK, result);
         
         Toast.makeText(SessionSettingsActivity.this, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show();

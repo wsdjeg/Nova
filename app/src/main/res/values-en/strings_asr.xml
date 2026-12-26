@@ -14,5 +14,13 @@
     <!-- Failures shown only in server-only mode -->
     <string name="voice_asr_unsupported_server">This server has no speech recognition (404). Switch to "Auto" or "Local only" in Settings</string>
     <string name="voice_asr_server_unavailable">No server address configured for the current account, cannot use server speech recognition</string>
+
+    <!-- Per-session ASR engine (PUT /session/:id/asr, empty = server default asr.engine) -->
+    <string name="asr_engine">Speech Recognition Engine</string>
+    <string name="asr_engine_default">Follow server default</string>
+    <string name="asr_engine_hint">Empty follows the server's asr.engine; picking an engine makes Nova send ?engine= on POST /asr. An unavailable engine makes the server answer 503 with its reason.</string>
+    <string name="asr_engine_unavailable_suffix">%s (unavailable)</string>
+    <string name="voice_asr_engine_fallback">Engine %s set for this session is gone, using the server default instead</string>
+    <string name="asr_engine_update_failed">Failed to update speech recognition engine: %s</string>
 </resources>
 

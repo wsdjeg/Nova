@@ -37,7 +37,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── LarkLoginActivity.java            # Lark user authorization (per account, authorize_url + code)
 ├── api/                              # HTTP API modules (split from ApiClient, each under 500 lines)
 │   ├── ApiConfig.java                # Per-account base URL / API key holder
-│   ├── AsrApi.java                   # Server speech recognition (POST /asr, WAV in, text out)
+│   ├── AsrApi.java                   # Server speech recognition (POST /asr + GET /asr engines)
 │   ├── BridgeApi.java                # Bridge / integration endpoints
 │   ├── ChatApi.java                  # Send message (POST /)
 │   ├── FileApi.java                  # Session file read (GET /session/:id/file, blocking)
@@ -48,18 +48,20 @@ app/src/main/java/net/wsdjeg/nova/
 │   ├── ServerApi.java                # Server logs / connection test / HTML preview
 │   ├── SessionActionApi.java         # Stop / clear / retry session actions
 │   ├── SessionApi.java               # Session list / create / delete / detail
-│   ├── SessionSettingsApi.java       # Title / provider / model / cwd / pin / reasoning updates
+│   ├── SessionSettingsApi.java       # Title / provider / model / cwd / pin / reasoning / asr updates
 │   ├── StreamSubscription.java       # SSE subscription (auto-reconnect)
 │   ├── TrashApi.java                 # Session trash (list / restore / purge)
 │   ├── UploadApi.java                # Image upload + upload directory
 │   ├── UsageStatsApi.java            # Usage stats query / clear
 │   └── WeChatApi.java                # WeChat login status / credentials
 ├── ApiClient.java                    # HTTP API facade (delegates to api/ modules)
-├── AsrResult.java                    # POST /asr result (text / language / durationMs)
+├── AsrResult.java                    # POST /asr result (text / language / durationMs / engine)
+├── AsrEngine.java                    # One ASR engine entry (name / displayName / available / reason / isDefault)
+├── AsrCapabilities.java              # GET /asr capability snapshot (engines + default + engine_override)
 ├── SettingsManager.java              # Settings management (+ per-account provider display-name cache)
-├── SessionManager.java               # Session management (persists reasoning_effort)
+├── SessionManager.java               # Session management (persists reasoning_effort + asr_engine)
 ├── AccountManager.java               # Account management
-├── Session.java                      # Session model (incl. reasoningEffort)
+├── Session.java                      # Session model (incl. reasoningEffort / asrEngine)
 ├── Message.java                      # Message model (content / reasoning_content / tool calls / images)
 ├── ChatMessage.java                  # Chat message DTO
 ├── ImageRef.java                     # Image reference DTO (path / media_type; local paths only)
@@ -679,11 +681,64 @@ takes effect without rebuilding the chat page.
 
 Server contract (implemented in chat.nvim, Nova only consumes it):
 `POST /asr`, `X-API-Key`, `Content-Type: audio/wav`, optional `?language=zh|en`,
-raw WAV body; `200 {text, language, duration_ms}` (`text:""` is still a 200),
-`400` empty/unparsable, `401` bad key, `413` over the size limit, `415`
-unsupported container, `503` engine/model unavailable.
+optional `?engine=<name>`, raw WAV body;
+`200 {text, language, duration_ms, engine}` (`text:""` is still a 200),
+`400` empty/unparsable/unknown engine, `401` bad key, `413` over the size limit,
+`415` unsupported container, `503` engine/model unavailable.
+
+Engine discovery + per-session engine (both live on the server):
+
+```
+GET  /asr                  -> { engines: [{name, display_name, available, reason, is_default}],
+                               default, engine_override, max_bytes, default_language }
+PUT  /session/:id/asr      { "asr_engine": "baidu" | null }   -> 204 / 400 / 404
+                             (null / "" clears -> server asr.engine 默认)
+GET  /sessions, GET /sessions/:id 也带回 "asr_engine"
+```
+
+Nova side: `AsrCapabilities` (GET /asr snapshot) + `AsrEngine` (one entry),
+`Session.asrEngine` (persisted by `SessionManager`), `SessionSettingsApi`
+(`GET/PUT /session/:id/asr`), `SessionSettingsActivity` 的 `spinner_asr_engine`
+（下标 0 恒为 "" = 跟随服务端默认），`ChatVoiceHelper#resolveSessionAsrEngine()`
+每次上传时现读。
 
 Rules to keep when touching this code path:
+
+- **`engine_override` 是能力标志，不是猜测依据。** 选择器整节
+  （`ll_asr_engine_section`）只在 `GET /asr` 回 `engine_override: true` 时 VISIBLE；
+  端点 404（旧版服务端）或 `engine_override: false` 一律保持 GONE —— 服务端会
+  忽略 `?engine=`，显示选择器只会给用户假的控制力。
+- **`/asr` 只暴露引擎，不暴露 `asr.model`。** `whisper_cpp` 的 model 是文件路径，
+  开放给请求方等于任意文件读。不要给 `?model=` 开口子。
+- **"没有会话设置 = 不带 `?engine=`"。** `ChatVoiceHelper#resolveSessionAsrEngine()`
+  返回 null 时不拼该参数，由服务端 `asr.engine` 决定；绝不在客户端兜底一个默认
+  引擎名（那样会在服务端换默认引擎后继续用旧值）。
+- **会话引擎失效（400 unknown engine）只重试一次，用服务端默认。**
+  `finishRemoteRecording -> sendRemoteAsr(wav, engine, seq, allowFallback=true)`；
+  400 时 `allowFallback && engine != null` 复用同一段 WAV、把 engine 置 null 重发，
+  `remoteUploading` 保持 true（仍在 listening，不重新录音），并 toast
+  `voice_asr_engine_fallback`。第二次失败（含 503）走原有提示路径。
+- **403/404/503 的语义不变**：404 仍是「旧版服务端没有 /asr」→ 记 memo + 静默回退
+  本地；503 仍是「服务端没有可用引擎」→ 原样弹服务端 error 文本。400 不再一律当
+  普通错误——先按上面那条重试，第二次仍 400 才提示。
+- **`spinner_asr_engine` 的数据是引擎名，不是展示名。** 用
+  `ProviderLabelAdapter`（resolver 里把 `""` 映射到 `R.string.asr_engine_default`，
+  把不可用引擎加 `asr_engine_unavailable_suffix`）。**不要**把它换成
+  `ArrayAdapter<String>` 的数据列表，否则 `PUT /session/:id/asr` 会收到展示名。
+  注意 `ProviderLabelAdapter#applyLabel` 对 null 才跳过、对 `""` 必须交给
+  resolver，否则「跟随服务端默认」那一行是空白。
+- **服务端回传的 `asrEngine` 不在引擎清单里时（引擎被卸载），保留它并追加到
+  选择器末尾**，不静默改成"默认"：否则用户一保存就把服务端设置覆盖成默认。
+- **`PUT /session/:id/asr` 没有 409。** ASR 引擎只影响客户端上传音频时的选择，
+  不改正在进行的生成请求，会话生成中也能改（与 reasoning effort 不同）。
+- `SessionSettingsActivity` 保存流程沿用同一套 `pendingCalls` 计数器：
+  `asrEngineChanged` 计入 `apiCallsNeeded`，`setSessionAsrEngine` 成功/404 都
+  `pendingCalls[0]--` 并在归零时 `completeSave(...)`；结果通过
+  `RESULT_ASR_ENGINE` 回传（`ChatActivity#updateSessionInfoFromResult` 的
+  `asrEngine` 参数：null = 未修改，"" = 清除）。
+- `SettingsActivity` 的 `spinner_voice_mode` 是**客户端偏好**（是否走服务端识别），
+  ASR 引擎是**服务端会话属性**——两者独立。不要把引擎选择搬到全局设置页，
+  也不要往 `SessionSettingsActivity` 里加"识别方式"。
 
 - **404 is not an error.** It means "this server predates `/asr`": record the
   `baseUrl` in `ChatVoiceHelper#UNSUPPORTED_ASR_SERVERS` (process-wide, in-memory)

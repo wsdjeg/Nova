@@ -93,6 +93,8 @@ public class SessionApi {
                         String model = sessionObj.optString("model", "");
                         // 思考强度：'' 表示使用 provider 默认值
                         String reasoningEffort = sessionObj.optString("reasoning_effort", "");
+                        // 语音识别引擎：'' 表示跟随服务端默认 asr.engine
+                        String asrEngine = sessionObj.optString("asr_engine", "");
                         boolean inProgress = sessionObj.optBoolean("in_progress", false);
                         // 服务器返回的字段名是 "pin"，不是 "pinned"
                         boolean pinned = sessionObj.optBoolean("pin", false);
@@ -128,6 +130,7 @@ public class SessionApi {
                             session.setProvider(provider);
                             session.setModel(model);
                             session.setReasoningEffort(reasoningEffort);
+                            session.setAsrEngine(asrEngine);
                             session.setInProgress(inProgress);
                             session.setPinned(pinned);
                             session.setClearedAt(clearedAt);
@@ -221,6 +224,8 @@ public class SessionApi {
                     String model = sessionObj.optString("model", "");
                     // 思考强度：'' 表示使用 provider 默认值
                     String reasoningEffort = sessionObj.optString("reasoning_effort", "");
+                    // 语音识别引擎：'' 表示跟随服务端默认 asr.engine
+                    String asrEngine = sessionObj.optString("asr_engine", "");
                     boolean inProgress = sessionObj.optBoolean("in_progress", false);
                     // 服务器返回的字段名是 "pin"，不是 "pinned"
                     boolean pinned = sessionObj.optBoolean("pin", false);
@@ -252,6 +257,7 @@ public class SessionApi {
                         session.setProvider(provider);
                         session.setModel(model);
                         session.setReasoningEffort(reasoningEffort);
+                        session.setAsrEngine(asrEngine);
                         session.setInProgress(inProgress);
                         session.setPinned(pinned);
                         session.setClearedAt(clearedAt);
@@ -408,6 +414,8 @@ public class SessionApi {
                 String responseModel = jsonResponse.optString("model", model != null ? model : "");
                 // 思考强度：'' 表示使用 provider 默认值
                 String responseReasoningEffort = jsonResponse.optString("reasoning_effort", "");
+                // 语音识别引擎：'' 表示跟随服务端默认 asr.engine
+                String responseAsrEngine = jsonResponse.optString("asr_engine", "");
                 String responseTitle = jsonResponse.optString("title", "");
                 // 服务器返回的字段名是 "pin"，不是 "pinned"
                 boolean responsePinned = jsonResponse.optBoolean("pin", false);
@@ -421,6 +429,7 @@ public class SessionApi {
                 session.setProvider(responseProvider);
                 session.setModel(responseModel);
                 session.setReasoningEffort(responseReasoningEffort);
+                session.setAsrEngine(responseAsrEngine);
                 session.setPinned(responsePinned);
                 session.setMessageCount(messageCount);
                 session.setInProgress(inProgress);

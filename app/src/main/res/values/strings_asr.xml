@@ -14,5 +14,13 @@
     <!-- 仅服务端模式下的失败提示 -->
     <string name="voice_asr_unsupported_server">服务端不支持语音识别（404），请在设置中改用「自动」或「仅本地」</string>
     <string name="voice_asr_server_unavailable">当前账号未配置服务端地址，无法使用服务端语音识别</string>
+
+    <!-- 每会话 ASR 引擎（PUT /session/:id/asr，空 = 跟随服务端默认 asr.engine） -->
+    <string name="asr_engine">语音识别引擎</string>
+    <string name="asr_engine_default">跟随服务端默认</string>
+    <string name="asr_engine_hint">留空跟随服务端 asr.engine；选了引擎则 Nova 的 POST /asr 带上 ?engine=，引擎不可用时服务端回 503 并给出原因。</string>
+    <string name="asr_engine_unavailable_suffix">%s（不可用）</string>
+    <string name="voice_asr_engine_fallback">会话指定的引擎 %s 已不可用，已改用服务端默认引擎</string>
+    <string name="asr_engine_update_failed">语音识别引擎更新失败: %s</string>
 </resources>
 

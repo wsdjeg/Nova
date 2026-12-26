@@ -26,6 +26,8 @@ public class Session {
     private String cwd;          // Working directory
     // 思考强度（reasoning effort）：low / medium / high，空字符串表示使用 provider 默认值
     private String reasoningEffort = "";
+    // 语音识别引擎（服务端会话属性 asr_engine）：空字符串表示跟随服务端默认 asr.engine
+    private String asrEngine = "";
     private boolean inProgress;  // 会话是否正在进行中
     private boolean pinned;      // 是否置顶
     private long clearedAt;      // 清除消息的时间戳（Unix 秒，0 表示未清除）
@@ -453,6 +455,22 @@ public class Session {
      */
     public void setReasoningEffort(String reasoningEffort) {
         this.reasoningEffort = reasoningEffort != null ? reasoningEffort : "";
+    }
+    
+    /**
+     * 获取会话的语音识别引擎（服务端会话属性 asr_engine）
+     * @return 引擎名，空字符串表示跟随服务端默认（asr.engine）
+     */
+    public String getAsrEngine() {
+        return asrEngine != null ? asrEngine : "";
+    }
+    
+    /**
+     * 设置会话的语音识别引擎
+     * @param asrEngine 引擎名（GET /asr 的 engines[].name），空字符串或 null 表示清除
+     */
+    public void setAsrEngine(String asrEngine) {
+        this.asrEngine = asrEngine != null ? asrEngine : "";
     }
     
     public boolean isInProgress() {

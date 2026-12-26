@@ -3,12 +3,15 @@ package net.wsdjeg.nova.api;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import net.wsdjeg.nova.ApiClient.AsrEngineCallback;
 import net.wsdjeg.nova.ApiClient.UpdateSessionCallback;
 import org.json.JSONObject;
 
@@ -19,6 +22,8 @@ import org.json.JSONObject;
  * - PUT /session/:id/title 设置标题
  * - PUT /session/:id/pin 设置置顶状态
  * - PUT /session/:id/provider + PUT /session/:id/model 更新模型配置
+ * - PUT /session/:id/reasoning 设置思考强度
+ * - GET/PUT /session/:id/asr 读取 / 设置每会话 ASR 引擎
  */
 public class SessionSettingsApi {
     private static final String TAG = "SessionSettingsApi";
@@ -340,6 +345,179 @@ public class SessionSettingsApi {
                 }
             } catch (Exception e) {
                 Log.e(TAG, "setSessionReasoningEffort failed", e);
+                new Handler(Looper.getMainLooper()).post(() ->
+                    callback.onError("Network error: " + e.getMessage()));
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    /**
+     * 读取会话的语音识别引擎（asr_engine）
+     * API 端点: GET /session/:id/asr
+     * 响应格式: { "asr_engine": "baidu" }（空串表示跟随服务端默认 asr.engine）
+     *
+     * 404 表示会话不存在（或旧版服务端没有该端点，调用方按「不支持」处理）。
+     *
+     * @param sessionId 会话 ID
+     * @param callback  成功回调当前引擎名（可能为空串）；失败回调错误文本
+     */
+    public void getSessionAsrEngine(String sessionId, AsrEngineCallback callback) {
+        String baseUrl = config.getBaseUrl();
+        String apiKey = config.getApiKey();
+
+        if (baseUrl.isEmpty() || apiKey.isEmpty()) {
+            callback.onError("Please configure API settings");
+            return;
+        }
+
+        if (sessionId == null || sessionId.isEmpty()) {
+            callback.onError("Session ID is required");
+            return;
+        }
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            BufferedReader br = null;
+            try {
+                URL url = new URL(baseUrl + "/session/" + sessionId + "/asr");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setRequestProperty("X-API-Key", apiKey);
+                conn.setRequestProperty("Connection", "close");
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setUseCaches(false);
+
+                int responseCode = conn.getResponseCode();
+
+                if (responseCode == 200) {
+                    br = new BufferedReader(new InputStreamReader(
+                            conn.getInputStream(), StandardCharsets.UTF_8));
+                    StringBuilder response = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        response.append(line);
+                    }
+                    String engine = "";
+                    try {
+                        JSONObject json = new JSONObject(response.toString());
+                        engine = json.optString("asr_engine", "");
+                    } catch (Exception ignored) {
+                    }
+                    final String finalEngine = engine;
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onSuccess(finalEngine));
+                } else if (responseCode == 404) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Error: 404"));
+                } else if (responseCode == 401) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Unauthorized: Invalid API Key"));
+                } else {
+                    final int code = responseCode;
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Error: " + code));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "getSessionAsrEngine failed", e);
+                new Handler(Looper.getMainLooper()).post(() ->
+                    callback.onError("Network error: " + e.getMessage()));
+            } finally {
+                if (br != null) {
+                    try { br.close(); } catch (Exception ignored) {}
+                }
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    /**
+     * 设置会话的语音识别引擎（asr_engine）
+     * API 端点: PUT /session/:id/asr
+     * 请求格式: { "asr_engine": "baidu" | null }
+     *
+     * 值必须是服务端已安装的引擎名（GET /asr 的 engines[].name）；
+     * 空串 / null 表示清除，回落到服务端默认 asr.engine。
+     *
+     * 与 reasoning effort 不同，这里没有 409：ASR 引擎只影响客户端上传音频时
+     * 的选择，不改正在进行的生成请求，会话生成中也能改。
+     *
+     * 状态码: 204 成功；404 会话不存在；400 未知引擎 / JSON 非法。
+     *
+     * @param sessionId 会话 ID
+     * @param engine    引擎名，空串或 null 表示清除（跟随服务端默认）
+     */
+    public void setSessionAsrEngine(String sessionId, String engine, UpdateSessionCallback callback) {
+        String baseUrl = config.getBaseUrl();
+        String apiKey = config.getApiKey();
+
+        if (baseUrl.isEmpty() || apiKey.isEmpty()) {
+            callback.onError("Please configure API settings");
+            return;
+        }
+
+        if (sessionId == null || sessionId.isEmpty()) {
+            callback.onError("Session ID is required");
+            return;
+        }
+
+        final String normalized = engine != null ? engine.trim() : "";
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(baseUrl + "/session/" + sessionId + "/asr");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("PUT");
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("X-API-Key", apiKey);
+                conn.setRequestProperty("Connection", "close");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setUseCaches(false);
+
+                JSONObject requestBody = new JSONObject();
+                if (normalized.isEmpty()) {
+                    // 清除：显式发送 JSON null，回落服务端默认 asr.engine
+                    requestBody.put("asr_engine", JSONObject.NULL);
+                } else {
+                    requestBody.put("asr_engine", normalized);
+                }
+
+                try (OutputStream os = conn.getOutputStream()) {
+                    byte[] input = requestBody.toString().getBytes(StandardCharsets.UTF_8);
+                    os.write(input, 0, input.length);
+                }
+
+                int responseCode = conn.getResponseCode();
+
+                if (responseCode == 204 || responseCode == 200) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onSuccess());
+                } else if (responseCode == 404) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Session not found"));
+                } else if (responseCode == 401) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Unauthorized: Invalid API Key"));
+                } else if (responseCode == 400) {
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Bad Request: Invalid asr engine"));
+                } else {
+                    final int code = responseCode;
+                    new Handler(Looper.getMainLooper()).post(() ->
+                        callback.onError("Error: " + code));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "setSessionAsrEngine failed", e);
                 new Handler(Looper.getMainLooper()).post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {

@@ -339,6 +339,29 @@ public class ApiClient {
         void onError(int httpCode, String error);
     }
 
+    /**
+     * 服务端 ASR 能力清单的回调接口
+     * 用于 GET /asr API
+     *
+     * 失败时带回 HTTP 状态码：404 表示旧版服务端没有该端点（能力未知 ->
+     * 不启用每会话引擎选择器），AsrApi.NETWORK_ERROR 表示网络异常。
+     */
+    public interface AsrCapabilitiesCallback {
+        void onSuccess(AsrCapabilities capabilities);
+        void onError(int httpCode, String error);
+    }
+
+    /**
+     * 读取会话 ASR 引擎的回调接口
+     * 用于 GET /session/:id/asr API
+     *
+     * 成功回调引擎名，空串表示跟随服务端默认 asr.engine。
+     */
+    public interface AsrEngineCallback {
+        void onSuccess(String engine);
+        void onError(String error);
+    }
+
     public ApiClient(SettingsManager settingsManager) {
         this.config = new ApiConfig(settingsManager);
         this.chatApi = new ChatApi(config);
@@ -521,6 +544,27 @@ public class ApiClient {
         sessionSettingsApi.setSessionReasoningEffort(sessionId, effort, callback);
     }
 
+    /**
+     * 读取会话的 ASR 引擎（asr_engine）
+     * API 端点: GET /session/:id/asr
+     *
+     * 成功回调引擎名，空串表示跟随服务端默认 asr.engine。
+     * 404 表示会话不存在（或旧版服务端没有该端点）。
+     */
+    public void getSessionAsrEngine(String sessionId, AsrEngineCallback callback) {
+        sessionSettingsApi.getSessionAsrEngine(sessionId, callback);
+    }
+
+    /**
+     * 设置会话的 ASR 引擎（asr_engine）
+     * API 端点: PUT /session/:id/asr
+     *
+     * @param engine 引擎名（GET /asr 的 engines[].name）；空串或 null 表示清除（跟随服务端默认）
+     */
+    public void setSessionAsrEngine(String sessionId, String engine, UpdateSessionCallback callback) {
+        sessionSettingsApi.setSessionAsrEngine(sessionId, engine, callback);
+    }
+
     // ===== SessionActionApi =====
 
     public void stopSession(String sessionId, StopCallback callback) {
@@ -599,9 +643,29 @@ public class ApiClient {
      *
      * @param wav      含 44 字节 RIFF 头的 WAV 字节
      * @param language 语言提示（"zh" / "en"）；null 或空串用服务端默认
+     * @param engine   ASR 引擎名（GET /asr 的 engines[].name）；
+     *                 null 或空串 = 不指定，由服务端 asr.engine 决定
+     */
+    public void transcribe(byte[] wav, String language, String engine, AsrCallback callback) {
+        asrApi.transcribe(wav, language, engine, callback);
+    }
+
+    /**
+     * 服务端语音识别（跟随服务端默认引擎，不带 ?engine=）
      */
     public void transcribe(byte[] wav, String language, AsrCallback callback) {
-        asrApi.transcribe(wav, language, callback);
+        asrApi.transcribe(wav, language, null, callback);
+    }
+
+    /**
+     * 查询服务端 ASR 能力清单
+     * API 端点: GET /asr
+     *
+     * 给「每会话 ASR 引擎」选择器提供候选引擎；404 = 旧版服务端没有该端点，
+     * engine_override=false 时同样不要启用选择器（服务端忽略 ?engine=）。
+     */
+    public void getAsrCapabilities(AsrCapabilitiesCallback callback) {
+        asrApi.getCapabilities(callback);
     }
 
     // ===== TrashApi =====
