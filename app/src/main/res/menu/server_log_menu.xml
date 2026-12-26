@@ -2,26 +2,36 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <!-- action_more + 子菜单：图标由 setForceShowIcon(true) 显示，无需反射
+         setOptionalIconsVisible（同 session_list_menu）。 -->
     <item
-        android:id="@+id/action_refresh"
-        android:title="@string/menu_refresh"
-        app:showAsAction="never" />
+        android:id="@+id/action_more"
+        android:icon="@drawable/ic_more_vert_white"
+        android:title=""
+        app:showAsAction="always">
+        <menu>
+            <item
+                android:id="@+id/action_refresh"
+                android:icon="@drawable/ic_menu_refresh"
+                android:title="@string/menu_refresh" />
 
-    <item
-        android:id="@+id/action_auto_refresh"
-        android:checkable="true"
-        android:checked="true"
-        android:title="@string/server_log_auto_refresh"
-        app:showAsAction="never" />
+            <item
+                android:id="@+id/action_auto_refresh"
+                android:checkable="true"
+                android:checked="true"
+                android:icon="@drawable/ic_menu_auto_refresh"
+                android:title="@string/server_log_auto_refresh" />
 
-    <item
-        android:id="@+id/action_copy_all"
-        android:title="@string/server_log_copy_all"
-        app:showAsAction="never" />
+            <item
+                android:id="@+id/action_copy_all"
+                android:icon="@drawable/ic_menu_copy"
+                android:title="@string/server_log_copy_all" />
 
-    <item
-        android:id="@+id/action_clear"
-        android:title="@string/menu_clear_log"
-        app:showAsAction="never" />
+            <item
+                android:id="@+id/action_clear"
+                android:icon="@drawable/ic_menu_clear"
+                android:title="@string/menu_clear_log" />
+        </menu>
+    </item>
 </menu>
 

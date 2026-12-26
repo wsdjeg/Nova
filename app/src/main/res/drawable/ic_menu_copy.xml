@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 右上角弹窗 - 复制（复制筛选结果 / 复制全部）。
+     path 与卡片上的 ic_copy 同一份，只改两处：
+     - tint 到 @color/popup_icon_tint（不能用 @color/ai_icon_tint 的蓝色）；
+     - 原视觉边界 19×22（x 2~21 / y 1~23），绕 (12,12) 等比缩小 0.8182 倍
+       （=18/22）-> 15.5×18，最大边落到 18。
+     容器仍是 24dp×24dp。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/popup_icon_tint">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="0.8182"
+        android:scaleY="0.8182">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM19,21H8V7h11V21z" />
+    </group>
+</vector>
+

@@ -2,14 +2,25 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <!-- action_more + 子菜单：图标由 ActionMenuPresenter#onSubMenuSelected()
+         的 setForceShowIcon(MenuPopupHelper.shouldShowIcon(...)) 显示，
+         无需反射 setOptionalIconsVisible（同 session_list_menu）。 -->
     <item
-        android:id="@+id/action_refresh"
-        android:title="@string/menu_refresh"
-        app:showAsAction="never" />
+        android:id="@+id/action_more"
+        android:icon="@drawable/ic_more_vert_white"
+        android:title=""
+        app:showAsAction="always">
+        <menu>
+            <item
+                android:id="@+id/action_refresh"
+                android:icon="@drawable/ic_menu_refresh"
+                android:title="@string/menu_refresh" />
 
-    <item
-        android:id="@+id/action_clear"
-        android:title="@string/menu_clear_log"
-        app:showAsAction="never" />
+            <item
+                android:id="@+id/action_clear"
+                android:icon="@drawable/ic_menu_clear"
+                android:title="@string/menu_clear_log" />
+        </menu>
+    </item>
 </menu>
 

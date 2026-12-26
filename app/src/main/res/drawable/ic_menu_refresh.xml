@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 右上角弹窗 - 刷新（顺时针圆箭头）。
+     path 与 ic_about_refresh 同一份，只改两处：
+     - tint 到 @color/popup_icon_tint（与弹窗文字同色，深色模式跟随 popup_text），
+       不再用 @color/link_color 的蓝色；
+     - 原视觉边界约 15×16（x 4.01~19 / y 4~20），绕 (12,12) 等比放大
+       1.125 倍（=18/16）-> 16.9×18，最大边落到 18，与 session_list_menu
+       的 7 个弹窗图标视觉尺寸一致。
+     容器仍是 24dp×24dp。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/popup_icon_tint">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="1.125"
+        android:scaleY="1.125">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.65,0 3.15,0.67 4.24,1.76L12,14h7V7l-2.35,-0.65z" />
+    </group>
+</vector>
+

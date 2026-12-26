@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 右上角弹窗 - 自动刷新（双箭头循环 / autorenew）。
+     与 ic_menu_refresh 成对：单箭头是「刷新一次」，双箭头是「自动刷新」，
+     两者形状区分明显，不会在同一张弹窗里看成同一个图标。
+     - tint 到 @color/popup_icon_tint。
+     - 原视觉边界 16×22（x 4~20 / y 1~23），绕 (12,12) 等比缩小 0.8182 倍
+       （=18/22）-> 13.1×18，最大边落到 18。
+     容器仍是 24dp×24dp，图形关于 (12,12) 对称。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/popup_icon_tint">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="0.8182"
+        android:scaleY="0.8182">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M12,6v3l4,-4 -4,-4v3c-4.42,0 -8,3.58 -8,8 0,1.57 0.46,3.03 1.24,4.26L6.7,14.8c-0.45,-0.83 -0.7,-1.79 -0.7,-2.8 0,-3.31 2.69,-6 6,-6zM18.76,7.74L17.3,9.2c0.44,0.84 0.7,1.79 0.7,2.8 0,3.31 -2.69,6 -6,6v-3l-4,4 4,4v-3c4.42,0 8,-3.58 8,-8 0,-1.57 -0.46,-3.03 -1.24,-4.26z" />
+    </group>
+</vector>
+

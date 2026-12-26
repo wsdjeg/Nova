@@ -2,9 +2,21 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <!-- action_more + 子菜单：原来只有一个 showAsAction="never" 的项，走
+         showOverflowMenu() 那条路径，图标必须反射 setOptionalIconsVisible(true)
+         才显示；改成子菜单后走 onSubMenuSelected()，图标直接可见
+         （同 session_list_menu / usage_stats_menu）。 -->
     <item
-        android:id="@+id/action_refresh"
-        android:title="@string/trash_refresh"
-        app:showAsAction="never" />
+        android:id="@+id/action_more"
+        android:icon="@drawable/ic_more_vert_white"
+        android:title=""
+        app:showAsAction="always">
+        <menu>
+            <item
+                android:id="@+id/action_refresh"
+                android:icon="@drawable/ic_menu_refresh"
+                android:title="@string/trash_refresh" />
+        </menu>
+    </item>
 </menu>
 

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 右上角弹窗 - 导入账号（箭头入托盘 / file_download）。
+     与 ic_menu_export 成对：圈内是「箭头向下 = 导入」「箭头向上 = 导出」。
+     - tint 到 @color/popup_icon_tint。
+     - 原视觉边界 14×17（x 5~19 / y 3~20），绕 (12,12) 等比放大 1.0588 倍
+       -> 14.8×18，最大边落到 18。
+     容器仍是 24dp×24dp。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/popup_icon_tint">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="1.0588"
+        android:scaleY="1.0588">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z" />
+    </group>
+</vector>
+

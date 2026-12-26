@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
-    
+
+    <!-- 子项图标由 onSubMenuSelected 的 setForceShowIcon(true) 显示，
+         无需反射 setOptionalIconsVisible；图标与 session_list_menu 同一套。 -->
     <item
         android:id="@+id/action_more"
         android:icon="@drawable/ic_more_vert_white"
@@ -10,9 +12,11 @@
         <menu>
             <item
                 android:id="@+id/action_import"
+                android:icon="@drawable/ic_menu_import"
                 android:title="@string/menu_import" />
             <item
                 android:id="@+id/action_export"
+                android:icon="@drawable/ic_menu_export"
                 android:title="@string/menu_export" />
         </menu>
     </item>

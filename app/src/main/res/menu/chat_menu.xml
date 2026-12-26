@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
-    
+
+    <!-- action_more 是 action 按钮，点击走 ActionMenuPresenter#onSubMenuSelected()，
+         子菜单里只要有一个可见项带图标就 setForceShowIcon(true)，所以这里只需
+         给子项加 android:icon，无需反射 setOptionalIconsVisible。
+         图标统一 @color/popup_icon_tint + 18dp 视觉尺寸（见 ic_menu_*.xml），
+         与 session_list_menu 一致。 -->
     <item
         android:id="@+id/action_more"
         android:icon="@drawable/ic_more_vert_white"
@@ -10,34 +15,42 @@
         <menu>
             <item
                 android:id="@+id/action_retry"
+                android:icon="@drawable/ic_menu_retry"
                 android:title="@string/menu_retry" />
-            
+
             <item
                 android:id="@+id/action_refresh"
+                android:icon="@drawable/ic_menu_refresh"
                 android:title="@string/menu_refresh" />
-            
+
             <item
                 android:id="@+id/action_search"
+                android:icon="@drawable/ic_menu_search"
                 android:title="@string/menu_search" />
-            
+
             <item
                 android:id="@+id/action_upload_image"
+                android:icon="@drawable/ic_menu_image"
                 android:title="@string/menu_upload_image" />
-            
+
             <item
                 android:id="@+id/action_clear_session"
+                android:icon="@drawable/ic_menu_clear"
                 android:title="@string/menu_clear_session" />
-            
+
             <item
                 android:id="@+id/action_delete_session"
+                android:icon="@drawable/ic_menu_trash"
                 android:title="@string/menu_delete_session" />
-            
+
             <item
                 android:id="@+id/action_preview"
+                android:icon="@drawable/ic_menu_preview"
                 android:title="@string/menu_preview" />
-            
+
             <item
                 android:id="@+id/action_settings"
+                android:icon="@drawable/ic_menu_settings"
                 android:title="@string/menu_settings" />
         </menu>
     </item>

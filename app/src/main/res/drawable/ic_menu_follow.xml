@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 右上角弹窗 - 自动滚动（箭头落到底部 + 底线 / vertical_align_bottom）。
+     本页「自动滚动」是 checkable 项：状态由勾选框表达，图标只说明"滚到底"。
+     - tint 到 @color/popup_icon_tint。
+     - 原视觉边界 16×18（x 4~20 / y 3~21），最大边已是 18，无需缩放。
+     容器仍是 24dp×24dp，图标关于 (12,12) 居中。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/popup_icon_tint">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16,13h-3V3h-2v10H8l4,4 4,-4zM4,19v2h16v-2H4z" />
+</vector>
+
