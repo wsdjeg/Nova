@@ -18,7 +18,7 @@
     <!-- Per-session ASR engine (PUT /session/:id/asr, empty = server default asr.engine) -->
     <string name="asr_engine">Speech Recognition Engine</string>
     <string name="asr_engine_default">Follow server default</string>
-    <string name="asr_engine_hint">Empty follows the server's asr.engine; picking an engine makes Nova send ?engine= on POST /asr. An unavailable engine makes the server answer 503 with its reason.</string>
+    <string name="asr_engine_hint">Empty follows the server\'s asr.engine; picking an engine makes Nova send ?engine= on POST /asr. An unavailable engine makes the server answer 503 with its reason.</string>
     <string name="asr_engine_unavailable_suffix">%s (unavailable)</string>
     <string name="voice_asr_engine_fallback">Engine %s set for this session is gone, using the server default instead</string>
     <string name="asr_engine_update_failed">Failed to update speech recognition engine: %s</string>
