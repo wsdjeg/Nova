@@ -83,6 +83,8 @@
     <!-- Popup menu colors -->
     <color name="popup_bg">#2D2D2D</color>
     <color name="popup_text">#FFFFFF</color>
+    <!-- 夜间跟随弹窗文字色（深灰 #30303A 在 #2D2D2D 上不可见）。 -->
+    <color name="popup_icon_tint">#FFFFFF</color>
 
     <!-- User message code block (on blue background) -->
     <color name="user_code_block_bg">#0277BD</color>

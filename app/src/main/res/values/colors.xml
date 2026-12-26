@@ -106,6 +106,10 @@
     <!-- Popup menu colors -->
     <color name="popup_bg">#FFFFFF</color>
     <color name="popup_text">#212121</color>
+    <!-- 弹窗菜单图标色：与弹窗文字同为深灰（不使用 ai_icon_tint 的蓝色）。
+         只给 session_list_menu 的 7 个 ic_menu_* 用，避免和卡片 / 复制 / 刷新
+         等仍在用 @color/ai_icon_tint 的蓝色图标混在一起。 -->
+    <color name="popup_icon_tint">#30303A</color>
 
     <!-- User message code block (on blue background) -->
     <color name="user_code_block_bg">#1976D2</color>

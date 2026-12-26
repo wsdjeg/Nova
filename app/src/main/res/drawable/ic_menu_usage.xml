@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 会话列表右上角弹窗 - 用量统计（柱状图）。
-     与 ic_card_usage 同一 path，统一 tint 到 @color/ai_icon_tint。 -->
+     - tint 到 @color/popup_icon_tint（与弹窗文字同为深灰 #30303A）。
+     - 三根柱子原视觉边界只有 14×14，是 7 个弹窗图标里最小的一个；
+       绕 (12,12) 等比放大 1.2857 倍（=18/14），最大边落到 18，
+       柱宽 / 间距按同比例放大，视觉重量与其它图标一致。
+     容器仍是 24dp×24dp，path 关于 (12,12) 居中。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
-    android:tint="@color/ai_icon_tint">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M5,9.2h3V19H5zM10.6,5h2.8v14h-2.8zM16.2,13H19v6h-2.8z" />
+    android:tint="@color/popup_icon_tint">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="1.2857"
+        android:scaleY="1.2857">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M5,9.2h3V19H5zM10.6,5h2.8v14h-2.8zM16.2,13H19v6h-2.8z" />
+    </group>
 </vector>
 

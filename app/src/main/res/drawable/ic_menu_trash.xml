@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 会话列表右上角弹窗 - 回收站（垃圾桶）。
-     与 ic_trash_delete 同一 path，但这里统一 tint 到 @color/ai_icon_tint
-     （ic_trash_delete 由 item_trash.xml 用 android:tint="@color/error" 覆盖成危险色）。 -->
+     - tint 到 @color/popup_icon_tint（与弹窗文字同为深灰 #30303A），
+       不再借用 @color/ai_icon_tint 的蓝色。
+     - 原视觉边界 14×18（垃圾桶本来就是竖长形），最大边已是 18，
+       无需缩放；容器仍 24dp×24dp，图标关于 (12,12) 居中。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
-    android:tint="@color/ai_icon_tint">
+    android:tint="@color/popup_icon_tint">
     <path
         android:fillColor="#FFFFFF"
         android:pathData="M6,19c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2L18,7L6,7v12zM19,4h-3.5l-1,-1h-5l-1,1L5,4v2h14L19,4z" />

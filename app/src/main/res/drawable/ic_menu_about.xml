@@ -1,15 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 会话列表右上角弹窗 - 关于（圆圈 i）。
-     与 ic_info 同一 path，但 ic_info 是 tint 到 @color/quota_hint_text 的
-     额度提示专用图标，这里统一 tint 到 @color/ai_icon_tint。 -->
+     - tint 到 @color/popup_icon_tint（与弹窗文字同为深灰 #30303A）：
+       原来借用的 @color/quota_hint_text / @color/ai_icon_tint 都是蓝色系。
+     - 圆圈原视觉边界 20×20（直径 20），绕 (12,12) 等比缩小 0.9 倍 -> 直径 18，
+       圆环壁厚同步收细，外轮廓与其它弹窗图标一致。
+     容器仍是 24dp×24dp，圆心即 (12,12)。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
-    android:tint="@color/ai_icon_tint">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M11,7h2v2h-2V7zM11,11h2v6h-2v-6zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z" />
+    android:tint="@color/popup_icon_tint">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="0.9"
+        android:scaleY="0.9">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M11,7h2v2h-2V7zM11,11h2v6h-2v-6zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z" />
+    </group>
 </vector>
 
