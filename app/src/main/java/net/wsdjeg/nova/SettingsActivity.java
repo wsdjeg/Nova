@@ -833,6 +833,8 @@ public class SettingsActivity extends AppCompatActivity {
         
         Toast.makeText(this, getString(R.string.settings_saved), Toast.LENGTH_SHORT).show();
         Log.d(TAG, "Saved: provider=" + provider + ", model=" + model);
+        // 与会话设置页保持一致：保存成功后关闭本页
+        finish();
     }
 }
 
