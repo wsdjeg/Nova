@@ -3,7 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="@color/card_page_bg">
     
     <!-- Toolbar：外观统一由 @style/Widget.Nova.Toolbar 提供 -->
     <androidx.appcompat.widget.Toolbar
@@ -27,10 +28,10 @@
             android:padding="16dp">
             
             <!-- ==== 本页四张卡片（会话信息 / Token 用量 / AI 设置 / 集成）====
-                 外观参数要求一致，新增卡片请照抄，不要另起一套背景色 / 圆角 / 内边距：
-                   MaterialCardView: cardBackgroundColor=@color/ai_card_bg
-                                     cardCornerRadius=14dp, cardElevation=2dp
-                                     strokeColor=@color/ai_selector_stroke, strokeWidth=1dp
+                 卡片外观统一由 @style/Widget.Nova.Card 提供（18dp 圆角 / 4dp 极淡阴影 /
+                 不描边 / 底色 @color/ai_card_bg），新增卡片只写 style="@style/Widget.Nova.Card"，
+                 不要再逐张写 cardCornerRadius / cardElevation / stroke： -->
+            <!-- ==== 内层与内容参数（与卡片外观无关，仍逐页保持一致）====
                    内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
                    卡片头部: 20dp 图标 + 15sp 粗体标题 (+ 右侧徽标)
                    字段标签: 12sp 次要色, marginTop 14dp, marginBottom 6dp
@@ -39,7 +40,7 @@
                  纵向过长，因此采用紧凑尺寸：卡片上下内边距 10dp / 12dp，
                  字段标签 marginTop 8dp / marginBottom 4dp，输入框 44dp 高。
                  会话 ID 为只读值，标签 / 值 / 复制按钮合并为同一行（不再占两行）。
-                 背景 / 圆角 / 描边 / 头部图标与标题（20dp + 15sp 粗体）仍与其它卡片一致。 -->
+                 头部图标与标题（20dp + 15sp 粗体）仍与其它卡片一致。 -->
             
             <!-- ==== 卡片 1：会话信息 ====
                  把会话 ID（带复制按钮）、会话标题、工作目录、上传路径收进同一张卡片。
@@ -49,11 +50,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
                 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -221,11 +218,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
                 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -429,11 +422,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
                 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -794,11 +783,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
                 
                 <LinearLayout
                     android:layout_width="match_parent"

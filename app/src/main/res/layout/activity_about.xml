@@ -122,13 +122,20 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
-            <!-- Project links (rows added in AboutActivity) -->
+            <!-- Project links (rows added in AboutActivity)
+                 卡片外观与其它页一致（见 @style/Widget.Nova.Card）：18dp 圆角 + 4dp 阴影，
+                 不描边。这里是 LinearLayout 而不是 MaterialCardView，所以圆角 / 底色
+                 走 @drawable/about_card_bg，阴影 / 阴影色用 android:elevation 与
+                 outlineAmbientShadowColor / outlineSpotShadowColor（与整页同步）。 -->
             <LinearLayout
                 android:id="@+id/layout_links"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/about_card_bg"
                 android:clipToOutline="true"
+                android:elevation="4dp"
+                android:outlineAmbientShadowColor="@color/card_shadow_color"
+                android:outlineSpotShadowColor="@color/card_shadow_color"
                 android:orientation="vertical" />
 
             <!-- Footer -->

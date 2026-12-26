@@ -3,7 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="@color/card_page_bg">
 
     <!-- Toolbar：外观统一由 @style/Widget.Nova.Toolbar 提供 -->
     <androidx.appcompat.widget.Toolbar
@@ -34,11 +35,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -132,11 +129,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -245,11 +238,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
 
                 <LinearLayout
                     android:layout_width="match_parent"

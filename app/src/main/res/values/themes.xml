@@ -48,5 +48,30 @@
         <item name="titleTextColor">@android:color/white</item>
         <item name="subtitleTextColor">#CCCCCC</item>
     </style>
+
+    <!-- 卡片统一外观：所有 MaterialCardView 卡片共用这一份，布局里只写
+         style="@style/Widget.Nova.Card"，不要再逐张卡片写圆角 / 描边 / 阴影。
+
+         - 圆角 18dp（原来是 14dp）
+         - 不描边：strokeWidth 0dp + 透明 strokeColor，去掉原来那圈明显发灰蓝的
+           1dp 边框（原来 strokeColor=@color/ai_selector_stroke，和阴影叠在一起
+           形成双层边缘）。卡片只靠底色 + 圆角 + 阴影与页面背景区分。
+         - 阴影 0 4px 16px rgba(30, 60, 100, 0.08)：elevation 4dp 配低透明度阴影色。
+           outlineAmbientShadowColor / outlineSpotShadowColor 只在 API 28+ 生效，
+           低版本退化成系统的默认浅阴影，仍然是轻薄的一层，不会变成厚重的悬浮效果。
+         - 卡片底色 @color/ai_card_bg（亮色纯白 / 夜间深色）；页面背景用
+           @color/card_page_bg，两者在各自的 colors.xml 里成对定义。
+
+         卡片内部布局 / 字体 / 图标 / 颜色 / 间距不在这里管，也不要因为改外观
+         去动内部组件（输入框 ai_selector_bg、进度条、选择器）。 -->
+    <style name="Widget.Nova.Card" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">@color/ai_card_bg</item>
+        <item name="cardCornerRadius">18dp</item>
+        <item name="cardElevation">4dp</item>
+        <item name="strokeWidth">0dp</item>
+        <item name="strokeColor">@android:color/transparent</item>
+        <item name="android:outlineAmbientShadowColor">@color/card_shadow_color</item>
+        <item name="android:outlineSpotShadowColor">@color/card_shadow_color</item>
+    </style>
 </resources>
 

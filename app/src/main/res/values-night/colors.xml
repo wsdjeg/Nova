@@ -70,8 +70,13 @@
     <!-- Link color -->
     <color name="link_color">#64B5F6</color>
 
+    <!-- ==== 卡片外观（见 values/colors.xml 的说明）====
+         夜间模式沿用深色层次：页面比卡片更暗，同样不描边。 -->
+    <color name="card_page_bg">#101216</color>
+    <color name="card_shadow_color">#40000000</color>
+
     <!-- About page -->
-    <color name="about_page_bg">#121318</color>
+    <color name="about_page_bg">@color/card_page_bg</color>
     <color name="about_card_bg">#1C1D22</color>
     <color name="about_divider">#2E3036</color>
 

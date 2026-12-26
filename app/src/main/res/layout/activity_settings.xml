@@ -3,7 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="@color/card_page_bg">
 
     <!-- Toolbar：外观统一由 @style/Widget.Nova.Toolbar 提供 -->
     <androidx.appcompat.widget.Toolbar
@@ -26,11 +27,11 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- ==== 本页三张卡片（新建会话默认设置 / 外观 / 会话列表）====
-                 外观参数照抄 activity_session_settings.xml，新增卡片请沿用同一套数值：
-                   MaterialCardView: cardBackgroundColor=@color/ai_card_bg
-                                     cardCornerRadius=14dp, cardElevation=2dp
-                                     strokeColor=@color/ai_selector_stroke, strokeWidth=1dp
+            <!-- ==== 本页四张卡片（新建会话默认设置 / 外观 / 语音输入 / 会话列表）====
+                 卡片外观统一由 @style/Widget.Nova.Card 提供（18dp 圆角 / 4dp 极淡阴影 /
+                 不描边 / 底色 @color/ai_card_bg），新增卡片只写 style="@style/Widget.Nova.Card"，
+                 不要再逐张写 cardCornerRadius / cardElevation / stroke： -->
+            <!-- ==== 内层与内容参数（与卡片外观无关，仍逐页保持一致）====
                    内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
                    卡片头部: 20dp 图标 + 15sp 粗体标题 (+ 右侧徽标)
                    字段标签: 12sp 次要色, marginTop 14dp, marginBottom 6dp
@@ -48,11 +49,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -221,11 +218,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -349,11 +342,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -447,11 +436,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="@color/ai_card_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="2dp"
-                app:strokeColor="@color/ai_selector_stroke"
-                app:strokeWidth="1dp">
+                style="@style/Widget.Nova.Card">
 
                 <LinearLayout
                     android:layout_width="match_parent"
