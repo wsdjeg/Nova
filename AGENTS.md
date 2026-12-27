@@ -96,6 +96,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── VoskSpeechRecognizer.java         # Offline speech recognition
 ├── MarkdownUtils.java                # Markdown preprocessing
 ├── InlineCodeSpan.java               # Inline code styling
+├── TablePremeasurePlugin.java        # Table pre-measure (no table flicker while streaming)
 ├── TagColorPicker.java               # Account tag color picker (shared palette)
 ├── PopupHelper.java                  # Popup menu helper
 ├── ToolContentScrollView.java        # Scrollable tool-call content
@@ -120,6 +121,51 @@ A stub `Message` with empty content but non-empty reasoning is **never** drawn a
 an empty bubble: the reasoning card is emitted instead. Fold state for reasoning
 and tool cards is kept in adapter-level sets keyed by stable key, so
 `notifyDataSetChangedWithUpdate` and SSE refreshes never lose expansion.
+
+### Table Pre-Measure (`TablePremeasurePlugin`) — no flicker while streaming
+
+Markwon 4.6.2's `TableRowSpan` only learns its width inside `draw()`
+(`SpanUtils.width(canvas, text)`), so **the first measure of a table is always
+wrong**:
+
+```
+getSize()   layouts 为空 -> 不写 FontMetricsInt，直接 return width (= 0)
+draw()      spanWidth = SpanUtils.width(canvas, text)
+            if (recreateLayouts(spanWidth)) { width = spanWidth; makeNewLayouts(); }
+            if (height != maxHeight) invalidator.invalidate()
+                                    -> TableRowsScheduler -> view.setText(view.getText())
+```
+
+So every `setMarkdown` produces one collapsed frame (0-wide rows, single-line
+height) before the invalidator's second `setText` fixes the height. Streaming
+re-renders every `PUBLISH_THROTTLE_MS` (80 ms), which is why a table inside the
+in-progress reply visibly collapses and pops back a dozen times per second.
+
+`TablePremeasurePlugin` (registered on **both** Markwon instances in
+`MessageAdapter`, and in `AboutActivity`) runs one throwaway `TableRowSpan#draw`
+in `afterSetText`, so the layouts / width / height already exist when the real
+measure happens.
+
+Rules to keep when touching this code path:
+
+- The plugin must be registered **before** `TablePlugin.create(...)`.
+  `TablePlugin#afterSetText` is what installs the `TableRowSpan.Invalidator`
+  (`TableRowsScheduler.schedule`); pre-measuring while it is still `null` is
+  exactly what stops `draw()` from firing the extra `view.setText(view.getText())`
+  full re-layout. Registering after `TablePlugin` reintroduces the second pass.
+- The pre-measure width must use the same source as `SpanUtils#width`:
+  `textView.getWidth() - paddingLeft - paddingRight`. When it is `<= 0`
+  (first bind, view not measured yet) the plugin **skips**, falling back to the
+  invalidator path — never invent a width (e.g. from display metrics or
+  `maxWidth`), or the table would be laid out to a wrong column width.
+- The scratch paint must be `set()` from `textView.getPaint()`; the cell text is
+  a nested `StaticLayout` built from it, so a default `TextPaint` would measure
+  with the wrong size / density / color.
+- The pre-measure canvas is a 1x1 scratch `Bitmap`: only widths and layouts
+  matter, the drawn pixels are discarded. Do not try to reuse a real view canvas.
+- This is a *flicker / layout-stability* fix only: no content, span, theme or
+  `TableTheme` value changes. Do not "also" tune cell padding or border width
+  here.
 
 ### Reasoning Content Data Flow
 

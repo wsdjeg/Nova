@@ -138,6 +138,8 @@ public class AboutActivity extends AppCompatActivity {
                         new InlineCodeSpan(0, getResources().getDisplayMetrics().density));
                 }
             })
+            // 表格预排版，避免首帧按"零宽 + 单行高"测量造成一次塌陷
+            .usePlugin(new TablePremeasurePlugin())
             .usePlugin(TablePlugin.create(this))
             .usePlugin(TaskListPlugin.create(this))
             .usePlugin(StrikethroughPlugin.create())
