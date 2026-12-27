@@ -1,23 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 右上角弹窗 - 重试（回放箭头）。
-     - tint 到 @color/popup_icon_tint。
-     - 原视觉边界 16×20（y 1~21），绕 (12,12) 等比缩小 0.9 倍 -> 14.4×18，
-       最大边落到 18，与其它弹窗图标一致。
-     容器仍是 24dp×24dp，图标关于 (12,12) 居中。 -->
+<!-- 右上角弹窗 - 重试（单箭头圆环，逆时针）。
+     不用 Material ic_replay 的官方路径（M12,5V1L7,6l5,5V7...）：
+     它的箭头是一块 7×7 的实心楔形，缩到 18dp 弹窗尺寸后环和楔形糊成一坨，
+     看不出箭头（与 ic_menu_refresh 是同一个问题）。
+     几何与 ic_menu_refresh 完全一致，只做左右镜像（24-x）：
+     圆心 (12,12)、半径 7，圆弧起于 200° (5.42, 9.61)，逆时针（视觉）扫 310°
+     到 250° (9.61, 5.42)，左上留 50° 缺口放箭头；
+     箭头底边中点即圆弧终点 (9.61, 5.42)，底边沿半径方向，左右各延伸 2.0
+     → 半径覆盖 5.0 ~ 9.0，比圆弧厚度（6.0 ~ 8.0）宽；
+     顶点沿单位切向 (-0.940, 0.342) 前进 3.0 → (6.79, 6.45)。
+     最大半径 9 → 视觉尺寸 18dp，与其它弹窗图标一致。
+     「刷新 = 顺时针 / 重试 = 逆时针」两者形状成对但方向分明，
+     同一个弹窗里不会看成同一个图标。
+     必须保留 android:tint：填充 / 描边写 #FFFFFF，颜色由 tint 统一着色，
+     深色模式跟随 @color/popup_icon_tint 自动变化。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="@color/popup_icon_tint">
-    <group
-        android:pivotX="12"
-        android:pivotY="12"
-        android:scaleX="0.9"
-        android:scaleY="0.9">
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z" />
-    </group>
+
+    <!-- 圆弧：stroke 描边路径，不填充。large-arc=1 sweep=0 → 逆时针扫过 310° -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M5.42,9.61 A7,7 0 1 0 9.61,5.42" />
+
+    <!-- 箭头：底边中点 (9.61,5.42) 贴在圆弧终点，尖端沿切线方向（向左） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8.93,3.54 L10.29,7.30 L6.79,6.45 Z" />
 </vector>
 
