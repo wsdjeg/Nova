@@ -26,7 +26,6 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import io.noties.markwon.AbstractMarkwonPlugin;
 import io.noties.markwon.Markwon;
-import io.noties.markwon.ext.tables.TablePlugin;
 import io.noties.markwon.ext.tasklist.TaskListPlugin;
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
 import io.noties.markwon.html.HtmlPlugin;
@@ -323,7 +322,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             // 必须排在 TablePlugin 之前：预排版时行 span 还没挂 invalidator，
             // 才不会多出一次 view.setText(view.getText()) 的整表重排
             .usePlugin(new TablePremeasurePlugin())
-            .usePlugin(TablePlugin.create(context))
+            .usePlugin(NovaTableTheme.createPlugin(context))
             .usePlugin(TaskListPlugin.create(context))
             .usePlugin(StrikethroughPlugin.create())
             .usePlugin(HtmlPlugin.create())
@@ -356,7 +355,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             })
             // 与 AI 消息同样：表格预排版，避免首帧按"零宽 + 单行高"测量造成塌陷
             .usePlugin(new TablePremeasurePlugin())
-            .usePlugin(TablePlugin.create(context))
+            .usePlugin(NovaTableTheme.createPlugin(context))
             .usePlugin(TaskListPlugin.create(context))
             .usePlugin(StrikethroughPlugin.create())
             .usePlugin(HtmlPlugin.create())

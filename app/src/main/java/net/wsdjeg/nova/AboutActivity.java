@@ -49,7 +49,6 @@ import io.noties.markwon.core.MarkwonTheme;
 import io.noties.markwon.MarkwonConfiguration;
 import io.noties.markwon.MarkwonSpansFactory;
 import org.commonmark.node.Code;
-import io.noties.markwon.ext.tables.TablePlugin;
 import io.noties.markwon.ext.tasklist.TaskListPlugin;
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
 import io.noties.markwon.html.HtmlPlugin;
@@ -147,7 +146,7 @@ public class AboutActivity extends AppCompatActivity {
             })
             // 表格预排版，避免首帧按"零宽 + 单行高"测量造成一次塌陷
             .usePlugin(new TablePremeasurePlugin())
-            .usePlugin(TablePlugin.create(this))
+            .usePlugin(NovaTableTheme.createPlugin(this))
             .usePlugin(TaskListPlugin.create(this))
             .usePlugin(StrikethroughPlugin.create())
             .usePlugin(HtmlPlugin.create())

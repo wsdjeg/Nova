@@ -99,6 +99,7 @@ app/src/main/java/net/wsdjeg/nova/
 ├── NovaSyntaxHighlight.java          # Code block syntax highlighting (Markwon SyntaxHighlight impl)
 ├── SyntaxLanguages.java              # Per-language lexical rules for code blocks
 ├── TablePremeasurePlugin.java        # Table pre-measure (no table flicker while streaming)
+├── NovaTableTheme.java               # Table theme (zebra striping off so inline code stays visible)
 ├── TagColorPicker.java               # Account tag color picker (shared palette)
 ├── PopupHelper.java                  # Popup menu helper
 ├── ToolContentScrollView.java        # Scrollable tool-call content
@@ -168,6 +169,46 @@ Rules to keep when touching this code path:
 - This is a *flicker / layout-stability* fix only: no content, span, theme or
   `TableTheme` value changes. Do not "also" tune cell padding or border width
   here.
+
+### Table Row Background (`NovaTableTheme`)
+
+`TablePlugin` is created through `NovaTableTheme.createPlugin(context)` on all
+three Markwon instances (`MessageAdapter#markwon`, `#userMarkwon`,
+`AboutActivity`), **not** `TablePlugin.create(context)` directly.
+
+Why: Markwon's default zebra stripe paints the odd rows with
+`textColor × TABLE_ODD_ROW_DEF_ALPHA (22)`. On the AI bubble (`#E0E0E0`) that
+lands on exactly `#CCCCCC` - the same value as `code_block_bg`, i.e. the
+inline-code chip color. Row 3 (the first odd data row, header counts as row 1)
+therefore swallowed every inline code chip inside it: the chip really was
+drawn, it just had the same color as the row behind it.
+
+So there is **no zebra striping at all**: all rows keep the bubble background
+and the inline-code chip is the only tinted block inside a table.
+
+Rules to keep when touching this code path:
+
+- `TableTheme`'s `0` is the "use the default" sentinel
+  (`applyTableOddRowBackgroundColor` falls back to the alpha-22 stripe), so
+  `tableOddRowBackgroundColor(0)` does **not** disable it. `NovaTableTheme`
+  passes `0x00FFFFFF` - a non-zero int with alpha 0 - which walks past both the
+  sentinel check and `TableRowSpan#draw`'s `paint.getColor() != 0` guard while
+  painting nothing visible.
+- Do not build the theme with `TablePlugin.create(ThemeConfigure)`: that factory
+  starts from `new TableTheme.Builder()` (not `buildWithDefaults`), which zeroes
+  `tableCellPadding` and reverts `tableBorderWidth` to `-1`. Use
+  `TableTheme.buildWithDefaults(context)` explicitly (this is what
+  `NovaTableTheme` does).
+- Do not "fix" the collision by nudging colors instead
+  (a different `code_block_bg`, a different stripe alpha): both values come from
+  the same grey ramp, so they will collide again as soon as either is tuned.
+  The stripe is redundant decoration - the table already has 1dp borders.
+- `tableEvenRowBackgroundColor` / `tableHeaderRowBackgroundColor` stay at their
+  defaults (transparent). Do not give the header a fill: the header row is
+  faked bold and a fill would again compete with the inline-code chip.
+- This does not touch the pre-measure timing: `TablePremeasurePlugin` still has
+  to be registered **before** whatever `TablePlugin` instance is added (see the
+  section above), and row background colors play no part in it.
 
 ### Code Block Syntax Highlight (`NovaSyntaxHighlight` / `SyntaxLanguages`)
 
