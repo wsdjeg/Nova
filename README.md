@@ -107,7 +107,7 @@ all from your phone.
 - Lark (Feishu) user authorization - the server hands back an `authorize_url`, the app opens it, and the `code` from the redirect is submitted back; also a per-account entry in the account editor
 - Bridge (integration) settings per session
 - Markdown rendering with syntax highlighting, tables, task lists, and strikethrough
-- Per-line inline code backgrounds drawn via `LineBackgroundSpan` - a 3dp vertical gap keeps adjacent lines visually separate, with precise positioning inside tables, lists, and quote blocks
+- Per-line inline code backgrounds drawn via `LineBackgroundSpan` - rounded rect anchored to the baseline and the code text's own font metrics, so body text and table cells render identically regardless of `lineSpacingExtra`, with precise positioning inside tables, lists, and quote blocks
 - Separate Markwon instances for user (blue-tinted code) and AI messages
 - Slash commands (`/help`, `/sessions`, `/session`, `/set`, `/clear`, `/title`)
 - Skills autocomplete - type `/` in the input box to browse and pick server-side skills, with live filtering by name / description and 5-minute list caching

@@ -1,7 +1,9 @@
 package net.wsdjeg.nova;
 
 import android.graphics.Canvas;
+import android.graphics.FontMetricsInt;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.text.Layout;
 import android.text.Spanned;
@@ -28,20 +30,26 @@ import io.noties.markwon.core.spans.TextLayoutSpan;
  *    不可分割的原子单元，无法在其内部断行，表格单元格中的长代码标识符
  *    会溢出列宽。MetricAffectingSpan 仅修改 TextPaint 属性，不影响断行。
  *
- * 2. LineBackgroundSpan —— 自绘代码背景。
+ * 2. LineBackgroundSpan —— 自绘代码背景（圆角矩形）。
  *
  * 为什么不再使用 TextPaint.bgColor 绘制背景？
  *    AOSP 的 TextLine 绘制 bgColor 的矩形是
  *        drawRect(leftX, lineTop(n), rightX, lineTop(n + 1))
  *    即完整的行高（含 lineSpacingExtra），且相邻行边界连续
  *    （lineBottom(n) == lineTop(n + 1)）。当段落中上下两行都含行内代码时，
- *    两块背景零间隙垂直粘连，连成一大块。
- *    任何行高调整都无法产生间隙（背景永远填满行高），因此必须自绘。
+ *    两块背景零间隙垂直粘连，连成一大块；而且无法做圆角。
  *
- *    自绘后背景在行内上下各内缩 BG_INSET_DP：
- *    - 相邻两行代码背景之间出现 2 x BG_INSET_DP 的清晰间隙，彼此独立；
- *    - 单行代码背景高度仅缩小 2 x BG_INSET_DP，文字位置、行高、行距
- *      完全不变，视觉效果与原实现基本一致。
+ * 垂直范围为什么以 baseline（基线）为准，而不是 top / bottom？
+ *    Layout#drawBackground 传给 LineBackgroundSpan 的 top / bottom 是**行盒**
+ *    边界，行盒高度取决于该段排版的 lineSpacingExtra：
+ *      - 正文 TextView 设了 lineSpacingExtra="4dp"，行盒比字体框高 4dp；
+ *      - 表格单元格是 TableRowSpan 内部新建的嵌套 StaticLayout，行距为 0。
+ *    同一份 Span 在两处就会画出高度不同的背景 —— 这正是「表格里的行内代码
+ *    和正文的行内代码样式不一样」的根因。
+ *    因此纵向范围改为：以 baseline 为锚点，取**代码文字自身字体度量**
+ *    （apply() 后的 ascent / descent）上下各外扩 VERTICAL_PADDING_DP。
+ *    该口径与 lineSpacingExtra 无关，正文与表格单元格必然一致；同时字体框
+ *    比行盒小，相邻两行的代码背景之间自然留出间隙，不会粘连。
  *
  * 水平定位策略：
  * - 表格单元格（Markwon TableRowSpan 使用嵌套 StaticLayout 绘制单元格）：
@@ -55,21 +63,37 @@ public class InlineCodeSpan extends MetricAffectingSpan implements LineBackgroun
 
     private static final float TEXT_SIZE_RATIO = 0.87f;
 
-    /** 背景上下内缩量（dp）：相邻两行代码背景之间的间隙 = 2 x 该值 */
-    private static final float BG_INSET_DP = 1.5f;
+    /** 背景圆角半径（dp）：柔和的小圆角 */
+    private static final float CORNER_RADIUS_DP = 3f;
+
+    /**
+     * 背景在代码字体框上下各外扩的量（dp）。
+     * 既给代码留出呼吸空间，也让表格单元格（行距为 0）里上下相邻两行的
+     * 代码背景之间保留间隙，不与正文出现差异。
+     */
+    private static final float VERTICAL_PADDING_DP = 1.5f;
 
     private final int backgroundColor;
     private final float density;
 
     /** 背景画笔（成员复用，避免绘制期频繁分配） */
-    private final Paint bgPaint = new Paint();
+    private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /** 背景矩形（成员复用） */
+    private final RectF bgRect = new RectF();
+
+    /** 度量工作画笔：以基准画笔为底套用 apply()，取代码文字自身的 ascent / descent */
+    private final TextPaint metricsPaint = new TextPaint();
+
+    /** 度量结果（成员复用） */
+    private final FontMetricsInt metrics = new FontMetricsInt();
 
     /** 测量工作画笔：以行的 TextPaint 为基准，逐段应用 MetricAffectingSpan 后测量 */
     private final TextPaint workPaint = new TextPaint();
 
     /**
      * @param backgroundColor 行内代码背景色，传 0 则在绘制时根据文字颜色自动计算（alpha=25）
-     * @param density         屏幕密度，用于把背景内缩量换算成像素
+     * @param density         屏幕密度，用于把圆角半径 / 纵向外扩量换算成像素
      */
     public InlineCodeSpan(int backgroundColor, float density) {
         this.backgroundColor = backgroundColor;
@@ -92,15 +116,14 @@ public class InlineCodeSpan extends MetricAffectingSpan implements LineBackgroun
 
         // 注意：这里刻意不设置 paint.bgColor。
         // bgColor 由系统按整行高矩形绘制，相邻行背景必然粘连（见类注释），
-        // 背景改由 drawBackground() 自绘以控制垂直范围。
+        // 背景改由 drawBackground() 自绘以控制垂直范围与圆角。
     }
 
     /**
-     * 自绘行内代码背景。
+     * 自绘行内代码背景（圆角矩形）。
      *
      * 每一个与代码相交的显示行都会调用一次本方法（代码跨行时，
-     * 每行各自绘制一块背景），垂直范围在行内上下各内缩 BG_INSET_DP，
-     * 因此上下相邻行的代码背景之间必然留出间隙。
+     * 每行各自绘制一块背景）。
      */
     @Override
     public void drawBackground(@NonNull Canvas canvas, @NonNull Paint paint,
@@ -118,6 +141,10 @@ public class InlineCodeSpan extends MetricAffectingSpan implements LineBackgroun
         int codeEnd = Math.min(spanEnd, end);
         if (codeEnd <= codeStart) return;
 
+        // drawBackground 传入的是未套用本 span 的基准画笔（Layout 的 mPaint）
+        if (!(paint instanceof TextPaint)) return;
+        TextPaint base = (TextPaint) paint;
+
         float x0;
         float x1;
 
@@ -131,9 +158,6 @@ public class InlineCodeSpan extends MetricAffectingSpan implements LineBackgroun
             x1 = Math.max(a, b);
         } else {
             // 普通段落：需要行基准画笔做文本测量
-            if (!(paint instanceof TextPaint)) return;
-            TextPaint base = (TextPaint) paint;
-
             float lineX = left + resolveLeadingMargin(spanned, start);
             x0 = lineX + measureSpannedWidth(base, spanned, start, codeStart);
             x1 = x0 + measureSpannedWidth(base, spanned, codeStart, codeEnd);
@@ -141,18 +165,27 @@ public class InlineCodeSpan extends MetricAffectingSpan implements LineBackgroun
 
         if (x1 <= x0) return;
 
-        float inset = BG_INSET_DP * density;
-        float bgTop = top + inset;
-        float bgBottom = bottom - inset;
-        // 行高过小时（极端字号/行距）退回整行高度，避免背景被压没
-        if (bgBottom - bgTop < 2 * density) {
-            bgTop = top;
-            bgBottom = bottom;
-        }
+        // 纵向：以基线为锚点 + 代码文字自身字体度量。
+        // 不能用 top / bottom —— 那是行盒边界，正文被 lineSpacingExtra 撑高、
+        // 表格单元格行距为 0，两处高度会不一致。
+        metricsPaint.set(base);
+        apply(metricsPaint);
+        metricsPaint.getFontMetricsInt(metrics);
 
-        bgPaint.setColor(resolveBackgroundColor(paint));
+        float padding = VERTICAL_PADDING_DP * density;
+        float bgTop = baseline + metrics.ascent - padding;
+        float bgBottom = baseline + metrics.descent + padding;
+        if (bgBottom <= bgTop) return;
+
+        bgRect.set(x0, bgTop, x1, bgBottom);
+
+        float radius = CORNER_RADIUS_DP * density;
+        radius = Math.min(radius, (bgBottom - bgTop) / 2f);
+        radius = Math.min(radius, (x1 - x0) / 2f);
+
+        bgPaint.setColor(resolveBackgroundColor(base));
         bgPaint.setStyle(Paint.Style.FILL);
-        canvas.drawRect(x0, bgTop, x1, bgBottom, bgPaint);
+        canvas.drawRoundRect(bgRect, radius, radius, bgPaint);
     }
 
     private int resolveBackgroundColor(Paint paint) {
