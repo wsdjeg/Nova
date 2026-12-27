@@ -51,6 +51,18 @@ import io.noties.markwon.core.spans.TextLayoutSpan;
  *    该口径与 lineSpacingExtra 无关，正文与表格单元格必然一致；同时字体框
  *    比行盒小，相邻两行的代码背景之间自然留出间隙，不会粘连。
  *
+ * 但外扩量必须被**行盒**截断（见下方 clamp）：
+ *    上面「行盒比字体框高」这个前提只在正文（有 lineSpacingExtra）成立。
+ *    表格单元格的行距为 0，一旦某一行整行都是行内代码，该行行盒高度就恰好
+ *    等于 code 字体框 —— 上下各 1.5dp 的外扩无处安放，会溢到相邻行：
+ *    下一行背景向上溢出 1.5dp、上一行背景向下溢出 1.5dp，两块背景互相
+ *    压叠 3dp（约行高的 1/4），看起来就是「下一行 inline code 的背景盖住
+ *    了上一行底部」。
+ *    因此背景再做一次 clamp：绝不越出本行行盒的 top / bottom。正文里行盒
+ *    本来就放得下外扩（4dp 行距），clamp 是空操作，观感不变；只有行盒过紧
+ *    （表格单元格整行代码）时才把外扩收掉，从而不可能与相邻行压叠。
+ *    注意 clamp 同时不能缩进 code 字体框以内，否则会裁掉字形。
+ *
  * 水平定位策略：
  * - 表格单元格（Markwon TableRowSpan 使用嵌套 StaticLayout 绘制单元格）：
  *   通过 TextLayoutSpan.layoutOf() 拿到嵌套 Layout，用 getPrimaryHorizontal()
@@ -166,15 +178,29 @@ public class InlineCodeSpan extends MetricAffectingSpan implements LineBackgroun
         if (x1 <= x0) return;
 
         // 纵向：以基线为锚点 + 代码文字自身字体度量。
-        // 不能用 top / bottom —— 那是行盒边界，正文被 lineSpacingExtra 撑高、
-        // 表格单元格行距为 0，两处高度会不一致。
+        // 不能用 top / bottom 直接当范围 —— 那是行盒边界，正文被
+        // lineSpacingExtra 撑高、表格单元格行距为 0，两处高度会不一致。
         metricsPaint.set(base);
         apply(metricsPaint);
         metricsPaint.getFontMetricsInt(metrics);
 
+        final float codeTop = baseline + metrics.ascent;
+        final float codeBottom = baseline + metrics.descent;
+
         float padding = VERTICAL_PADDING_DP * density;
-        float bgTop = baseline + metrics.ascent - padding;
-        float bgBottom = baseline + metrics.descent + padding;
+        float bgTop = codeTop - padding;
+        float bgBottom = codeBottom + padding;
+
+        // 外扩量不得越出本行行盒：表格单元格行距为 0，整行都是代码时行盒
+        // 高度就等于 code 字体框，外扩会溢到相邻行，让下一行的背景盖住上一行
+        // 底部约 1/4。正文的行盒（含 4dp 行距）本来就放得下，这里不会触发。
+        // 下限是 code 字体框：宁可贴到行盒边，也不裁掉字形。
+        if (bgTop < top) {
+            bgTop = Math.min(top, codeTop);
+        }
+        if (bgBottom > bottom) {
+            bgBottom = Math.max(bottom, codeBottom);
+        }
         if (bgBottom <= bgTop) return;
 
         bgRect.set(x0, bgTop, x1, bgBottom);
