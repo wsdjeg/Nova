@@ -34,6 +34,26 @@
     <!-- Code block background (used in Markwon + tool card content) -->
     <color name="code_block_bg">#1E1E1E</color>
 
+    <!-- Syntax highlighting palette for code blocks (dark theme).
+         Same token classes as values/colors.xml, inks tuned for #1E1E1E. -->
+    <color name="syntax_comment">#6A9955</color>
+    <color name="syntax_string">#CE9178</color>
+    <color name="syntax_number">#B5CEA8</color>
+    <color name="syntax_keyword">#569CD6</color>
+    <color name="syntax_function">#DCDCAA</color>
+    <color name="syntax_key">#9CDCFE</color>
+    <color name="syntax_tag">#4EC9B0</color>
+
+    <!-- User bubbles in dark mode use #0277BD behind code blocks: the light
+         inks from values/colors.xml read well there, keep the same values. -->
+    <color name="syntax_user_comment">#B0BEC5</color>
+    <color name="syntax_user_string">#A5D6A7</color>
+    <color name="syntax_user_number">#FFCC80</color>
+    <color name="syntax_user_keyword">#FFF176</color>
+    <color name="syntax_user_function">#B3E5FC</color>
+    <color name="syntax_user_key">#FFCC80</color>
+    <color name="syntax_user_tag">#A5D6A7</color>
+
     <!-- Diamond blue colors -->
     <color name="diamond_blue">#64B5F6</color>
     <color name="diamond_light">#90CAF9</color>

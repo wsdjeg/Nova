@@ -43,6 +43,26 @@
     <!-- Code block background (used in Markwon + tool card content) -->
     <color name="code_block_bg">#CCCCCC</color>
 
+    <!-- Syntax highlighting palette for code blocks (light theme, inks on
+         code_block_bg). One color per token class; see NovaSyntaxHighlight. -->
+    <color name="syntax_comment">#5C6773</color>
+    <color name="syntax_string">#1E6B34</color>
+    <color name="syntax_number">#0B4F9E</color>
+    <color name="syntax_keyword">#B31D28</color>
+    <color name="syntax_function">#6F42C1</color>
+    <color name="syntax_key">#0B4F9E</color>
+    <color name="syntax_tag">#1E6B34</color>
+
+    <!-- User bubbles put code blocks on a blue background, so the palette has
+         to be light inks (same tokens, different ink). -->
+    <color name="syntax_user_comment">#B0BEC5</color>
+    <color name="syntax_user_string">#A5D6A7</color>
+    <color name="syntax_user_number">#FFCC80</color>
+    <color name="syntax_user_keyword">#FFF176</color>
+    <color name="syntax_user_function">#B3E5FC</color>
+    <color name="syntax_user_key">#FFCC80</color>
+    <color name="syntax_user_tag">#A5D6A7</color>
+
     <!-- Diamond blue colors -->
     <color name="diamond_blue">#2196F3</color>
     <color name="diamond_light">#64B5F6</color>

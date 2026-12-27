@@ -46,6 +46,7 @@ import java.util.regex.Pattern;
 import io.noties.markwon.Markwon;
 import io.noties.markwon.AbstractMarkwonPlugin;
 import io.noties.markwon.core.MarkwonTheme;
+import io.noties.markwon.MarkwonConfiguration;
 import io.noties.markwon.MarkwonSpansFactory;
 import org.commonmark.node.Code;
 import io.noties.markwon.ext.tables.TablePlugin;
@@ -136,6 +137,12 @@ public class AboutActivity extends AppCompatActivity {
                 public void configureSpansFactory(@NonNull MarkwonSpansFactory.Builder builder) {
                     builder.setFactory(Code.class, (configuration, renderProps) ->
                         new InlineCodeSpan(0, getResources().getDisplayMetrics().density));
+                }
+
+                @Override
+                public void configureConfiguration(@NonNull MarkwonConfiguration.Builder builder) {
+                    // 代码块语法高亮：与消息气泡共用同一实现
+                    builder.syntaxHighlight(NovaSyntaxHighlight.create(AboutActivity.this, false));
                 }
             })
             // 表格预排版，避免首帧按"零宽 + 单行高"测量造成一次塌陷

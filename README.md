@@ -894,6 +894,8 @@ Nova/
 │   ├── VoskSpeechRecognizer.java      # Offline speech recognition
 │   ├── MarkdownUtils.java             # Markdown preprocessing
 │   ├── InlineCodeSpan.java            # Inline code styling (per-line backgrounds)
+│   ├── NovaSyntaxHighlight.java       # Code block syntax highlighting (Markwon SyntaxHighlight impl)
+│   ├── SyntaxLanguages.java           # Per-language lexical rules for code blocks
 │   ├── TagColorPicker.java            # Shared account tag color picker (five-color palette)
 │   ├── PopupHelper.java               # Popup menu helper
 │   ├── ToolContentScrollView.java     # Scrollable tool-call content
@@ -925,7 +927,7 @@ Nova/
 | UI | AppCompat + Material Design + ConstraintLayout |
 | Lists | RecyclerView + DiffUtil |
 | Networking | OkHttp 4.12.0 |
-| Markdown | Markwon 4.6.2 (syntax-highlight, tables, tasklist, strikethrough, html) |
+| Markdown | Markwon 4.6.2 (core, tables, tasklist, strikethrough, html) + in-app code block syntax highlighting |
 | Speech | Vosk Android 0.3.47 + JNA 5.13.0, plus `AudioRecord` capture for server ASR |
 | QR Code | ZXing Core 3.5.3 (local QR code generation) |
 | JSON | org.json |

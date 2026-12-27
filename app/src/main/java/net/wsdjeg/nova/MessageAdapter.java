@@ -31,6 +31,7 @@ import io.noties.markwon.ext.tasklist.TaskListPlugin;
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
 import io.noties.markwon.html.HtmlPlugin;
 import io.noties.markwon.core.MarkwonTheme;
+import io.noties.markwon.MarkwonConfiguration;
 import io.noties.markwon.MarkwonSpansFactory;
 import org.commonmark.node.Code;
 import java.util.ArrayList;
@@ -312,6 +313,12 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
                     builder.setFactory(Code.class, (configuration, renderProps) ->
                         new InlineCodeSpan(codeBlockBg, context.getResources().getDisplayMetrics().density));
                 }
+
+                @Override
+                public void configureConfiguration(@NonNull MarkwonConfiguration.Builder builder) {
+                    // 代码块语法高亮：info 里没写语言或语言未登记时原样输出
+                    builder.syntaxHighlight(NovaSyntaxHighlight.create(context, false));
+                }
             })
             // 必须排在 TablePlugin 之前：预排版时行 span 还没挂 invalidator，
             // 才不会多出一次 view.setText(view.getText()) 的整表重排
@@ -339,6 +346,12 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
                 public void configureSpansFactory(@NonNull MarkwonSpansFactory.Builder builder) {
                     builder.setFactory(Code.class, (configuration, renderProps) ->
                         new InlineCodeSpan(userCodeBlockBg, context.getResources().getDisplayMetrics().density));
+                }
+
+                @Override
+                public void configureConfiguration(@NonNull MarkwonConfiguration.Builder builder) {
+                    // 蓝底上的代码块用浅色调色板（见 colors.xml 的 syntax_user_*）
+                    builder.syntaxHighlight(NovaSyntaxHighlight.create(context, true));
                 }
             })
             // 与 AI 消息同样：表格预排版，避免首帧按"零宽 + 单行高"测量造成塌陷

@@ -96,6 +96,8 @@ app/src/main/java/net/wsdjeg/nova/
 ├── VoskSpeechRecognizer.java         # Offline speech recognition
 ├── MarkdownUtils.java                # Markdown preprocessing
 ├── InlineCodeSpan.java               # Inline code styling
+├── NovaSyntaxHighlight.java          # Code block syntax highlighting (Markwon SyntaxHighlight impl)
+├── SyntaxLanguages.java              # Per-language lexical rules for code blocks
 ├── TablePremeasurePlugin.java        # Table pre-measure (no table flicker while streaming)
 ├── TagColorPicker.java               # Account tag color picker (shared palette)
 ├── PopupHelper.java                  # Popup menu helper
@@ -166,6 +168,69 @@ Rules to keep when touching this code path:
 - This is a *flicker / layout-stability* fix only: no content, span, theme or
   `TableTheme` value changes. Do not "also" tune cell padding or border width
   here.
+
+### Code Block Syntax Highlight (`NovaSyntaxHighlight` / `SyntaxLanguages`)
+
+Code blocks are highlighted by Nova's own `io.noties.markwon.syntax.SyntaxHighlight`
+implementation, **not** by `io.noties.markwon:syntax-highlight` + Prism4j:
+
+```
+FencedCodeBlock / IndentedCodeBlock
+  └─ CorePlugin#visitCodeBlock
+       └─ configuration().syntaxHighlight().highlight(info, code)
+            ├─ SyntaxLanguages#resolve(info)  -> Language or null
+            └─ NovaSyntaxHighlight#tokenize   -> SpannableStringBuilder
+                 comment / string / number / keyword / function / key / tag
+                 -> ForegroundColorSpan (one color per token class)
+```
+
+Wiring: `configureConfiguration(...)` -> `builder.syntaxHighlight(...)` on **all
+three** Markwon instances (`MessageAdapter#markwon`, `MessageAdapter#userMarkwon`,
+`AboutActivity`). Two palettes: AI bubble / cards follow the theme
+(`syntax_*` in `values/` + `values-night/`), user bubbles use light inks on the
+blue bubble (`syntax_user_*`), because a dark ink on the blue bubble is unreadable.
+
+Rules to keep when touching this code path:
+
+- Do **not** re-add the `io.noties.markwon:syntax-highlight` dependency and do not
+  bring in `prism4j-bundler`: Prism4j ships no grammars, and the bundler is a 2019
+  annotation processor (google-java-format 1.6) that does not work reliably on the
+  JDK 17 CI. `SyntaxHighlight` itself lives in `markwon-core`, so the interface is
+  available without that artifact.
+- The tokenizer is a single forward pass with **no backtracking**: every branch
+  advances the index, so it is O(n). It runs on every `setMarkdown`, i.e. every
+  `PUBLISH_THROTTLE_MS` (80 ms) while a reply streams - never add regex scanning
+  or anything that can go quadratic over the block.
+- Match order inside the loop is load-bearing: block comment -> line comment ->
+  string -> number -> identifier. Lua's `--[[` and HTML's `<!--` must hit the
+  block-comment branch first, otherwise `--` would swallow the whole line.
+- Long delimiters must be listed before short ones in
+  `SyntaxLanguages.Language.strings` (`"""` / `'''` / `[[ ]]` before `"` / `'`),
+  because `matchStringDelimiter` returns the first match.
+- A single-line string stops at `\n` / `\r`. An unterminated quote (very common in
+  model output) must not turn the rest of the block into one string-colored blob.
+- Rust gets no `'` delimiter on purpose: lifetime annotations (`'a`) would be read
+  as unclosed char literals.
+- `info == null` (``` with no language) and any **unregistered** language return
+  the code unchanged. Never guess a language - that is Markwon's default behaviour
+  and keeps the output predictable.
+- Keyword / constant lookup is exact and case-sensitive except for SQL
+  (`caseInsensitive`): the vocabulary is stored lowercase and the token is
+  lowercased before lookup.
+- `true` / `false` / `null` (constants) are colored with the number color, matching
+  what Prism's default theme does; identifiers followed by `(` are treated as
+  functions, and a capitalized identifier as a type name.
+- `keyColon` marks `key: value` shapes (JSON / YAML / CSS) - a **string** followed
+  by `:` also takes the key color, which is why the string branch checks
+  `nextNonSpaceSameLine(code, end) == ':'`.
+- Markup (HTML / XML) tracks `inTag` / `expectTagName` state: the identifier right
+  after `<` is the tag name, and identifiers followed by `=` inside a tag are
+  attribute names. Nothing else gets colored.
+- A token class whose color resolves to `0` must be left unspanned
+  (`mark()` skips it) so the bubble's own text color shows through.
+- Colors live in `values/colors.xml` and `values-night/colors.xml` **only**;
+  `NovaSyntaxHighlight#create(context, userBubble)` is the single place that reads
+  them. Do not hardcode a color inside the tokenizer.
 
 ### Reasoning Content Data Flow
 

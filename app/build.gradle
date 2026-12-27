@@ -39,10 +39,11 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     
     // Markwon for Markdown rendering
+    // 注意：不再引入 io.noties.markwon:syntax-highlight —— 它只提供 Prism4j 版高亮器，
+    // 而 Prism4j 不带任何语言文法（要靠 2019 年的 prism4j-bundler 注解处理器在
+    // 编译期生成，JDK 17 上不可靠）。Nova 自己实现 io.noties.markwon.syntax.SyntaxHighlight
+    // 接口（该接口在 markwon-core 里），见 NovaSyntaxHighlight / SyntaxLanguages。
     implementation 'io.noties.markwon:core:4.6.2'
-    implementation('io.noties.markwon:syntax-highlight:4.6.2') {
-        exclude group: 'org.jetbrains', module: 'annotations-java5'
-    }
     
     // Markwon extensions
     implementation 'io.noties.markwon:ext-tables:4.6.2'
