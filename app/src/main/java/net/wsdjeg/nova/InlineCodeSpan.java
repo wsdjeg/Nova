@@ -1,8 +1,8 @@
 package net.wsdjeg.nova;
 
 import android.graphics.Canvas;
-import android.graphics.FontMetricsInt;
 import android.graphics.Paint;
+import android.graphics.Paint.FontMetricsInt;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.text.Layout;
