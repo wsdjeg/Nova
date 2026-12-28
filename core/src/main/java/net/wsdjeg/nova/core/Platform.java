@@ -25,8 +25,12 @@ public interface Platform {
     /** 投递到主线程执行（等价于 Handler(Looper.getMainLooper()).post） */
     void post(Runnable action);
 
-    /** 延迟投递到主线程执行（等价于 Handler.postDelayed） */
-    void postDelayed(Runnable action, long delayMs);
+    /**
+     * 延迟投递到主线程执行（等价于 Handler.postDelayed）
+     *
+     * @return 可取消句柄（等价于 Handler.removeCallbacks(action)）
+     */
+    Cancelable postDelayed(Runnable action, long delayMs);
 
     /** 写一条日志，任何实现都不应向外抛出异常 */
     void log(int level, String tag, String msg, Throwable t);

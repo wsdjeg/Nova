@@ -3,6 +3,7 @@ package net.wsdjeg.nova;
 import android.os.Handler;
 import android.os.Looper;
 
+import net.wsdjeg.nova.core.Cancelable;
 import net.wsdjeg.nova.core.Platform;
 
 /**
@@ -26,10 +27,14 @@ public final class AndroidPlatform implements Platform {
     }
 
     @Override
-    public void postDelayed(Runnable action, long delayMs) {
-        if (action != null) {
-            mainHandler.postDelayed(action, delayMs);
+    public Cancelable postDelayed(Runnable action, long delayMs) {
+        if (action == null) {
+            return Cancelable.NONE;
         }
+        mainHandler.postDelayed(action, delayMs);
+        // 与原来的 Handler#removeCallbacks 语义一一对应：
+        // Handler 需要传入同一个 Runnable 实例来撤销，这里把实例闭包进去
+        return () -> mainHandler.removeCallbacks(action);
     }
 
     @Override

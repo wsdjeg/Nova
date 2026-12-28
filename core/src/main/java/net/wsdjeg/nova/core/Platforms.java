@@ -3,6 +3,7 @@ package net.wsdjeg.nova.core;
 import java.io.PrintStream;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -61,15 +62,17 @@ public final class Platforms {
         }
 
         @Override
-        public void postDelayed(Runnable action, long delayMs) {
+        public Cancelable postDelayed(Runnable action, long delayMs) {
             if (action == null) {
-                return;
+                return Cancelable.NONE;
             }
             if (delayMs <= 0) {
                 action.run();
-                return;
+                return Cancelable.NONE;
             }
-            scheduler().schedule(action, delayMs, TimeUnit.MILLISECONDS);
+            final ScheduledFuture<?> future =
+                scheduler().schedule(action, delayMs, TimeUnit.MILLISECONDS);
+            return () -> future.cancel(false);
         }
 
         @Override

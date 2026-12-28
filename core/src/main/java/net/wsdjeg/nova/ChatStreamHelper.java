@@ -1,13 +1,15 @@
 package net.wsdjeg.nova;
 
-import android.os.Handler;
-import android.os.Looper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import net.wsdjeg.nova.api.StreamSubscription;
+import net.wsdjeg.nova.core.Cancelable;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platform;
+import net.wsdjeg.nova.core.Platforms;
 
 /**
  * 当前会话 SSE 流式订阅辅助
@@ -23,33 +25,41 @@ import net.wsdjeg.nova.api.StreamSubscription;
  *
  * 设计要点：
  * - 只在一份缓冲区里累积，由 {@link #publish()} 生成快照 Message，
- *   交给 MessageAdapter#setStreamingMessage 作为"尾部临时项"渲染
+ *   交给各端 UI 作为「尾部临时项」渲染
  * - 每次 publish 都新建 Message 对象：DiffUtil 保存的是对象引用，
  *   原地修改会让新旧列表看到同一内容而检测不到变化
  * - 高频 delta 以 PUBLISH_THROTTLE_MS 合并，避免每个分片都重算 diff
  * - SSE 与 3 秒轮询并存：SSE 失败（503 / 401 / 断线）时静默退回轮询，
  *   不会影响既有的消息刷新链路
  *
- * done 之后的"冻结"（解决回复闪一下消失）：
+ * done 之后的「冻结」（解决回复闪一下消失）：
  * done {complete:true} 只说明服务端**已经落库**，Nova 侧还差两次网络往返
  * （GET /sessions/{id} -> GET /messages?since=N）才能把正式消息拉进列表。
  * 若收到 done 就立刻丢掉尾部项，这两次往返之间列表里既没有尾部项、
- * 也没有历史消息 —— 整条回复会消失一瞬间再回来（"闪一下"）。
+ * 也没有历史消息 —— 整条回复会消失一瞬间再回来（「闪一下」）。
  * 因此 persisted=true 时这里不丢尾部项，而是把它**冻结**成最终文本继续渲染：
  * - 冻结期间缓冲区保留（buildMessage 能复现同一份内容），
- *   Message 标记 streamSettled=true，思考卡片标题回落为"思考过程"
+ *   Message 标记 streamSettled=true，思考卡片标题回落为「思考过程」
  * - 稳定 key 不变（仍是 stream:<session>:content），DiffUtil 只做内容更新，
  *   视觉上没有删除 / 插入跳动
- * - 历史消息真的到达时由 {@link #clearBuffer()} 收尾（ChatActivity 在
- *   "新消息已追加且流式仍在"时调用），这是唯一的正常释放路径
+ * - 历史消息真的到达时由 {@link #clearBuffer()} 收尾（各端在
+ *   「新消息已追加且流式仍在」时调用），这是唯一的正常释放路径
  * - 若下一次刷新没带回这条消息（网络抖动 / 指纹判定已存在），
  *   PERSIST_GRACE_MS 后兜底丢弃，绝不与历史消息长期并存
  * - 冻结期间收到新的 delta / snapshot 内容，说明服务端已开始新一轮
  *   （如工具轮次结束后的续写），立即释放冻结，由新内容接管同一个尾部项
  *
+ * 线程模型：
+ * 本类不含任何平台 API —— 定时器与回调投递都走 {@link Platform}（core 的平台
+ * 接缝）。Android 端注册的是 Handler(Looper.getMainLooper())，桌面端注册各自的
+ * UI 线程调度器，因此「所有方法只在主线程调用」这一前提在两端都成立。
+ * postDelayed 返回的 {@link Cancelable} 对应原来的 Handler#removeCallbacks：
+ * 节流 publish 与 PERSIST_GRACE_MS 兜底超时都必须在状态变化时撤销。
+ *
  * 日志：
- * - 统一写入 NovaLog（tag = "SSE"），可在 App 内日志查看器按 "SSE" 过滤，
- *   验证订阅是否建立、事件是否到达、本轮是否正常落库
+ * - 统一写入 core 的 {@link Log}（tag = "SSE"）；Android 端经 NovaLog 透传
+ *   logcat，可在 App 内日志查看器按 "SSE" 过滤，验证订阅是否建立、
+ *   事件是否到达、本轮是否正常落库
  */
 public class ChatStreamHelper {
     private static final String TAG = "SSE";
@@ -61,8 +71,8 @@ public class ChatStreamHelper {
     /**
      * done(complete=true) 之后等待历史消息落地的兜底超时（毫秒）
      *
-     * 正常路径由 clearBuffer() 收尾（历史消息已追加），这里只防"刷新没带回
-     * 这条消息"的极端情况，避免冻结的尾部项与历史消息长期并存。
+     * 正常路径由 clearBuffer() 收尾（历史消息已追加），这里只防「刷新没带回
+     * 这条消息」的极端情况，避免冻结的尾部项与历史消息长期并存。
      */
     private static final long PERSIST_GRACE_MS = 10000L;
 
@@ -94,11 +104,15 @@ public class ChatStreamHelper {
     private final ApiClient apiClient;
     private final String sessionId;
     private final Callback callback;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Platform mainThread = Platforms.get();
 
     private StreamSubscription subscription;
     private boolean running;
     private boolean publishScheduled;
+    /** 节流 publish 的定时器句柄（等价于 Handler#removeCallbacks 的目标） */
+    private Cancelable publishTimer;
+    /** PERSIST_GRACE_MS 兜底超时的定时器句柄 */
+    private Cancelable frozenTimer;
 
     // 未完成内容缓冲
     private final StringBuilder content = new StringBuilder();
@@ -108,7 +122,7 @@ public class ChatStreamHelper {
     private long createdAt = System.currentTimeMillis() / 1000;
     private boolean hasBuffer;
 
-    // done(complete=true) 已到达、但历史消息还没拉到时，尾部项处于"冻结"状态
+    // done(complete=true) 已到达、但历史消息还没拉到时，尾部项处于「冻结」状态
     private boolean frozen;
 
     // 诊断计数（仅主线程访问）
@@ -118,6 +132,7 @@ public class ChatStreamHelper {
 
     private final Runnable publishRunnable = () -> {
         publishScheduled = false;
+        publishTimer = null;
         publish();
     };
 
@@ -133,7 +148,8 @@ public class ChatStreamHelper {
             if (!frozen) {
                 return;
             }
-            NovaLog.w(TAG, "persist grace timeout, drop frozen tail");
+            frozenTimer = null;
+            Log.w(TAG, "persist grace timeout, drop frozen tail");
             frozen = false;
             clearLocalBuffer();
             if (this.callback != null) {
@@ -150,7 +166,7 @@ public class ChatStreamHelper {
             return;
         }
         if (apiClient == null || sessionId == null || sessionId.isEmpty()) {
-            NovaLog.w(TAG, "cannot start: session or api client unavailable");
+            Log.w(TAG, "cannot start: session or api client unavailable");
             callback.onStreamUnavailable("session or api client unavailable");
             return;
         }
@@ -160,11 +176,11 @@ public class ChatStreamHelper {
         publishCount = 0;
         cancelFrozen();
         clearLocalBuffer();
-        NovaLog.i(TAG, "start streaming, session=" + sessionId);
+        Log.i(TAG, "start streaming, session=" + sessionId);
         subscription = apiClient.createStreamSubscription(sessionId, new StreamSubscription.Listener() {
             @Override
             public void onOpen() {
-                NovaLog.i(TAG, "connected, waiting for events, session=" + sessionId);
+                Log.i(TAG, "connected, waiting for events, session=" + sessionId);
             }
 
             @Override
@@ -174,14 +190,14 @@ public class ChatStreamHelper {
                 }
                 eventCount++;
                 if (eventCount == 1) {
-                    NovaLog.i(TAG, "first event arrived: " + event.type);
+                    Log.i(TAG, "first event arrived: " + event.type);
                 }
                 handleEvent(event);
             }
 
             @Override
             public void onError(int httpCode, String error) {
-                NovaLog.w(TAG, "error " + httpCode + ": " + error);
+                Log.w(TAG, "error " + httpCode + ": " + error);
                 if (httpCode == 400 || httpCode == 401 || httpCode == 403
                         || httpCode == 404 || httpCode == 503) {
                     markUnavailable(error);
@@ -196,7 +212,7 @@ public class ChatStreamHelper {
      */
     public void stop() {
         if (running) {
-            NovaLog.d(TAG, "stop streaming, session=" + sessionId
+            Log.d(TAG, "stop streaming, session=" + sessionId
                     + " (events=" + eventCount + ", publishes=" + publishCount + ")");
         }
         running = false;
@@ -239,7 +255,7 @@ public class ChatStreamHelper {
                 break;
             case StreamEvent.TYPE_PARTIAL:
                 // 被 max_tokens 截断后自动续写：保留缓冲，后续 delta 继续追加
-                NovaLog.i(TAG, "partial response, keep buffer, length=" + event.contentLength
+                Log.i(TAG, "partial response, keep buffer, length=" + event.contentLength
                     + ", reason=" + event.finishReason);
                 break;
             case StreamEvent.TYPE_DONE:
@@ -257,13 +273,13 @@ public class ChatStreamHelper {
         if (event.snapshots == null || event.snapshots.isEmpty()) {
             // 订阅时刻没有任何未完成内容：说明上一轮已结束（落库或被中止），
             // 断线重连拿到的这份空快照就是权威状态，必须清掉本地残留缓冲。
-            // 但尾部项若正处于"已落库待落地"的冻结状态，这份空快照只是确认
-            // 该轮确实结束了 —— 此时清掉会重现"回复闪一下消失"，所以保留冻结。
+            // 但尾部项若正处于「已落库待落地」的冻结状态，这份空快照只是确认
+            // 该轮确实结束了 —— 此时清掉会重现「回复闪一下消失」，所以保留冻结。
             if (frozen) {
-                NovaLog.d(TAG, "empty snapshot while frozen, keep frozen tail");
+                Log.d(TAG, "empty snapshot while frozen, keep frozen tail");
                 return;
             }
-            NovaLog.d(TAG, "empty snapshot, clear buffer");
+            Log.d(TAG, "empty snapshot, clear buffer");
             clearBuffer();
             return;
         }
@@ -276,7 +292,7 @@ public class ChatStreamHelper {
             }
         }
         if (snapshot == null) {
-            NovaLog.d(TAG, "snapshot without matching session, ignored");
+            Log.d(TAG, "snapshot without matching session, ignored");
             return;
         }
 
@@ -289,10 +305,10 @@ public class ChatStreamHelper {
             // 会话已不在生成中且没有任何未完成文本：上一轮已结束。
             // 冻结中同样保留（历史消息是否到达由 clearBuffer / 超时决定）
             if (frozen) {
-                NovaLog.d(TAG, "settled empty snapshot while frozen, keep frozen tail");
+                Log.d(TAG, "settled empty snapshot while frozen, keep frozen tail");
                 return;
             }
-            NovaLog.d(TAG, "empty snapshot, clear buffer");
+            Log.d(TAG, "empty snapshot, clear buffer");
             clearBuffer();
             return;
         }
@@ -312,7 +328,7 @@ public class ChatStreamHelper {
 
         hasBuffer = !empty;
 
-        NovaLog.i(TAG, "snapshot applied: inProgress=" + snapshot.inProgress
+        Log.i(TAG, "snapshot applied: inProgress=" + snapshot.inProgress
                 + ", contentLen=" + content.length()
                 + ", reasoningLen=" + reasoning.length());
 
@@ -336,9 +352,9 @@ public class ChatStreamHelper {
         }
         deltaCount++;
         if (deltaCount == 1) {
-            NovaLog.d(TAG, "first delta appended, contentLen=" + content.length());
+            Log.d(TAG, "first delta appended, contentLen=" + content.length());
         } else if (deltaCount % DELTA_LOG_INTERVAL == 0) {
-            NovaLog.v(TAG, "delta progress: count=" + deltaCount
+            Log.v(TAG, "delta progress: count=" + deltaCount
                     + ", contentLen=" + content.length()
                     + ", reasoningLen=" + reasoning.length());
         }
@@ -359,7 +375,7 @@ public class ChatStreamHelper {
         releaseFrozen();
         if (named) {
             toolNames.put(index, event.name);
-            NovaLog.d(TAG, "tool_call started: index=" + index + ", name=" + event.name);
+            Log.d(TAG, "tool_call started: index=" + index + ", name=" + event.name);
         }
         if (event.argumentsDelta != null) {
             StringBuilder args = toolArgs.get(index);
@@ -385,7 +401,7 @@ public class ChatStreamHelper {
      */
     private void finishRound(StreamEvent event) {
         boolean persisted = event.complete && !event.aborted;
-        NovaLog.i(TAG, "done: persisted=" + persisted + ", complete=" + event.complete
+        Log.i(TAG, "done: persisted=" + persisted + ", complete=" + event.complete
             + ", aborted=" + event.aborted + ", finish=" + event.finishReason
             + ", toolCalls=" + event.toolCalls + ", events=" + eventCount
             + ", publishes=" + publishCount);
@@ -427,26 +443,23 @@ public class ChatStreamHelper {
     }
 
     /**
-     * 冻结尾部项：保留缓冲，派发一份"已定稿"的流式快照
+     * 冻结尾部项：保留缓冲，派发一份「已定稿」的流式快照
      *
      * 与增量 publish 的区别只有两点：Message 标记 streamSettled=true
-     * （思考卡片标题回落为"思考过程"），并启动 PERSIST_GRACE_MS 兜底超时。
+     * （思考卡片标题回落为「思考过程」），并启动 PERSIST_GRACE_MS 兜底超时。
      * 同时取消尚未执行的 publish，避免它用未定稿快照覆盖定稿视图。
      */
     private void freezeTail() {
         frozen = true;
-        if (publishScheduled) {
-            mainHandler.removeCallbacks(publishRunnable);
-            publishScheduled = false;
-        }
-        mainHandler.removeCallbacks(frozenTimeoutRunnable);
-        mainHandler.postDelayed(frozenTimeoutRunnable, PERSIST_GRACE_MS);
+        cancelPublish();
+        cancelFrozenTimer();
+        frozenTimer = mainThread.postDelayed(frozenTimeoutRunnable, PERSIST_GRACE_MS);
 
         Message message = buildMessage();
         if (message != null) {
             message.setStreamSettled(true);
         }
-        NovaLog.d(TAG, "freeze tail until history arrives, contentLen=" + content.length()
+        Log.d(TAG, "freeze tail until history arrives, contentLen=" + content.length()
                 + ", reasoningLen=" + reasoning.length());
         if (callback != null) {
             callback.onStreamingMessage(message);
@@ -457,7 +470,7 @@ public class ChatStreamHelper {
      * 释放冻结状态：服务端又开始推新内容（新一轮 / 工具轮次后的续写）
      *
      * 冻结的那一轮**已经落库**，因此这里必须连缓冲一起清掉 —— 否则新一轮的
-     * delta 会累加到上一轮全文的末尾，尾部项变成"上一轮 + 新一轮"的拼接文本，
+     * delta 会累加到上一轮全文的末尾，尾部项变成「上一轮 + 新一轮」的拼接文本，
      * 而上一轮同时也在历史消息里，重复显示。
      *
      * 不派发 null：尾部项的清除由随后的 publish / clearBuffer 负责，
@@ -467,21 +480,28 @@ public class ChatStreamHelper {
         if (!frozen) {
             return;
         }
-        NovaLog.d(TAG, "release frozen tail: new stream content arrived");
+        Log.d(TAG, "release frozen tail: new stream content arrived");
         cancelFrozen();
         clearLocalBuffer();
     }
 
     private void cancelFrozen() {
         frozen = false;
-        mainHandler.removeCallbacks(frozenTimeoutRunnable);
+        cancelFrozenTimer();
+    }
+
+    private void cancelFrozenTimer() {
+        if (frozenTimer != null) {
+            frozenTimer.cancel();
+            frozenTimer = null;
+        }
     }
 
     /**
      * SSE 永久不可用：停止订阅，交由上层继续轮询
      */
     private void markUnavailable(String reason) {
-        NovaLog.w(TAG, "unavailable, fallback to polling: " + reason);
+        Log.w(TAG, "unavailable, fallback to polling: " + reason);
         running = false;
         if (subscription != null) {
             subscription.stop();
@@ -503,7 +523,16 @@ public class ChatStreamHelper {
             return;
         }
         publishScheduled = true;
-        mainHandler.postDelayed(publishRunnable, PUBLISH_THROTTLE_MS);
+        publishTimer = mainThread.postDelayed(publishRunnable, PUBLISH_THROTTLE_MS);
+    }
+
+    /** 撤销尚未执行的 publish（冻结 / 清空缓冲时必须调用） */
+    private void cancelPublish() {
+        if (publishTimer != null) {
+            publishTimer.cancel();
+            publishTimer = null;
+        }
+        publishScheduled = false;
     }
 
     private void publish() {
@@ -515,7 +544,7 @@ public class ChatStreamHelper {
         if (message != null) {
             publishCount++;
             if (publishCount == 1) {
-                NovaLog.d(TAG, "first streaming render, contentLen=" + content.length());
+                Log.d(TAG, "first streaming render, contentLen=" + content.length());
             }
         }
         if (callback != null) {
@@ -565,10 +594,7 @@ public class ChatStreamHelper {
         toolArgs.clear();
         hasBuffer = false;
         createdAt = System.currentTimeMillis() / 1000;
-        if (publishScheduled) {
-            mainHandler.removeCallbacks(publishRunnable);
-            publishScheduled = false;
-        }
+        cancelPublish();
     }
 }
 
