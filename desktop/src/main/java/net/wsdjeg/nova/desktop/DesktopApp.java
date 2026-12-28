@@ -30,10 +30,11 @@ import net.wsdjeg.nova.core.SettingsStore;
 /**
  * 桌面端主窗口（JavaFX）
  *
- * Phase 1 的最小闭环：
+ * 最小闭环：
  *   - 注册 Platform / Labels / KeyValueStore 接缝（与 Android 端一一对应）
  *   - 左侧会话列表（GET /sessions），右侧聊天面板（GET /messages + SSE + POST /）
  *   - 会话右键菜单：重命名 / 置顶 / 删除（SessionActions）
+ *   - 「账号」按钮打开账号管理面板（AccountManagerPane），改完重建 ApiClient
  *
  * 数据层全部复用 :core：AccountStore / SessionStore / SettingsStore / ApiClient /
  * ChatStreamHelper，两端只有 UI 层不同。
@@ -54,7 +55,9 @@ public final class DesktopApp extends Application {
 
     private ListView<Session> sessionList;
     private Label statusLabel;
+    private Label accountLabel;
     private ChatPane chatPane;
+    private Stage accountWindow;
 
     @Override
     public void init() {
@@ -89,12 +92,7 @@ public final class DesktopApp extends Application {
         Platforms.set(new JavaFxPlatform());
         Labels.Holder.set(() -> "New Session");
 
-        activeAccount = accountManager.getActiveAccount();
-        if (activeAccount != null
-                && activeAccount.getUrl() != null && !activeAccount.getUrl().isEmpty()
-                && activeAccount.getApiKey() != null && !activeAccount.getApiKey().isEmpty()) {
-            apiClient = new ApiClient(activeAccount.getUrl(), activeAccount.getApiKey());
-        }
+        rebuildApiClient();
 
         sessionList = new ListView<>();
         statusLabel = new Label();
@@ -128,6 +126,28 @@ public final class DesktopApp extends Application {
         refreshSessions();
     }
 
+    /**
+     * 依据当前默认账号重建 ApiClient
+     *
+     * 账号在管理面板里被改动（改地址 / 换默认 / 删除）后必须重跑这里：
+     * ApiClient 持有 baseUrl + apiKey，不重建就会继续打旧服务器。
+     */
+    private void rebuildApiClient() {
+        activeAccount = accountManager.getActiveAccount();
+        if (activeAccount != null
+                && activeAccount.getUrl() != null && !activeAccount.getUrl().isEmpty()
+                && activeAccount.getApiKey() != null && !activeAccount.getApiKey().isEmpty()) {
+            apiClient = new ApiClient(activeAccount.getUrl(), activeAccount.getApiKey());
+        } else {
+            apiClient = null;
+        }
+        if (accountLabel != null) {
+            accountLabel.setText("账号：" + (activeAccount != null
+                    ? activeAccount.getDisplayName()
+                    : "未配置账号"));
+        }
+    }
+
     /** 会话右键菜单：重命名 / 置顶 / 删除 */
     private ContextMenu buildSessionMenu(SessionListCell cell) {
         MenuItem rename = new MenuItem("重命名…");
@@ -149,12 +169,41 @@ public final class DesktopApp extends Application {
         Button newSession = new Button("新建会话");
         newSession.setOnAction(e -> chatPane.createSession());
 
-        String accountText = activeAccount != null
-                ? activeAccount.getDisplayName()
-                : "未配置账号";
-        Label accountLabel = new Label("账号：" + accountText);
+        Button accounts = new Button("账号");
+        accounts.setOnAction(e -> openAccountManager());
 
-        return new ToolBar(refresh, newSession, accountLabel);
+        accountLabel = new Label("账号：" + (activeAccount != null
+                ? activeAccount.getDisplayName()
+                : "未配置账号"));
+
+        return new ToolBar(refresh, newSession, accounts, accountLabel);
+    }
+
+    /** 打开账号管理窗口（单实例，重复点击只前置已有窗口） */
+    private void openAccountManager() {
+        if (accountWindow != null && accountWindow.isShowing()) {
+            accountWindow.toFront();
+            return;
+        }
+        AccountManagerPane pane = new AccountManagerPane(accountManager, this::onAccountsChanged);
+        accountWindow = new Stage();
+        accountWindow.setTitle("账号管理");
+        accountWindow.initOwner(sessionList.getScene().getWindow());
+        accountWindow.setScene(new Scene(pane, 720, 460));
+        accountWindow.setOnCloseRequest(e -> accountWindow = null);
+        accountWindow.show();
+    }
+
+    /**
+     * 账号被改动后：重建 ApiClient、清空旧会话列表、重新拉取
+     *
+     * 旧列表属于改动前的账号（换了默认账号 / 改了地址 / 删了账号），
+     * 必须清掉再拉，否则会把上一个服务器的会话留在界面上。
+     */
+    private void onAccountsChanged() {
+        rebuildApiClient();
+        sessionList.getItems().clear();
+        refreshSessions();
     }
 
     private SplitPane buildSplitPane() {
@@ -170,7 +219,7 @@ public final class DesktopApp extends Application {
     /** 拉取当前账号的会话列表 */
     void refreshSessions() {
         if (apiClient == null) {
-            setStatus("请先在账号设置里配置服务器地址与 API Key");
+            setStatus("请先在账号管理里配置服务器地址与 API Key");
             return;
         }
         String accountId = activeAccount != null ? activeAccount.getId() : null;
