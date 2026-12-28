@@ -183,7 +183,13 @@ jobs:
       - name: Delete old prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete prerelease --yes --cleanup-tag 2>/dev/null || true
+        run: |
+          # 不要用 2>/dev/null：它是删除失败被静默吞掉的根源（release id / created_at
+          # 一直停留在第一次创建的时刻，说明这一步从未真正生效）。
+          gh release delete prerelease --yes --cleanup-tag || echo "prerelease release not deleted (absent or already gone)"
+          # --cleanup-tag 只在 release 真的被删掉后才去动 tag；这里再显式删一次 tag ref，
+          # 保证下面的 gh release create 一定是「新建 tag」，而不是复用指向旧 commit 的 tag。
+          gh api --method DELETE "repos/${{ github.repository }}/git/refs/tags/prerelease" >/dev/null || true
 
       # ── Create PreRelease (with retry) ────────────────────────────
       # 使用 gh CLI + nick-fields/retry 替代 softprops/action-gh-release@v1
@@ -213,6 +219,7 @@ jobs:
           retry_on: error
           command: |
             gh release create prerelease \
+              --target ${{ github.sha }} \
               --prerelease \
               --title "PreRelease v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
