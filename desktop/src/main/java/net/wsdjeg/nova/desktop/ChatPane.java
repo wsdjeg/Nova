@@ -9,8 +9,12 @@ import java.util.Set;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.Tooltip;
@@ -83,9 +87,20 @@ final class ChatPane extends BorderPane {
     /** 附件条：先于输入行单独一行，空时 GONE，保证输入区高度不变 */
     private final FlowPane attachmentsBox = new FlowPane(6, 6);
 
+    /** 斜杠命令补全（浮在输入行上方，仅在输入 "/xxx" 时可见） */
+    private final SkillCompleter skillCompleter =
+            new SkillCompleter(command -> {
+                input.setText(command);
+                input.positionCaret(command.length());
+                input.requestFocus();
+            });
+
     private final List<Message> messages = new ArrayList<>();
     /** 待发送图片：value 来自上传接口返回的 path（绝不自己编） */
     private final List<ImageRef> pendingImages = new ArrayList<>();
+
+    /** 当前会话（会话设置 / 重试 / 删除等操作要用到 cwd、标题） */
+    private Session currentSession;
 
     /**
      * 折叠状态（按稳定 key）。SSE 每 80ms 就会重建一次视图，
@@ -118,13 +133,17 @@ final class ChatPane extends BorderPane {
         scrollPane.setFitToWidth(true);
         setCenter(scrollPane);
 
-        input.setPromptText("输入消息，Ctrl+Enter 发送");
+        setTop(buildActionBar());
+
+        input.setPromptText("输入消息，Ctrl+Enter 发送；输入 / 触发 skill 补全");
         input.setPrefRowCount(3);
         input.setOnKeyPressed(e -> {
             if (e.isControlDown() && e.getCode() == javafx.scene.input.KeyCode.ENTER) {
                 send();
             }
         });
+        // 斜杠命令补全：输入变化就交给 SkillCompleter 判断是否该弹窗
+        input.textProperty().addListener((obs, old, now) -> skillCompleter.handleInput(now));
 
         sendButton.setOnAction(e -> send());
         stopButton.setOnAction(e -> stop());
@@ -141,11 +160,44 @@ final class ChatPane extends BorderPane {
         inputRow.setAlignment(Pos.CENTER_LEFT);
         inputRow.setPadding(new Insets(8, 0, 0, 0));
 
-        VBox bottom = new VBox(attachmentsBox, inputRow);
+        // skills 弹窗浮在附件条与输入行之上（与 Android 的 rv_skills 位置一致）
+        VBox bottom = new VBox(skillCompleter.node(), attachmentsBox, inputRow);
         setBottom(bottom);
 
         uploadHelper = new DesktopUploadHelper(null, app.settings());
         uploadHelper.setListener(uploadListener());
+    }
+
+    /**
+     * 会话级动作栏：重试 / 清空 / 预览 / 会话设置
+     *
+     * 对应 Android 聊天页右上角菜单里的同名项（chat_menu.xml）：
+     * 重试是「让服务端重跑最后一轮」，清空只清消息不删会话，
+     * 预览把 GET /session?id= 返回的 HTML 弹出来，会话设置打开设置窗口。
+     */
+    private Node buildActionBar() {
+        Button retry = new Button("重试");
+        retry.setOnAction(e -> retrySession());
+
+        Button clear = new Button("清空");
+        clear.setOnAction(e -> clearSession());
+
+        Button preview = new Button("预览");
+        preview.setOnAction(e -> showPreview());
+
+        Button settings = new Button("会话设置");
+        settings.setOnAction(e -> {
+            if (currentSession != null) {
+                app.openSessionSettingsFor(currentSession);
+            } else {
+                app.setStatus("请先选择一个会话");
+            }
+        });
+
+        HBox bar = new HBox(8, retry, clear, preview, settings);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.setPadding(new Insets(0, 0, 6, 0));
+        return bar;
     }
 
     /** 打开一个会话：拉历史消息并建立 SSE 订阅 */
@@ -154,7 +206,9 @@ final class ChatPane extends BorderPane {
             return;
         }
         stopStreamHelper();
+        skillCompleter.hide();
 
+        this.currentSession = session;
         this.sessionId = session.getSessionId();
         this.apiClient = app.apiClient();
         this.messages.clear();
@@ -164,6 +218,7 @@ final class ChatPane extends BorderPane {
         this.lastHistoryFingerprint = "";
 
         rebuildImageLoader(session);
+        skillCompleter.setApiClient(apiClient);
         uploadHelper = new DesktopUploadHelper(apiClient, app.settings());
         uploadHelper.setSessionId(sessionId);
         uploadHelper.setListener(uploadListener());
@@ -414,6 +469,7 @@ final class ChatPane extends BorderPane {
         pendingImages.clear();
         renderAttachments();
         input.clear();
+        skillCompleter.hide();
 
         Message pending = Message.createPending(content, true);
         if (!images.isEmpty()) {
@@ -460,6 +516,165 @@ final class ChatPane extends BorderPane {
                 app.setStatus("停止失败：" + error);
             }
         });
+    }
+
+    // ==================== 会话级动作 ====================
+
+    /**
+     * 重试最后一轮（POST /session/:id/retry）
+     *
+     * 状态码语义与 Android 一致：409 会话正在生成中，400 没有可重试的消息。
+     */
+    private void retrySession() {
+        if (apiClient == null || sessionId == null) {
+            app.setStatus("请先选择一个会话");
+            return;
+        }
+        app.setStatus("重试中…");
+        apiClient.retrySession(sessionId, new ApiClient.RetryCallback() {
+            @Override
+            public void onSuccess() {
+                app.setStatus("已重试");
+                loadMessages();
+            }
+
+            @Override
+            public void onError(String error) {
+                app.setStatus("重试失败：" + error);
+            }
+        });
+    }
+
+    /**
+     * 清空会话消息（POST /session/:id/clear）
+     *
+     * 只清消息不删会话，且需要确认；清空后尾部项与历史一起丢弃。
+     */
+    private void clearSession() {
+        if (apiClient == null || sessionId == null) {
+            app.setStatus("请先选择一个会话");
+            return;
+        }
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
+                "清空这个会话的全部消息？", ButtonType.OK, ButtonType.CANCEL);
+        alert.setTitle("清空会话");
+        alert.setHeaderText(null);
+        if (app.mainWindow() != null) {
+            alert.initOwner(app.mainWindow());
+        }
+        java.util.Optional<ButtonType> result = alert.showAndWait();
+        if (!result.isPresent() || result.get() != ButtonType.OK) {
+            return;
+        }
+        app.setStatus("正在清空会话…");
+        apiClient.clearSession(sessionId, new ApiClient.ClearCallback() {
+            @Override
+            public void onSuccess() {
+                messages.clear();
+                lastHistoryFingerprint = "";
+                clearStreamBuffer();
+                renderMessages();
+                app.setStatus("会话已清空");
+            }
+
+            @Override
+            public void onError(String error) {
+                app.setStatus("清空失败：" + error);
+            }
+        });
+    }
+
+    /** 预览会话（GET /session?id= 返回 HTML，放进文本框只读展示） */
+    private void showPreview() {
+        if (apiClient == null || sessionId == null) {
+            app.setStatus("请先选择一个会话");
+            return;
+        }
+        app.setStatus("生成预览…");
+        apiClient.getSessionPreview(sessionId, new ApiClient.ApiCallback() {
+            @Override
+            public void onSuccess(String html) {
+                app.setStatus("预览已生成");
+                TextArea area = new TextArea(html != null ? html : "");
+                area.setEditable(false);
+                area.setWrapText(true);
+                area.setPrefColumnCount(100);
+                area.setPrefRowCount(30);
+
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("会话预览");
+                alert.setHeaderText(null);
+                alert.getDialogPane().setContent(area);
+                if (app.mainWindow() != null) {
+                    alert.initOwner(app.mainWindow());
+                }
+                alert.showAndWait();
+            }
+
+            @Override
+            public void onError(String error) {
+                app.setStatus("预览失败：" + error);
+            }
+        });
+    }
+
+    /**
+     * 删除某条消息（DELETE /session/:id/messages/:index）
+     *
+     * serverIndex 是消息在服务端的真实 1-based 索引；缺少索引时不能删。
+     * 删除成功后重新拉历史 —— 服务端索引会整体位移，本地不能自己挪。
+     */
+    private void deleteMessageFromServer(Message message) {
+        if (message == null) {
+            return;
+        }
+        final int serverIndex = message.getServerIndex();
+        if (apiClient == null || sessionId == null) {
+            app.setStatus("请先选择一个会话");
+            return;
+        }
+        if (serverIndex < 1) {
+            app.setStatus("这条消息还不能删除（缺少服务端索引）");
+            return;
+        }
+        apiClient.deleteMessage(sessionId, serverIndex,
+                new ApiClient.DeleteMessageCallback() {
+                    @Override
+                    public void onSuccess() {
+                        app.setStatus("消息已删除");
+                        loadMessages();
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        app.setStatus("删除失败：" + error);
+                    }
+                });
+    }
+
+    /** 气泡右键菜单：复制正文 / 删除这条消息 */
+    private ContextMenu buildMessageMenu(Message msg) {
+        MenuItem copy = new MenuItem("复制");
+        copy.setDisable(msg.getContent() == null || msg.getContent().isEmpty());
+        copy.setOnAction(e -> copyToClipboard(msg.getContent()));
+
+        MenuItem delete = new MenuItem("删除…");
+        delete.setDisable(msg.getServerIndex() < 1);
+        delete.setOnAction(e -> {
+            Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
+                    "从会话历史里删除这条消息？", ButtonType.OK, ButtonType.CANCEL);
+            alert.setTitle("删除消息");
+            alert.setHeaderText(null);
+            if (app.mainWindow() != null) {
+                alert.initOwner(app.mainWindow());
+            }
+            java.util.Optional<ButtonType> result = alert.showAndWait();
+            if (result.isPresent() && result.get() == ButtonType.OK) {
+                deleteMessageFromServer(msg);
+            }
+        });
+
+        return new ContextMenu(copy, delete);
     }
 
     // ==================== 可见项拆分 ====================
@@ -876,6 +1091,12 @@ final class ChatPane extends BorderPane {
         copy.setOnAction(e -> copyToClipboard(msg.getContent()));
         head.getChildren().add(copy);
         box.getChildren().add(head);
+
+        // 右键菜单：复制 / 删除（与 Android 的长按菜单同一组动作）
+        box.setOnContextMenuRequested(e -> {
+            ContextMenu menu = buildMessageMenu(msg);
+            menu.show(box, e.getScreenX(), e.getScreenY());
+        });
 
         // 气泡图片：缩略图 + 文件名标签（失败时只剩标签，绝不空白）
         if (msg.hasImages()) {

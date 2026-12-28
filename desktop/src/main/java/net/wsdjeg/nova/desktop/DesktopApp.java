@@ -174,6 +174,15 @@ public final class DesktopApp extends Application {
     }
 
     /**
+     * 打开会话设置（供聊天面板的「会话设置」按钮调用）
+     *
+     * 与列表右键菜单走同一个窗口：同一时间只有一扇，重复点只是前置它。
+     */
+    void openSessionSettingsFor(Session session) {
+        openSessionSettings(session);
+    }
+
+    /**
      * 打开会话设置窗口（对应 Android 端 SessionSettingsActivity）
      *
      * 单实例：重复点击只前置已有窗口；窗口里改的是同一个 session，
