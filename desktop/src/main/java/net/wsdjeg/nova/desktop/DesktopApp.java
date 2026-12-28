@@ -2,6 +2,7 @@ package net.wsdjeg.nova.desktop;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 
 import javafx.application.Application;
 import javafx.geometry.Insets;
@@ -21,6 +22,7 @@ import javafx.stage.Stage;
 
 import net.wsdjeg.nova.Account;
 import net.wsdjeg.nova.ApiClient;
+import net.wsdjeg.nova.Provider;
 import net.wsdjeg.nova.Session;
 import net.wsdjeg.nova.core.Labels;
 import net.wsdjeg.nova.core.Platforms;
@@ -223,6 +225,7 @@ public final class DesktopApp extends Application {
             return;
         }
         String accountId = activeAccount != null ? activeAccount.getId() : null;
+        refreshProviderNames(accountId);
         setStatus("加载会话列表…");
         apiClient.getSessions(accountId, new ApiClient.SessionsCallback() {
             @Override
@@ -234,6 +237,36 @@ public final class DesktopApp extends Application {
             @Override
             public void onError(String error) {
                 setStatus("会话列表加载失败：" + error);
+            }
+        });
+    }
+
+    /**
+     * 刷新 provider 展示名缓存（display_name）
+     *
+     * SessionListCell 用 getProviderDisplayName 渲染 provider，缓存为空时只会
+     * 显示模块名。Android 端在会话设置页拉 provider 列表时顺手落盘，桌面端没
+     * 有这个页面入口，所以在拉会话列表时一并刷新。
+     *
+     * 缓存 10 分钟内不重复拉（SettingsStore 的 TTL），失败静默降级 ——
+     * 展示名只是渲染优化，绝不能挡住会话列表。
+     */
+    private void refreshProviderNames(String accountId) {
+        if (settings == null || !ProviderCache.isStale(settings, accountId)) {
+            return;
+        }
+        ProviderCache.load(apiClient, settings, accountId, new ProviderCache.Callback() {
+            @Override
+            public void onSuccess(List<Provider> providers) {
+                // 缓存已写入；重新渲染一次列表让展示名生效
+                if (sessionList != null) {
+                    sessionList.refresh();
+                }
+            }
+
+            @Override
+            public void onError(String error) {
+                // 静默降级：列表仍然显示模块名
             }
         });
     }
@@ -258,6 +291,10 @@ public final class DesktopApp extends Application {
 
     SessionStore sessionStore() {
         return sessionStore;
+    }
+
+    SettingsStore settings() {
+        return settings;
     }
 
     private void shutdown() {
