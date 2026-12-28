@@ -93,7 +93,9 @@ app/src/main/java/net/wsdjeg/nova/
 ├── TrashAdapter.java                 # Trash list adapter
 ├── ProviderLabelAdapter.java         # Provider spinner adapter (renders display_name, keeps module name)
 ├── QRCodeUtils.java                  # QR code generation (ZXing)
-├── VoskSpeechRecognizer.java         # Offline speech recognition
+├── VoskSpeechRecognizer.java         # Offline speech recognition (model loaded from VoskModelStore)
+├── VoskModelStore.java               # Offline model dir state / validation / disk usage / delete
+├── VoskModelDownloader.java          # Offline model on-demand download (resume + sha256 + safe unzip)
 ├── MarkdownUtils.java                # Markdown preprocessing
 ├── InlineCodeSpan.java               # Inline code styling
 ├── NovaSyntaxHighlight.java          # Code block syntax highlighting (Markwon SyntaxHighlight impl)
@@ -936,6 +938,96 @@ Rules to keep when touching this code path:
 - `AudioRecord` lifecycle: `stop()` joins the reader thread **before**
   `releaseRecord()`, and the read loop holds the record in a local variable - the
   field is nulled by the UI thread.
+
+### Offline Voice Model (on-demand download)
+
+The Vosk model is **no longer bundled in the APK**. A 42 MB zip in assets used to
+fatten every install even though most users never touch local recognition (the
+default `VOICE_AUTO` tries `POST /asr` first). The model is now downloaded on
+first real use, into the same directory the assets-copy era used:
+
+```
+/sdcard/Android/data/net.wsdjeg.nova/files/vosk-model/     (VoskModelStore#getModelDir)
+```
+
+```
+VoskModelStore        MODEL_ID / MODEL_VERSION / MODEL_URL / MODEL_ZIP_BYTES / MODEL_SHA256
+                      isReady(context)   == 必需文件齐全 && (marker 缺失 || 版本一致)
+                      getModelDir / getTmpDir / getPartFile
+                      getDiskUsage / delete / sha256Hex / formatSize
+VoskModelDownloader   download(context, listener)   进程级单飞 + 监听器列表
+                      cancel() / resetState() / isRunning() / getCurrentState()
+                      getDownloadedBytes() / getLastError()
+                      addListener / removeListener  (页面 onStart / onStop)
+VoskSpeechRecognizer  initModel() -> VoskModelStore.isReady?
+                                       yes -> new Model(path) -> onModelReady()
+                                       no  -> listener.onModelMissing()
+ChatVoiceHelper       onModelMissing -> promptModelDownload()（确认框）
+SettingsActivity      card_voice_input 里的「离线语音模型」一行 + 进度条
+```
+
+Rules to keep when touching this code path:
+
+- **The assets copy path is gone on purpose.** `copyModelFromAssets` /
+  `copyAssetDir` / `copyAssetFile` and the CI step that unpacked the zip into
+  `app/src/main/assets/vosk-model-small-cn/` were deleted together. Do not
+  "restore" them - a model in assets defeats the whole point (APK size).
+- `VoskModelStore#isReady` is the **only** readiness check. Do not test
+  `new File(dir).exists()` or `dir.list().length > 0`: a half-extracted or
+  half-copied directory looks non-empty but Vosk cannot load it. The required
+  file list (`am/final.mdl`, `conf/mfcc.conf`, `conf/model.conf`,
+  `graph/HCLr.fst`, `graph/Gr.fst`) is the truth.
+- A **missing marker is not a failure**: directories produced by the old
+  assets-copy build have no `.nova-model` file and must keep working without a
+  re-download. Only a marker whose version differs from
+  `VoskModelStore.MODEL_VERSION` forces a re-install.
+- `onModelMissing()` is a **separate callback** from `onModelError()`.
+  "Not installed yet" is not an error; the helper answers it with a download
+  confirmation dialog, never with an error toast. Do not fold it back into
+  `onModelError`.
+- **Nothing downloads silently.** Both entry points require an explicit tap:
+  the confirm dialog in `ChatVoiceHelper#promptModelDownload`, and the button in
+  `SettingsActivity`. Never auto-start a 42 MB download in the background.
+- Cancelling the dialog must **not** dead-end the user: it falls through to
+  `startSystemVoiceInput()` (`RecognizerIntent`), the same fallback as before.
+  Download success reloads the model and auto-starts listening
+  (`pendingListenOnReady`) so the user does not tap the mic twice.
+- The zip is verified **by length and SHA-256** (`MODEL_ZIP_BYTES` /
+  `MODEL_SHA256`, both pinned in `VoskModelStore`) before extraction. Do not
+  relax this to "trust the server" or a HEAD check - a truncated zip unpacks into
+  a directory that Vosk rejects at load time.
+- `.part` resume uses a `Range` header: `206` appends, `200` restarts from
+  scratch, `416` deletes the part and the next attempt re-downloads whole. The
+  downloaded byte count is taken from bytes actually written, not from
+  `Content-Length`.
+- Extraction is **zip-slip guarded**: the zip's top-level directory is stripped,
+  each entry's canonical path must stay under the temp dir, and entry count
+  (`512`) plus total uncompressed bytes (`256 MB`) are capped. Keep all three -
+  the archive comes from the public internet.
+- Installation is **atomic**: extract into `vosk-model.tmp/`, then delete the old
+  dir and `renameTo` the model dir, then write the marker. A failure at any step
+  leaves the old model untouched and the state at `STATE_FAILED` (retryable).
+- The downloader never touches `ApiClient`: the model URL is a public static
+  asset unrelated to any account, `X-API-Key`, or server address, and the URL
+  comes only from `VoskModelStore#MODEL_URL` (no runtime-supplied URL).
+- `VoskModelDownloader` is **process-wide static**: one download at a time
+  (`RUNNING`), and listeners are a list, so `SettingsActivity` and
+  `ChatVoiceHelper` can observe the same download. Pages must
+  `addListener` in `onStart` / `removeListener` in `onStop`; the download itself
+  keeps running after the page goes away.
+- `VoskModelDownloader#getCurrentState()` is a **progress snapshot only**.
+  "Is the model usable" is always answered by `VoskModelStore#isReady` - a
+  `STATE_READY` left over from an earlier session must not make a deleted model
+  look installed. `resetState()` runs after `VoskModelStore#delete`.
+- `SettingsActivity` renders that row from both sources: `isRunning()` ->
+  progress text + bar; `STATE_FAILED` -> retry button; otherwise
+  `VoskModelStore.isReady` decides between "Download" and "Delete".
+- Deleting the model requires a confirmation dialog, and afterwards the next
+  local recognition must need a fresh download - do not keep a loaded
+  `org.vosk.Model` alive after a delete.
+- Do not delete `values/strings_asr.xml`'s `offline_model_*` keys: both the
+  settings row and the chat-side confirm dialog read them, and the app is
+  bilingual (`values/` + `values-en/`).
 
 ---
 

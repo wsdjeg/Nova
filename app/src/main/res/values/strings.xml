@@ -188,7 +188,6 @@
     <string name="microphone">麦克风</string>
     <string name="voice_model_loading">语音模型加载中，请稍候...</string>
     <string name="voice_model_loading_start">语音模型正在加载中...</string>
-    <string name="voice_model_not_found">语音模型未找到: assets/%s</string>
     <string name="no_speech_engine">未安装语音识别引擎，且离线模型未就绪</string>
     <string name="voice_start_failed">语音识别启动失败: %s</string>
     <string name="need_mic_permission">需要麦克风权限才能使用语音输入</string>

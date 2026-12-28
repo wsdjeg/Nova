@@ -179,7 +179,6 @@
     <string name="microphone">Microphone</string>
     <string name="voice_model_loading">Voice model is loading, please wait...</string>
     <string name="voice_model_loading_start">Voice model is loading...</string>
-    <string name="voice_model_not_found">Voice model not found: assets/%s</string>
     <string name="no_speech_engine">No speech recognition engine installed, and offline model not ready</string>
     <string name="voice_start_failed">Speech recognition failed to start: %s</string>
     <string name="need_mic_permission">Microphone permission is required for voice input</string>

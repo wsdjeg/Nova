@@ -86,6 +86,9 @@ public class SettingsActivity extends AppCompatActivity {
     private Spinner spinnerTheme, spinnerLanguage, spinnerVoiceMode;
     private ImageView ivThemeArrow, ivLanguageArrow, ivProviderArrow, ivModelArrow, ivVoiceModeArrow;
     private TextView tvAiStatusBadge;
+    private TextView tvOfflineModelStatus;
+    private android.widget.Button btnOfflineModel;
+    private ProgressBar pbOfflineModel;
     private LinearLayout colorPickerContainer;
     private Spinner spinnerProvider, spinnerModel;
     private ProgressBar progressBar;
@@ -129,6 +132,9 @@ public class SettingsActivity extends AppCompatActivity {
     private static final long MODELS_RETRY_INTERVAL_MS = 2000L;
     private final Handler modelsRetryHandler = new Handler(Looper.getMainLooper());
     private int modelsRetryCount = 0;
+
+    // 离线语音模型（Vosk）按需下载：下载是进程级的，页面只负责观察与触发
+    private VoskModelDownloader.Listener offlineModelListener;
     
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -147,6 +153,24 @@ public class SettingsActivity extends AppCompatActivity {
         loadSettings();
     }
     
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // 下载是进程级的：进入页面时绑上监听器就能看到正在跑的进度
+        if (offlineModelListener != null) {
+            VoskModelDownloader.addListener(offlineModelListener);
+            renderOfflineModel();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (offlineModelListener != null) {
+            VoskModelDownloader.removeListener(offlineModelListener);
+        }
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -168,6 +192,24 @@ public class SettingsActivity extends AppCompatActivity {
         progressBar = findViewById(R.id.progress_bar);
         tvProviderStatus = findViewById(R.id.tv_provider_status);
         tvAiStatusBadge = findViewById(R.id.tv_ai_status_badge);
+        tvOfflineModelStatus = findViewById(R.id.tv_offline_model_status);
+        btnOfflineModel = findViewById(R.id.btn_offline_model);
+        pbOfflineModel = findViewById(R.id.pb_offline_model);
+
+        // 离线语音模型：下载是进程级的，页面重建后重新绑定即可看到进度
+        offlineModelListener = new VoskModelDownloader.Listener() {
+            @Override
+            public void onProgress(long downloaded, long total) {
+                runOnUiThread(() -> renderOfflineModelIfDownloading(downloaded, total));
+            }
+
+            @Override
+            public void onStateChanged(int state, String error) {
+                runOnUiThread(() -> renderOfflineModelState(state, error));
+            }
+        };
+        btnOfflineModel.setOnClickListener(v -> onOfflineModelButtonClicked());
+        renderOfflineModel();
         
         // 下拉箭头：点击等同于点击 Spinner（与 SessionSettingsActivity 一致）
         ivThemeArrow.setOnClickListener(v -> spinnerTheme.performClick());
@@ -721,6 +763,125 @@ public class SettingsActivity extends AppCompatActivity {
     private void cancelModelsRetry() {
         modelsRetryHandler.removeCallbacksAndMessages(null);
         modelsRetryCount = 0;
+    }
+
+    // ==================== 卡片 3b：离线语音模型（按需下载） ====================
+
+    /**
+     * 按当前真实状态渲染离线模型那一行
+     *
+     * 「是否就绪」只看 VoskModelStore（磁盘事实），下载进度看
+     * VoskModelDownloader（进程级快照）—— 二者不会互相覆盖。
+     */
+    private void renderOfflineModel() {
+        if (VoskModelDownloader.isRunning()) {
+            renderOfflineModelIfDownloading(
+                    VoskModelDownloader.getDownloadedBytes(),
+                    VoskModelStore.MODEL_ZIP_BYTES);
+            return;
+        }
+        int state = VoskModelDownloader.getCurrentState();
+        if (state == VoskModelDownloader.STATE_FAILED) {
+            renderOfflineModelState(state, VoskModelDownloader.getLastError());
+            return;
+        }
+        renderOfflineModelState(
+                VoskModelStore.isReady(this)
+                        ? VoskModelDownloader.STATE_READY
+                        : VoskModelDownloader.STATE_IDLE,
+                null);
+    }
+
+    /** 下载进度（%1$d%% + 已下载 / 总量），同时保持进度条可见 */
+    private void renderOfflineModelIfDownloading(long downloaded, long total) {
+        if (tvOfflineModelStatus == null) {
+            return;
+        }
+        long expected = total > 0 ? total : VoskModelStore.MODEL_ZIP_BYTES;
+        int percent = expected > 0 ? (int) Math.min(100, downloaded * 100 / expected) : 0;
+        tvOfflineModelStatus.setText(getString(R.string.offline_model_status_downloading,
+                percent,
+                VoskModelStore.formatSize(downloaded),
+                VoskModelStore.formatSize(expected)));
+        pbOfflineModel.setVisibility(View.VISIBLE);
+        pbOfflineModel.setProgress(percent);
+        // 下载中不给按钮：取消由退出页面/系统回收处理，这里只保留重试时机
+        btnOfflineModel.setVisibility(View.INVISIBLE);
+        btnOfflineModel.setEnabled(false);
+    }
+
+    /** 状态渲染（READY / FAILED / CANCELLED / IDLE + 校验解压阶段） */
+    private void renderOfflineModelState(int state, String error) {
+        if (tvOfflineModelStatus == null) {
+            return;
+        }
+        pbOfflineModel.setVisibility(View.GONE);
+        btnOfflineModel.setVisibility(View.VISIBLE);
+        btnOfflineModel.setEnabled(true);
+
+        switch (state) {
+            case VoskModelDownloader.STATE_READY:
+                tvOfflineModelStatus.setText(getString(R.string.offline_model_status_ready,
+                        VoskModelStore.formatSize(VoskModelStore.getDiskUsage(this))));
+                btnOfflineModel.setText(R.string.offline_model_delete);
+                break;
+
+            case VoskModelDownloader.STATE_DOWNLOADING:
+                renderOfflineModelIfDownloading(VoskModelDownloader.getDownloadedBytes(),
+                        VoskModelStore.MODEL_ZIP_BYTES);
+                break;
+
+            case VoskModelDownloader.STATE_VERIFYING:
+                tvOfflineModelStatus.setText(R.string.offline_model_status_verifying);
+                btnOfflineModel.setVisibility(View.INVISIBLE);
+                btnOfflineModel.setEnabled(false);
+                break;
+
+            case VoskModelDownloader.STATE_EXTRACTING:
+                tvOfflineModelStatus.setText(R.string.offline_model_status_extracting);
+                btnOfflineModel.setVisibility(View.INVISIBLE);
+                btnOfflineModel.setEnabled(false);
+                break;
+
+            case VoskModelDownloader.STATE_FAILED:
+                tvOfflineModelStatus.setText(getString(R.string.offline_model_status_failed,
+                        error != null ? error : ""));
+                btnOfflineModel.setText(R.string.offline_model_retry);
+                break;
+
+            case VoskModelDownloader.STATE_CANCELLED:
+                tvOfflineModelStatus.setText(R.string.offline_model_status_cancelled);
+                btnOfflineModel.setText(R.string.offline_model_download);
+                break;
+
+            default:
+                tvOfflineModelStatus.setText(R.string.offline_model_status_missing);
+                btnOfflineModel.setText(R.string.offline_model_download);
+                break;
+        }
+    }
+
+    /** 按钮点击：未下载 -> 下载；已就绪 -> 确认后删除；失败 -> 重试 */
+    private void onOfflineModelButtonClicked() {
+        if (VoskModelDownloader.isRunning()) {
+            return;
+        }
+        if (VoskModelStore.isReady(this)) {
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setMessage(R.string.offline_model_delete_confirm)
+                    .setPositiveButton(R.string.offline_model_delete, (dialog, which) -> {
+                        VoskModelStore.delete(this);
+                        VoskModelDownloader.resetState();
+                        Toast.makeText(this, R.string.offline_model_deleted,
+                                Toast.LENGTH_SHORT).show();
+                        renderOfflineModel();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+            return;
+        }
+        VoskModelDownloader.download(this, offlineModelListener);
+        renderOfflineModelIfDownloading(0L, VoskModelStore.MODEL_ZIP_BYTES);
     }
     
     private void applyTheme(int themeMode) {

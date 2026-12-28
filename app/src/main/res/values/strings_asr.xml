@@ -22,5 +22,28 @@
     <string name="asr_engine_unavailable_suffix">%s（不可用）</string>
     <string name="voice_asr_engine_fallback">会话指定的引擎 %s 已不可用，已改用服务端默认引擎</string>
     <string name="asr_engine_update_failed">语音识别引擎更新失败: %s</string>
+
+    <!-- 离线语音模型（按需下载，不再打进 APK） -->
+    <string name="offline_model_label">离线语音模型</string>
+    <string name="offline_model_hint">离线识别（Vosk）需要的模型不再随 APK 分发，首次使用时下载约 %1$s，之后长期离线可用。仅用服务端识别时可以不下载。</string>
+    <string name="offline_model_status_missing">未下载</string>
+    <string name="offline_model_status_ready">已就绪（占用 %1$s）</string>
+    <string name="offline_model_status_downloading">下载中 %1$d%%（%2$s / %3$s）</string>
+    <string name="offline_model_status_verifying">校验中…</string>
+    <string name="offline_model_status_extracting">解压中…</string>
+    <string name="offline_model_status_failed">下载失败: %1$s</string>
+    <string name="offline_model_status_cancelled">已取消</string>
+    <string name="offline_model_download">下载</string>
+    <string name="offline_model_retry">重试</string>
+    <string name="offline_model_delete">删除</string>
+    <string name="offline_model_delete_confirm">删除已下载的离线语音模型？删除后下次本地识别需要重新下载。</string>
+    <string name="offline_model_deleted">离线语音模型已删除</string>
+    <string name="offline_model_download_failed">离线语音模型下载失败: %1$s</string>
+    <string name="offline_model_download_confirm_title">下载离线语音模型</string>
+    <string name="offline_model_download_confirm_message">离线语音识别需要下载中文模型（约 %1$s，建议在 Wi-Fi 下进行）。下载完成后可长期离线使用。\n\n本次取消将改用系统语音识别。</string>
+    <string name="offline_model_download_now">下载</string>
+    <string name="offline_model_download_later">取消</string>
+    <string name="offline_model_ready_toast">离线语音模型已就绪</string>
+    <string name="offline_model_download_in_progress">离线语音模型正在下载（%1$d%%），完成后会自动开始识别</string>
 </resources>
 

@@ -1,7 +1,6 @@
 package net.wsdjeg.nova;
 
 import android.content.Context;
-import android.os.Environment;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -9,21 +8,23 @@ import org.vosk.Model;
 import org.vosk.Recognizer;
 import org.vosk.android.SpeechService;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 
 /**
  * Vosk 离线语音识别器
  *
  * 功能：
- * - 加载 Vosk 模型（从 assets 或外部存储）
+ * - 加载 Vosk 模型（首次按需下载，见 {@link VoskModelDownloader}）
  * - 通过麦克风进行连续语音识别
  * - 通过回调返回部分识别结果和最终结果
  *
- * 模型存放路径：
+ * 模型存放路径（由 {@link VoskModelStore} 管理）：
  *   /sdcard/Android/data/net.wsdjeg.nova/files/vosk-model/
+ *
+ * 模型字节来源不再固定为 assets（那样 42 MB 的 zip 会一直占着 APK 体积，
+ * 而多数用户根本不用本地识别）：首次真正用到本地识别时下载，之后长期离线可用。
+ * 因此这里不再有「从 assets 复制」的分支 —— 模型没装就回调
+ * {@link RecognitionListener#onModelMissing()}，由上层弹出下载确认。
  *
  * 使用流程：
  *   1. new VoskSpeechRecognizer(context)
@@ -36,12 +37,6 @@ import java.io.InputStream;
 public class VoskSpeechRecognizer {
 
     private static final String TAG = "VoskSpeechRecognizer";
-
-    /** 模型目录名（放在应用外部存储下） */
-    private static final String MODEL_DIR_NAME = "vosk-model";
-
-    /** Vosk 中文小模型在 assets 中的名称 */
-    private static final String ASSET_MODEL_NAME = "vosk-model-small-cn";
 
     // ========================================================================
     // 回调接口
@@ -56,6 +51,14 @@ public class VoskSpeechRecognizer {
          * 模型加载完成，可以开始识别
          */
         void onModelReady();
+
+        /**
+         * 模型尚未安装（首次使用 / 被删除 / 版本需要更新）
+         *
+         * 这不是错误：上层据此弹出「下载离线语音模型」确认框，
+         * 而不是把内部诊断信息当成错误 toast 弹给用户。
+         */
+        void onModelMissing();
 
         /**
          * 模型加载失败
@@ -105,6 +108,14 @@ public class VoskSpeechRecognizer {
 
     private boolean modelInitialized = false;
     private boolean isListening = false;
+
+    /**
+     * 模型加载线程在途标记
+     *
+     * 模型加载是异步的（几秒），期间界面上反复点麦克风会多次调 initModel()，
+     * 那样会并发 new 出好几份 org.vosk.Model（内存直接爆）。用本标记单飞。
+     */
+    private volatile boolean modelLoading = false;
 
     /** 模型加载错误信息（供 UI 层查询） */
     private String modelError = null;
@@ -171,67 +182,34 @@ public class VoskSpeechRecognizer {
     /**
      * 初始化 Vosk 模型（异步执行）
      *
-     * 首先检查外部存储是否已有模型，如果没有则从 assets 复制。
-     * 模型加载在后台线程执行，完成后通过回调通知。
+     * 模型由 {@link VoskModelStore} 管理：目录不存在 / 不完整时回调
+     * {@link RecognitionListener#onModelMissing()}（由上层弹下载确认），
+     * 已就绪则直接 new Model(path)。模型加载在后台线程执行。
      */
     public void initModel() {
+        // 单飞：已在加载中 / 已加载完成时不再开新线程，避免并发 new 出多份 org.vosk.Model
+        if (modelLoading || modelInitialized) {
+            if (modelInitialized && listener != null) {
+                listener.onModelReady();
+            }
+            return;
+        }
+        modelLoading = true;
         new Thread(() -> {
             try {
-                String modelPath = getModelPath();
-
-                // 如果外部存储没有模型，尝试从 assets 复制
-                File modelDir = new File(modelPath);
-                if (!modelDir.exists() || modelDir.list() == null || modelDir.list().length == 0) {
-                    Log.i(TAG, "Model not found in external storage, copying from assets...");
-
-                    // 诊断：列出 assets 根目录所有内容
-                    try {
-                        String[] rootAssets = context.getAssets().list("");
-                        Log.i(TAG, "Assets root has " + (rootAssets != null ? rootAssets.length : 0) + " entries");
-                        if (rootAssets != null) {
-                            for (String name : rootAssets) {
-                                String[] sub = context.getAssets().list(name);
-                                int count = (sub != null) ? sub.length : -1;
-                                Log.i(TAG, "  assets/" + name + (count >= 0 ? " (" + count + " items)" : " (file)"));
-                            }
-                        }
-                    } catch (IOException e) {
-                        Log.w(TAG, "Failed to list assets for diagnostics", e);
+                if (!VoskModelStore.isReady(context)) {
+                    // 还没下载过（或目录不完整 / 版本已更新）：不是错误，交给上层决定是否下载。
+                    // 注意：不写 modelError —— 那是给「真正加载失败」留的，否则刚在设置页
+                    // 下载完模型回来，旧的「未下载」原因会被当成加载失败弹给用户
+                    Log.i(TAG, "Vosk model not installed: " + VoskModelStore.MODEL_ID);
+                    if (listener != null) {
+                        listener.onModelMissing();
                     }
-
-                    boolean copied = copyModelFromAssets(ASSET_MODEL_NAME, modelPath);
-                    if (!copied) {
-                        // 列出实际存在的目录名帮助诊断
-                        StringBuilder found = new StringBuilder();
-                        try {
-                            String[] root = context.getAssets().list("");
-                            if (root != null) {
-                                for (String n : root) {
-                                    String[] sub = context.getAssets().list(n);
-                                    if (sub != null && sub.length > 0 && n.contains("vosk")) {
-                                        found.append(n).append("(").append(sub.length).append(") ");
-                                    }
-                                }
-                            }
-                        } catch (IOException ignored) {}
-
-                        String detail = context.getString(R.string.voice_model_not_found, ASSET_MODEL_NAME);
-                        if (found.length() > 0) {
-                            detail += "\n实际找到: " + found.toString().trim();
-                        } else {
-                            detail += "\nassets 中没有 vosk 相关目录";
-                        }
-                        Log.w(TAG, detail);
-                        modelError = detail;
-                        if (listener != null) {
-                            listener.onModelError(modelError);
-                        }
-                        return;
-                    }
+                    return;
                 }
 
                 // 加载模型
-                model = new Model(modelPath);
+                model = new Model(getModelPath());
                 recognizer = new Recognizer(model, SAMPLE_RATE);
                 modelInitialized = true;
                 modelError = null;
@@ -247,111 +225,20 @@ public class VoskSpeechRecognizer {
                 if (listener != null) {
                     listener.onModelError(modelError);
                 }
+            } finally {
+                modelLoading = false;
             }
         }).start();
     }
 
 
     /**
-     * 获取模型存储路径
-     * 优先使用应用专属外部存储目录
+     * 获取模型存储路径（由 {@link VoskModelStore} 决定：优先应用专属外部存储）
      *
      * @return 模型目录的绝对路径
      */
     private String getModelPath() {
-        File externalDir = context.getExternalFilesDir(null);
-        if (externalDir != null) {
-            return new File(externalDir, MODEL_DIR_NAME).getAbsolutePath();
-        }
-        // 降级到内部存储
-        return new File(context.getFilesDir(), MODEL_DIR_NAME).getAbsolutePath();
-    }
-
-    /**
-     * 从 assets 复制模型到外部存储
-     *
-     * @param assetName  assets 中的模型目录名
-     * @param targetPath 目标路径
-     * @return 是否复制成功
-     */
-    private boolean copyModelFromAssets(String assetName, String targetPath) {
-        try {
-            String[] files = context.getAssets().list(assetName);
-            if (files == null || files.length == 0) {
-                Log.w(TAG, "No model files found in assets: " + assetName);
-                return false;
-            }
-
-            File targetDir = new File(targetPath);
-            if (!targetDir.exists()) {
-                targetDir.mkdirs();
-            }
-
-            copyAssetDir(assetName, targetDir);
-            Log.i(TAG, "Model copied from assets to: " + targetPath);
-            return true;
-
-        } catch (IOException e) {
-            Log.e(TAG, "Failed to copy model from assets", e);
-            return false;
-        }
-    }
-
-    /**
-     * 递归复制 assets 目录
-     */
-    private void copyAssetDir(String assetPath, File targetDir) throws IOException {
-        String[] children = context.getAssets().list(assetPath);
-        if (children == null) {
-            // 是文件
-            copyAssetFile(assetPath, targetDir);
-            return;
-        }
-
-        if (!targetDir.exists()) {
-            targetDir.mkdirs();
-        }
-
-        if (children.length == 0) {
-            // 空目录或文件
-            copyAssetFile(assetPath, targetDir);
-            return;
-        }
-
-        for (String child : children) {
-            String childAssetPath = assetPath + "/" + child;
-            File childTarget = new File(targetDir, child);
-            String[] subChildren = context.getAssets().list(childAssetPath);
-
-            if (subChildren != null && subChildren.length > 0) {
-                // 子目录
-                copyAssetDir(childAssetPath, childTarget);
-            } else {
-                // 文件
-                copyAssetFile(childAssetPath, targetDir);
-            }
-        }
-    }
-
-    /**
-     * 复制单个 asset 文件到目标目录
-     */
-    private void copyAssetFile(String assetPath, File targetDir) throws IOException {
-        String fileName = assetPath.substring(assetPath.lastIndexOf('/') + 1);
-        File targetFile = new File(targetDir, fileName);
-
-        InputStream is = context.getAssets().open(assetPath);
-        FileOutputStream fos = new FileOutputStream(targetFile);
-
-        byte[] buffer = new byte[8192];
-        int bytesRead;
-        while ((bytesRead = is.read(buffer)) != -1) {
-            fos.write(buffer, 0, bytesRead);
-        }
-
-        fos.flush();
-        fos.close();
-        is.close();
+        return VoskModelStore.getModelDir(context).getAbsolutePath();
     }
 
 

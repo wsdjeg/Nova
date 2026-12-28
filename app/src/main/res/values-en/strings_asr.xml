@@ -22,5 +22,28 @@
     <string name="asr_engine_unavailable_suffix">%s (unavailable)</string>
     <string name="voice_asr_engine_fallback">Engine %s set for this session is gone, using the server default instead</string>
     <string name="asr_engine_update_failed">Failed to update speech recognition engine: %s</string>
+
+    <!-- Offline voice model (downloaded on demand, no longer bundled in the APK) -->
+    <string name="offline_model_label">Offline Voice Model</string>
+    <string name="offline_model_hint">The model offline recognition (Vosk) needs is no longer bundled in the APK. It is downloaded on first use (about %1$s) and stays available offline afterwards. Skip it if you only use server recognition.</string>
+    <string name="offline_model_status_missing">Not downloaded</string>
+    <string name="offline_model_status_ready">Ready (%1$s on disk)</string>
+    <string name="offline_model_status_downloading">Downloading %1$d%% (%2$s / %3$s)</string>
+    <string name="offline_model_status_verifying">Verifying…</string>
+    <string name="offline_model_status_extracting">Extracting…</string>
+    <string name="offline_model_status_failed">Download failed: %1$s</string>
+    <string name="offline_model_status_cancelled">Cancelled</string>
+    <string name="offline_model_download">Download</string>
+    <string name="offline_model_retry">Retry</string>
+    <string name="offline_model_delete">Delete</string>
+    <string name="offline_model_delete_confirm">Delete the downloaded offline voice model? Local recognition will need to download it again.</string>
+    <string name="offline_model_deleted">Offline voice model deleted</string>
+    <string name="offline_model_download_failed">Failed to download the offline voice model: %1$s</string>
+    <string name="offline_model_download_confirm_title">Download Offline Voice Model</string>
+    <string name="offline_model_download_confirm_message">Offline recognition needs the Chinese model (about %1$s, Wi-Fi recommended). Once downloaded it works offline from then on.\n\nCancelling falls back to the system speech recognizer for this attempt.</string>
+    <string name="offline_model_download_now">Download</string>
+    <string name="offline_model_download_later">Cancel</string>
+    <string name="offline_model_ready_toast">Offline voice model is ready</string>
+    <string name="offline_model_download_in_progress">Offline voice model is downloading (%1$d%%), recognition starts automatically when it finishes</string>
 </resources>
 

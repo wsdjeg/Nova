@@ -105,6 +105,15 @@ public class ChatVoiceHelper {
     private String voskBaseText = "";
     private android.animation.ObjectAnimator pulseAnimator;
 
+    /** 下载确认对话框已在显示，避免连点重复弹 */
+    private boolean modelDownloadDialogShowing = false;
+
+    /** 下载监听器（下载完成后自动继续本地识别，用完即解绑） */
+    private VoskModelDownloader.Listener modelDownloadListener;
+
+    /** 模型重新加载完成后是否要开始识别（由 initModel 的 onModelReady 消费） */
+    private boolean pendingListenOnReady = false;
+
     public ChatVoiceHelper(AppCompatActivity activity, VoiceCallback callback) {
         this.activity = activity;
         this.callback = callback;
@@ -146,6 +155,22 @@ public class ChatVoiceHelper {
                 @Override
                 public void onModelReady() {
                     Log.i(TAG, "Vosk model ready");
+                    // 下载完成（或删除后重新下载）触发的重载：若用户当初就是想说话，
+                    // 这里接着开始识别，不需要用户再点一次麦克风
+                    if (pendingListenOnReady) {
+                        pendingListenOnReady = false;
+                        activity.runOnUiThread(() -> {
+                            if (isVoskListening) return;
+                            startVoskListening();
+                        });
+                    }
+                }
+
+                @Override
+                public void onModelMissing() {
+                    // 模型还没下载：不是错误。真正的判定在 startLocalVoiceInput 里
+                    // 现读 VoskModelStore.isReady()，这里只记日志
+                    Log.i(TAG, "Vosk model missing (not installed yet)");
                 }
 
                 @Override
@@ -491,7 +516,10 @@ public class ChatVoiceHelper {
     // ==================== 本地回退（Vosk / 系统识别） ====================
 
     /**
-     * 本地识别：Vosk 离线模型可用时直接听，模型未就绪/缺失时走系统识别
+     * 本地识别：Vosk 离线模型可用时直接听；
+     * 模型在磁盘上但识别器还没加载（例如刚在设置页下载完）时重新加载后接上识别；
+     * 模型尚未下载时弹一次下载确认（下载完成后自动接上本次识别）；
+     * 用户取消下载或模型确实不可用时走系统识别
      */
     private void startLocalVoiceInput() {
         if (voskRecognizer != null && voskRecognizer.isModelReady()) {
@@ -499,20 +527,26 @@ public class ChatVoiceHelper {
             return;
         }
 
-        if (voskRecognizer != null && !voskRecognizer.isModelReady()) {
-            if (voskRecognizer.hasModelError()) {
-                String errMsg = voskRecognizer.getModelError();
-                Toast.makeText(activity, errMsg, Toast.LENGTH_LONG).show();
+        // 磁盘上已经有模型但识别器还没加载（在设置页下载完直接返回聊天页就是这种情况）：
+        // 清掉过期标记、重新加载模型，onModelReady 里接着开始识别
+        if (VoskModelStore.isReady(activity)) {
+            if (voskRecognizer != null) {
                 voskRecognizer.clearModelError();
-                Log.w(TAG, "Vosk model error shown to user: " + errMsg);
+                pendingListenOnReady = true;
+                voskRecognizer.initModel();
             } else {
-                Toast.makeText(activity,
-                        activity.getString(R.string.voice_model_loading),
-                        Toast.LENGTH_SHORT).show();
+                startSystemVoiceInput();
             }
             return;
         }
 
+        // 模型还没下载（首次使用 / 被删除）：先问用户是否下载，不再把
+        // 内部诊断信息当成错误 toast 弹出来
+        promptModelDownload();
+    }
+
+    /** 系统语音识别（RecognizerIntent）：模型不可用时的兜底路径 */
+    private void startSystemVoiceInput() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
@@ -528,6 +562,122 @@ public class ChatVoiceHelper {
                     activity.getString(R.string.voice_start_failed, e.getMessage()),
                     Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /**
+     * 弹出「下载离线语音模型」确认框
+     *
+     * 不在移动网络下静默自动下载：必须用户点确认。确认后开始下载，成功后自动
+     * 重新加载模型并接上本次识别；取消则本次改用系统识别，不阻塞用户说话。
+     */
+    private void promptModelDownload() {
+        if (modelDownloadDialogShowing) {
+            return;
+        }
+        if (VoskModelDownloader.isRunning()) {
+            // 已经在下：挂上监听器等它完成，完成后自动接上本次识别
+            bindModelDownloadListener();
+            Toast.makeText(activity,
+                    activity.getString(R.string.offline_model_download_in_progress,
+                            downloadPercent()),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        modelDownloadDialogShowing = true;
+        String size = VoskModelStore.formatSize(VoskModelStore.MODEL_ZIP_BYTES);
+        new androidx.appcompat.app.AlertDialog.Builder(activity)
+                .setTitle(R.string.offline_model_download_confirm_title)
+                .setMessage(activity.getString(
+                        R.string.offline_model_download_confirm_message, size))
+                .setPositiveButton(R.string.offline_model_download_now, (dialog, which) -> {
+                    modelDownloadDialogShowing = false;
+                    startModelDownloadAndListen();
+                })
+                .setNegativeButton(R.string.offline_model_download_later, (dialog, which) -> {
+                    modelDownloadDialogShowing = false;
+                    // 用户不下载：本次走系统识别
+                    startSystemVoiceInput();
+                })
+                .setOnCancelListener(dialog -> {
+                    modelDownloadDialogShowing = false;
+                    startSystemVoiceInput();
+                })
+                .show();
+    }
+
+    /** 开始下载并挂上监听器：完成后重新加载模型并接上本次识别 */
+    private void startModelDownloadAndListen() {
+        bindModelDownloadListener();
+        VoskModelDownloader.download(activity, modelDownloadListener);
+    }
+
+    /** 绑定下载监听器（幂等：已绑过就不重复建） */
+    private void bindModelDownloadListener() {
+        if (modelDownloadListener != null) {
+            return;
+        }
+        modelDownloadListener = new VoskModelDownloader.Listener() {
+            @Override
+            public void onProgress(long downloaded, long total) {
+                // 聊天页不显示进度条，进度只在设置页呈现
+            }
+
+            @Override
+            public void onStateChanged(int state, String error) {
+                activity.runOnUiThread(() -> onModelDownloadState(state, error));
+            }
+        };
+        VoskModelDownloader.addListener(modelDownloadListener);
+    }
+
+    /** 下载状态变化（主线程）：成功则重载模型并接上识别，失败则提示并回退系统识别 */
+    private void onModelDownloadState(int state, String error) {
+        switch (state) {
+            case VoskModelDownloader.STATE_READY:
+                unbindModelDownloadListener();
+                // 重新加载模型（模型字节已落盘），onModelReady 里接上识别
+                pendingListenOnReady = true;
+                if (voskRecognizer != null) {
+                    voskRecognizer.initModel();
+                } else {
+                    pendingListenOnReady = false;
+                    startVoskListening();
+                }
+                break;
+
+            case VoskModelDownloader.STATE_FAILED:
+                unbindModelDownloadListener();
+                Toast.makeText(activity,
+                        activity.getString(R.string.offline_model_download_failed,
+                                error != null ? error : ""),
+                        Toast.LENGTH_LONG).show();
+                startSystemVoiceInput();
+                break;
+
+            case VoskModelDownloader.STATE_CANCELLED:
+                unbindModelDownloadListener();
+                break;
+
+            default:
+                // DOWNLOADING / VERIFYING / EXTRACTING：等最终结果
+                break;
+        }
+    }
+
+    private void unbindModelDownloadListener() {
+        if (modelDownloadListener != null) {
+            VoskModelDownloader.removeListener(modelDownloadListener);
+            modelDownloadListener = null;
+        }
+    }
+
+    /** 当前下载进度百分比（0-100） */
+    private int downloadPercent() {
+        long total = VoskModelStore.MODEL_ZIP_BYTES;
+        if (total <= 0) return 0;
+        long done = VoskModelDownloader.getDownloadedBytes();
+        return (int) Math.min(100, done * 100 / total);
     }
 
     private void startVoskListening() {
@@ -648,6 +798,10 @@ public class ChatVoiceHelper {
     public void destroy() {
         cancelListening();
         stopListeningPulse();
+        // 页面销毁时解绑下载监听器：下载本身是进程级的，会在后台继续，
+        // 但回调不能再打到已经销毁的页面上
+        unbindModelDownloadListener();
+        pendingListenOnReady = false;
         if (voskRecognizer != null) {
             voskRecognizer.destroy();
             voskRecognizer = null;
