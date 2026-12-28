@@ -1,0 +1,686 @@
+package net.wsdjeg.nova.core;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.wsdjeg.nova.Account;
+import net.wsdjeg.nova.Session;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * 会话管理器（纯 Java，基于 {@link KeyValueStore}）
+ *
+ * 原本是 :app 的 SessionManager，逻辑与 Android 无关，只依赖 SharedPreferences
+ * 的键值读写与「当前账号是谁」这一问，因此搬到 core；Android 端的
+ * SessionManager 继承它，只保留 Context 接线。
+ *
+ * 存储的 JSON 字段名、默认值、排序规则全部保持原样，老用户升级后数据不变。
+ *
+ * 注意各端口径一致的两处：
+ * - loadSessions(accountId) 在 accountId 为空时回落到「当前默认账号」；
+ *   没有账号时返回空列表而不是抛异常
+ * - 删除会话 / 删除账号会话 / 清理孤儿会话时，同时清掉该会话的初始化标记与草稿
+ */
+public class SessionStore {
+
+    private static final String KEY_SESSIONS = "sessions";
+    private static final String KEY_CURRENT_SESSION = "current_session";
+    private static final String KEY_INITIALIZED_SESSIONS = "initialized_sessions";
+    private static final String KEY_READ_MESSAGE_COUNTS = "read_message_counts";
+    private static final String KEY_DRAFTS = "drafts";
+
+    private final KeyValueStore store;
+    private final AccountStore accountStore;
+
+    public SessionStore(KeyValueStore store, AccountStore accountStore) {
+        this.store = store;
+        this.accountStore = accountStore;
+    }
+
+    /**
+     * 保存会话列表
+     */
+    public void saveSessions(List<Session> sessions) {
+        JSONArray jsonArray = new JSONArray();
+        for (Session session : sessions) {
+            JSONObject json = new JSONObject();
+            try {
+                json.put("sessionId", session.getSessionId());
+                json.put("accountId", session.getAccountId());
+                json.put("title", session.getTitle());
+                json.put("firstMessage", session.getFirstMessage());
+                json.put("lastMessage", session.getLastMessage());
+                json.put("lastMessageTime", session.getLastMessageTime());
+                json.put("messageCount", session.getMessageCount());
+                json.put("unreadCount", session.getUnreadCount());
+                json.put("provider", session.getProvider());
+                json.put("model", session.getModel());
+                json.put("reasoning_effort", session.getReasoningEffort());
+                json.put("asr_engine", session.getAsrEngine());
+                json.put("cwd", session.getCwd());
+                json.put("in_progress", session.isInProgress());
+                json.put("firstMessageIndex", session.getFirstMessageIndex());
+                json.put("pinned", session.isPinned());
+                json.put("clearedAt", session.getClearedAt());
+                json.put("usageTotalTokens", session.getUsageTotalTokens());
+                json.put("usagePromptTokens", session.getUsagePromptTokens());
+                json.put("usageCompletionTokens", session.getUsageCompletionTokens());
+                json.put("usageCachedTokens", session.getUsageCachedTokens());
+                jsonArray.put(json);
+            } catch (JSONException e) {
+                e.printStackTrace();
+            }
+        }
+        store.putString(KEY_SESSIONS, jsonArray.toString());
+    }
+
+    /**
+     * 加载会话列表，按 sessionId 排序
+     */
+    public List<Session> loadSessions() {
+        List<Session> sessions = new ArrayList<>();
+        String jsonStr = store.getString(KEY_SESSIONS, "");
+
+        if (jsonStr.isEmpty()) {
+            return sessions;
+        }
+
+        try {
+            JSONArray jsonArray = new JSONArray(jsonStr);
+            for (int i = 0; i < jsonArray.length(); i++) {
+                JSONObject json = jsonArray.getJSONObject(i);
+                Session session = new Session(
+                    json.getString("sessionId"),
+                    json.optString("firstMessage", ""),
+                    json.optString("lastMessage", ""),
+                    json.optLong("lastMessageTime", System.currentTimeMillis()),
+                    json.optInt("messageCount", 0)
+                );
+                session.setAccountId(json.optString("accountId", ""));
+                session.setTitle(json.optString("title", ""));
+                session.setUnreadCount(json.optInt("unreadCount", 0));
+                session.setProvider(json.optString("provider", ""));
+                session.setModel(json.optString("model", ""));
+                session.setReasoningEffort(json.optString("reasoning_effort", ""));
+                session.setAsrEngine(json.optString("asr_engine", ""));
+                session.setCwd(json.optString("cwd", ""));
+                session.setInProgress(json.optBoolean("in_progress", false));
+                session.setFirstMessageIndex(json.optInt("firstMessageIndex", 0));
+                session.setPinned(json.optBoolean("pinned", false));
+                session.setClearedAt(json.optLong("clearedAt", 0));
+                session.setUsageTotalTokens(json.optLong("usageTotalTokens", 0));
+                session.setUsagePromptTokens(json.optLong("usagePromptTokens", 0));
+                session.setUsageCompletionTokens(json.optLong("usageCompletionTokens", 0));
+                session.setUsageCachedTokens(json.optLong("usageCachedTokens", 0));
+                // 加载草稿
+                session.setDraft(getDraft(json.getString("sessionId")));
+                sessions.add(session);
+            }
+        } catch (JSONException e) {
+            e.printStackTrace();
+        }
+
+        Collections.sort(sessions, (s1, s2) ->
+            s1.getSessionId().compareTo(s2.getSessionId()));
+
+        return sessions;
+    }
+
+    /**
+     * 加载指定账号的会话列表
+     * @param accountId 账号ID，null 或空字符串表示当前账号
+     */
+    public List<Session> loadSessions(String accountId) {
+        if (accountId == null || accountId.isEmpty()) {
+            if (accountStore == null) {
+                return new ArrayList<>();
+            }
+            Account currentAccount = accountStore.getCurrentAccount();
+            if (currentAccount != null) {
+                accountId = currentAccount.getId();
+            } else {
+                return new ArrayList<>();
+            }
+        }
+
+        List<Session> allSessions = loadSessions();
+        List<Session> accountSessions = new ArrayList<>();
+
+        for (Session session : allSessions) {
+            if (accountId.equals(session.getAccountId())) {
+                accountSessions.add(session);
+            }
+        }
+
+        return accountSessions;
+    }
+
+    /**
+     * 加载所有账号的会话列表（聚合视图）
+     * 排序规则：置顶会话优先，然后按最后消息时间降序
+     */
+    public List<Session> loadAllSessions() {
+        List<Session> sessions = loadSessions();
+        // 先按 pinned 排序（置顶优先），再按最后消息时间降序
+        Collections.sort(sessions, (s1, s2) -> {
+            // 置顶会话优先
+            if (s1.isPinned() != s2.isPinned()) {
+                return s1.isPinned() ? -1 : 1;
+            }
+            // 相同置顶状态下，按最后消息时间降序
+            return Long.compare(s2.getLastMessageTime(), s1.getLastMessageTime());
+        });
+        return sessions;
+    }
+
+    /**
+     * 添加或更新会话
+     */
+    public void addOrUpdateSession(Session newSession) {
+        List<Session> sessions = loadSessions();
+        boolean found = false;
+
+        for (int i = 0; i < sessions.size(); i++) {
+            if (sessions.get(i).getSessionId().equals(newSession.getSessionId())) {
+                sessions.set(i, newSession);
+                found = true;
+                break;
+            }
+        }
+
+        if (!found) {
+            sessions.add(newSession);
+        }
+
+        saveSessions(sessions);
+    }
+
+    /**
+     * 添加或更新会话（指定账号）
+     */
+    public void addOrUpdateSession(Session session, String accountId) {
+        session.setAccountId(accountId);
+        addOrUpdateSession(session);
+    }
+
+    /**
+     * 更新会话信息（来自服务器）
+     */
+    public void updateSession(Session updatedSession) {
+        addOrUpdateSession(updatedSession);
+    }
+
+    /**
+     * 更新会话的消息信息
+     */
+    public void updateMessages(String sessionId, String firstMessage, String lastMessage, int messageCount, long lastMessageTime) {
+        List<Session> sessions = loadSessions();
+
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                if (firstMessage != null && !firstMessage.isEmpty()) {
+                    session.setFirstMessage(firstMessage);
+                }
+                session.setLastMessage(lastMessage);
+                session.setLastMessageTime(lastMessageTime);
+                session.setMessageCount(messageCount);
+                break;
+            }
+        }
+
+        saveSessions(sessions);
+    }
+
+    /**
+     * 更新会话的 firstMessageIndex
+     */
+    public void updateFirstMessageIndex(String sessionId, int firstMessageIndex) {
+        List<Session> sessions = loadSessions();
+
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                session.setFirstMessageIndex(firstMessageIndex);
+                break;
+            }
+        }
+
+        saveSessions(sessions);
+    }
+
+    /**
+     * 增加会话的未读消息数
+     */
+    public void incrementUnreadCount(String sessionId) {
+        List<Session> sessions = loadSessions();
+
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                session.setUnreadCount(session.getUnreadCount() + 1);
+                break;
+            }
+        }
+
+        saveSessions(sessions);
+    }
+
+    /**
+     * 清除会话的未读消息数
+     */
+    public void clearUnreadCount(String sessionId) {
+        List<Session> sessions = loadSessions();
+
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                session.setUnreadCount(0);
+                break;
+            }
+        }
+
+        saveSessions(sessions);
+    }
+
+    /**
+     * 删除会话
+     */
+    public void deleteSession(String sessionId) {
+        List<Session> sessions = loadSessions();
+        List<Session> toRemove = new ArrayList<>();
+
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                toRemove.add(session);
+            }
+        }
+
+        sessions.removeAll(toRemove);
+        saveSessions(sessions);
+        removeInitializedSession(sessionId);
+        clearDraft(sessionId);
+    }
+
+    /**
+     * 删除指定账号的所有会话
+     */
+    public void deleteAccountSessions(String accountId) {
+        List<Session> sessions = loadSessions();
+        List<Session> toRemove = new ArrayList<>();
+
+        for (Session session : sessions) {
+            if (accountId.equals(session.getAccountId())) {
+                toRemove.add(session);
+                removeInitializedSession(session.getSessionId());
+                clearDraft(session.getSessionId());
+            }
+        }
+
+        sessions.removeAll(toRemove);
+        saveSessions(sessions);
+    }
+
+    /**
+     * 清除指定账号的所有本地会话（保留草稿）
+     * 用于连接失败或服务器不可用时清除无效会话，
+     * 服务器恢复后，会话会随刷新自动重新同步
+     * @return 清除的会话数量
+     */
+    public int purgeAccountSessions(String accountId) {
+        List<Session> sessions = loadSessions();
+        List<Session> toRemove = new ArrayList<>();
+
+        for (Session session : sessions) {
+            if (accountId.equals(session.getAccountId())) {
+                toRemove.add(session);
+                removeInitializedSession(session.getSessionId());
+            }
+        }
+
+        if (!toRemove.isEmpty()) {
+            sessions.removeAll(toRemove);
+            saveSessions(sessions);
+        }
+        return toRemove.size();
+    }
+
+    /**
+     * 删除所有不属于有效账号集合的会话（账号已删除时残留的无效会话）
+     * accountId 为空的旧数据不处理（由会话列表归入当前账号）
+     * @param validAccountIds 现存账号 ID 集合
+     * @return 删除的会话数量
+     */
+    public int deleteOrphanSessions(Set<String> validAccountIds) {
+        List<Session> sessions = loadSessions();
+        List<Session> toRemove = new ArrayList<>();
+
+        for (Session session : sessions) {
+            String accountId = session.getAccountId();
+            if (accountId != null && !accountId.isEmpty() && !validAccountIds.contains(accountId)) {
+                toRemove.add(session);
+                removeInitializedSession(session.getSessionId());
+                clearDraft(session.getSessionId());
+            }
+        }
+
+        if (!toRemove.isEmpty()) {
+            sessions.removeAll(toRemove);
+            saveSessions(sessions);
+        }
+        return toRemove.size();
+    }
+
+    /**
+     * 更新会话的 in_progress 状态
+     */
+    public void setSessionInProgress(String sessionId, boolean inProgress) {
+        List<Session> sessions = loadSessions();
+
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                session.setInProgress(inProgress);
+                break;
+            }
+        }
+
+        saveSessions(sessions);
+    }
+
+    /**
+     * 更新会话的置顶状态
+     */
+    public void setSessionPinned(String sessionId, boolean pinned) {
+        List<Session> sessions = loadSessions();
+
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                session.setPinned(pinned);
+                break;
+            }
+        }
+
+        saveSessions(sessions);
+    }
+
+    /**
+     * 保存当前会话 ID
+     */
+    public void saveCurrentSession(String sessionId) {
+        store.putString(KEY_CURRENT_SESSION, sessionId);
+    }
+
+    /**
+     * 获取当前会话 ID
+     */
+    public String getCurrentSession() {
+        return store.getString(KEY_CURRENT_SESSION, "");
+    }
+
+    /**
+     * 检查是否存在会话
+     */
+    public boolean hasCurrentSession() {
+        String session = getCurrentSession();
+        return session != null && !session.isEmpty();
+    }
+
+    /**
+     * 清除当前会话
+     */
+    public void clearCurrentSession() {
+        store.remove(KEY_CURRENT_SESSION);
+    }
+
+    /**
+     * 获取会话数量
+     */
+    public int getSessionCount() {
+        return loadSessions().size();
+    }
+
+    /**
+     * 根据 ID 获取会话
+     */
+    public Session getSession(String sessionId) {
+        List<Session> sessions = loadSessions();
+        for (Session session : sessions) {
+            if (session.getSessionId().equals(sessionId)) {
+                return session;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 获取会话在列表中的索引
+     */
+    public int getSessionIndex(String sessionId, List<Session> sessions) {
+        for (int i = 0; i < sessions.size(); i++) {
+            if (sessions.get(i).getSessionId().equals(sessionId)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // ========== 已初始化会话状态管理 ==========
+
+    /**
+     * 保存已初始化的会话列表
+     */
+    public void saveInitializedSessions(Set<String> initializedSessions) {
+        JSONArray jsonArray = new JSONArray();
+        for (String sessionId : initializedSessions) {
+            jsonArray.put(sessionId);
+        }
+        store.putString(KEY_INITIALIZED_SESSIONS, jsonArray.toString());
+    }
+
+    /**
+     * 加载已初始化的会话列表
+     */
+    public Set<String> loadInitializedSessions() {
+        Set<String> initializedSessions = new HashSet<>();
+        String jsonStr = store.getString(KEY_INITIALIZED_SESSIONS, "");
+
+        if (jsonStr.isEmpty()) {
+            return initializedSessions;
+        }
+
+        try {
+            JSONArray jsonArray = new JSONArray(jsonStr);
+            for (int i = 0; i < jsonArray.length(); i++) {
+                initializedSessions.add(jsonArray.getString(i));
+            }
+        } catch (JSONException e) {
+            e.printStackTrace();
+        }
+
+        return initializedSessions;
+    }
+
+    /**
+     * 添加已初始化的会话
+     */
+    public void addInitializedSession(String sessionId) {
+        Set<String> initializedSessions = loadInitializedSessions();
+        initializedSessions.add(sessionId);
+        saveInitializedSessions(initializedSessions);
+    }
+
+    /**
+     * 移除已初始化的会话
+     */
+    public void removeInitializedSession(String sessionId) {
+        Set<String> initializedSessions = loadInitializedSessions();
+        initializedSessions.remove(sessionId);
+        saveInitializedSessions(initializedSessions);
+    }
+
+    /**
+     * 检查会话是否已初始化
+     */
+    public boolean isSessionInitialized(String sessionId) {
+        return loadInitializedSessions().contains(sessionId);
+    }
+
+    /**
+     * 清除所有已初始化状态
+     */
+    public void clearInitializedSessions() {
+        store.remove(KEY_INITIALIZED_SESSIONS);
+    }
+
+    // ========== 已读消息数管理 ==========
+
+    /**
+     * 保存已读消息数映射
+     */
+    public void saveReadMessageCounts(Map<String, Integer> readCounts) {
+        JSONObject json = new JSONObject();
+        for (Map.Entry<String, Integer> entry : readCounts.entrySet()) {
+            try {
+                json.put(entry.getKey(), entry.getValue());
+            } catch (JSONException e) {
+                e.printStackTrace();
+            }
+        }
+        store.putString(KEY_READ_MESSAGE_COUNTS, json.toString());
+    }
+
+    /**
+     * 加载已读消息数映射
+     */
+    public Map<String, Integer> loadReadMessageCounts() {
+        Map<String, Integer> readCounts = new HashMap<>();
+        String jsonStr = store.getString(KEY_READ_MESSAGE_COUNTS, "");
+
+        if (jsonStr.isEmpty()) {
+            return readCounts;
+        }
+
+        try {
+            JSONObject json = new JSONObject(jsonStr);
+            Iterator<String> keys = json.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                readCounts.put(key, json.getInt(key));
+            }
+        } catch (JSONException e) {
+            e.printStackTrace();
+        }
+
+        return readCounts;
+    }
+
+    /**
+     * 保存单个会话的已读消息数
+     */
+    public void saveReadMessageCount(String sessionId, int count) {
+        Map<String, Integer> readCounts = loadReadMessageCounts();
+        readCounts.put(sessionId, count);
+        saveReadMessageCounts(readCounts);
+    }
+
+    /**
+     * 获取单个会话的已读消息数
+     */
+    public int getReadMessageCount(String sessionId) {
+        Map<String, Integer> readCounts = loadReadMessageCounts();
+        return readCounts.getOrDefault(sessionId, 0);
+    }
+
+    /**
+     * 清除所有已读消息数记录
+     */
+    public void clearReadMessageCounts() {
+        store.remove(KEY_READ_MESSAGE_COUNTS);
+    }
+
+    // ========== 草稿消息管理 ==========
+
+    /**
+     * 保存草稿消息
+     * @param sessionId 会话ID
+     * @param draft 草稿内容
+     */
+    public void saveDraft(String sessionId, String draft) {
+        Map<String, String> drafts = loadDrafts();
+        if (draft != null && !draft.isEmpty()) {
+            drafts.put(sessionId, draft);
+        } else {
+            drafts.remove(sessionId);
+        }
+        saveDrafts(drafts);
+    }
+
+    /**
+     * 获取草稿消息
+     * @param sessionId 会话ID
+     * @return 草稿内容，如果没有则返回空字符串
+     */
+    public String getDraft(String sessionId) {
+        Map<String, String> drafts = loadDrafts();
+        return drafts.getOrDefault(sessionId, "");
+    }
+
+    /**
+     * 清除草稿消息
+     * @param sessionId 会话ID
+     */
+    public void clearDraft(String sessionId) {
+        saveDraft(sessionId, null);
+    }
+
+    /**
+     * 保存草稿映射
+     */
+    private void saveDrafts(Map<String, String> drafts) {
+        JSONObject json = new JSONObject();
+        for (Map.Entry<String, String> entry : drafts.entrySet()) {
+            try {
+                json.put(entry.getKey(), entry.getValue());
+            } catch (JSONException e) {
+                e.printStackTrace();
+            }
+        }
+        store.putString(KEY_DRAFTS, json.toString());
+    }
+
+    /**
+     * 加载草稿映射
+     */
+    private Map<String, String> loadDrafts() {
+        Map<String, String> drafts = new HashMap<>();
+        String jsonStr = store.getString(KEY_DRAFTS, "");
+
+        if (jsonStr.isEmpty()) {
+            return drafts;
+        }
+
+        try {
+            JSONObject json = new JSONObject(jsonStr);
+            Iterator<String> keys = json.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                drafts.put(key, json.getString(key));
+            }
+        } catch (JSONException e) {
+            e.printStackTrace();
+        }
+
+        return drafts;
+    }
+
+    /**
+     * 清除所有草稿
+     */
+    public void clearAllDrafts() {
+        store.remove(KEY_DRAFTS);
+    }
+}
+
