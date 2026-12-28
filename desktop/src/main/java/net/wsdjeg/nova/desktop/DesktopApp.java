@@ -1,5 +1,6 @@
 package net.wsdjeg.nova.desktop;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -62,11 +63,15 @@ public final class DesktopApp extends Application {
     private Stage accountWindow;
     private Stage settingsWindow;
 
+    /** 数据目录（init 里解析一次；图片缓存目录由它派生） */
+    private Path dataDir;
+
     @Override
     public void init() {
         // 数据目录：~/.local/share/Nova（Linux）/ ~/Library/Application Support/Nova（macOS）
         // Windows 用 %APPDATA%\Nova；JavaFX 没有跨平台的应用数据 API，这里自己判定
-        stores = new DesktopStores(dataDir());
+        dataDir = dataDir();
+        stores = new DesktopStores(dataDir);
 
         accountManager = new DesktopAccountManager(stores.accounts);
         sessionStore = new SessionStore(stores.sessions, accountManager);
@@ -324,6 +329,27 @@ public final class DesktopApp extends Application {
 
     SettingsStore settings() {
         return settings;
+    }
+
+    /**
+     * 图片磁盘缓存目录（cache/img_cache）
+     *
+     * 与 core 的 ImageCacheStore 约定一致：键里已经带 baseUrl + sessionId，
+     * 所以不同账号 / 不同会话的同名图片（images/a.png）不会互相覆盖。
+     */
+    File imageCacheDir() {
+        File dir = dataDir.resolve("cache").resolve("img_cache").toFile();
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    /** 主窗口（FileChooser / Alert 的 owner，避免对话框跑到窗口后面） */
+    javafx.stage.Window mainWindow() {
+        return sessionList != null && sessionList.getScene() != null
+                ? sessionList.getScene().getWindow() : null;
     }
 
     private void shutdown() {
