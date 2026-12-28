@@ -8,8 +8,10 @@ import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.ToolBar;
 import javafx.scene.layout.BorderPane;
@@ -31,6 +33,7 @@ import net.wsdjeg.nova.core.SettingsStore;
  * Phase 1 的最小闭环：
  *   - 注册 Platform / Labels / KeyValueStore 接缝（与 Android 端一一对应）
  *   - 左侧会话列表（GET /sessions），右侧聊天面板（GET /messages + SSE + POST /）
+ *   - 会话右键菜单：重命名 / 置顶 / 删除（SessionActions）
  *
  * 数据层全部复用 :core：AccountStore / SessionStore / SettingsStore / ApiClient /
  * ChatStreamHelper，两端只有 UI 层不同。
@@ -44,6 +47,7 @@ public final class DesktopApp extends Application {
     private DesktopAccountManager accountManager;
     private SessionStore sessionStore;
     private SettingsStore settings;
+    private SessionActions sessionActions;
 
     private ApiClient apiClient;
     private Account activeAccount;
@@ -62,6 +66,7 @@ public final class DesktopApp extends Application {
         sessionStore = new SessionStore(stores.sessions, accountManager);
         accountManager.setSessionHook(sessionStore::deleteAccountSessions);
         settings = new SettingsStore(stores.settings);
+        sessionActions = new SessionActions(this);
     }
 
     private static Path dataDir() {
@@ -101,7 +106,13 @@ public final class DesktopApp extends Application {
         root.setBottom(statusLabel);
         BorderPane.setMargin(statusLabel, new Insets(4, 8, 4, 8));
 
-        sessionList.setCellFactory(list -> new SessionListCell(accountManager, settings));
+        sessionList.setCellFactory(list -> {
+            SessionListCell cell = new SessionListCell(accountManager, settings);
+            // 右键菜单挂在单元格上：菜单操作的是这一格自己的会话，
+            // 不依赖「右键有没有先选中这一行」这种 ListView 自身不保证的行为
+            cell.setContextMenu(buildSessionMenu(cell));
+            return cell;
+        });
         sessionList.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) -> {
             if (sel != null) {
                 chatPane.openSession(sel);
@@ -115,6 +126,20 @@ public final class DesktopApp extends Application {
         stage.show();
 
         refreshSessions();
+    }
+
+    /** 会话右键菜单：重命名 / 置顶 / 删除 */
+    private ContextMenu buildSessionMenu(SessionListCell cell) {
+        MenuItem rename = new MenuItem("重命名…");
+        rename.setOnAction(e -> sessionActions.rename(cell.getItem()));
+
+        MenuItem pin = new MenuItem("切换置顶");
+        pin.setOnAction(e -> sessionActions.togglePin(cell.getItem()));
+
+        MenuItem delete = new MenuItem("删除…");
+        delete.setOnAction(e -> sessionActions.delete(cell.getItem()));
+
+        return new ContextMenu(rename, pin, delete);
     }
 
     private ToolBar buildToolBar() {
