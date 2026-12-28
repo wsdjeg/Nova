@@ -2,7 +2,9 @@ package net.wsdjeg.nova.desktop;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -20,6 +22,7 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import net.wsdjeg.nova.ApiClient;
@@ -27,8 +30,10 @@ import net.wsdjeg.nova.ChatMessage;
 import net.wsdjeg.nova.ChatStreamHelper;
 import net.wsdjeg.nova.ImageRef;
 import net.wsdjeg.nova.Message;
+import net.wsdjeg.nova.MessageUsage;
 import net.wsdjeg.nova.Session;
 import net.wsdjeg.nova.TimeUtils;
+import net.wsdjeg.nova.ToolCall;
 
 /**
  * 聊天面板（JavaFX）
@@ -52,12 +57,24 @@ import net.wsdjeg.nova.TimeUtils;
  * path 累积成待发送附件 -> 发送时带 images: [{path}]」。
  * 气泡里的缩略图走 GET /session/:id/file（DesktopImageLoader，共用 core 的
  * ImageCacheStore 缓存规则），失败时保留文件名标签 —— 绝不出现空白框。
+ *
+ * 可见项拆分（与 Android 的 MessageAdapter#visibleItems 同构）：
+ * 一条 assistant 消息会拆成「思考卡片 / 正文气泡 / 各 tool_call 卡片 / 每轮用量
+ * 徽章」多个可见项；相邻可见项间隔超过 5 分钟时插入时间分隔条。
+ * 折叠状态保存在本类字段里（按稳定 key），因此 SSE 刷新与历史重载都不会丢。
  */
 final class ChatPane extends BorderPane {
+
+    /** 相邻可见项间隔超过这个值就插入时间分隔条（与 Android 一致：5 分钟） */
+    private static final long TIME_SEPARATOR_GAP_MS = 5L * 60 * 1000;
+
+    /** 思考卡片折叠时显示的行数（与 Android 的 COLLAPSED_REASONING_LINES 一致） */
+    private static final int COLLAPSED_REASONING_LINES = 2;
 
     private final DesktopApp app;
 
     private final VBox messagesBox = new VBox(8);
+    private final ScrollPane scrollPane;
     private final TextArea input = new TextArea();
     private final Button sendButton = new Button("发送");
     private final Button stopButton = new Button("停止");
@@ -69,6 +86,14 @@ final class ChatPane extends BorderPane {
     private final List<Message> messages = new ArrayList<>();
     /** 待发送图片：value 来自上传接口返回的 path（绝不自己编） */
     private final List<ImageRef> pendingImages = new ArrayList<>();
+
+    /**
+     * 折叠状态（按稳定 key）。SSE 每 80ms 就会重建一次视图，
+     * 折叠状态若放在节点上会随之丢失 —— 与 Android 的 expandedReasoning /
+     * expandedToolCalls 同一个理由。
+     */
+    private final Set<String> expandedReasoning = new HashSet<>();
+    private final Set<String> expandedToolCalls = new HashSet<>();
 
     private String sessionId;
     private ApiClient apiClient;
@@ -89,9 +114,9 @@ final class ChatPane extends BorderPane {
         setPadding(new Insets(8));
 
         messagesBox.setPadding(new Insets(8));
-        ScrollPane scroll = new ScrollPane(messagesBox);
-        scroll.setFitToWidth(true);
-        setCenter(scroll);
+        scrollPane = new ScrollPane(messagesBox);
+        scrollPane.setFitToWidth(true);
+        setCenter(scrollPane);
 
         input.setPromptText("输入消息，Ctrl+Enter 发送");
         input.setPrefRowCount(3);
@@ -437,17 +462,387 @@ final class ChatPane extends BorderPane {
         });
     }
 
+    // ==================== 可见项拆分 ====================
+
+    /** 时间分隔条（独立可见项，不属于任何一条消息） */
+    private static final class TimeSeparatorItem {
+        final long timestamp;
+
+        TimeSeparatorItem(long timestamp) {
+            this.timestamp = timestamp;
+        }
+
+        String getDisplayText() {
+            return TimeUtils.formatTimelineTime(timestamp);
+        }
+
+        String stableKey() {
+            return "ts:" + timestamp;
+        }
+    }
+
+    /** 思考过程卡片（reasoning_content） */
+    private static final class ReasoningItem {
+        final Message parent;
+
+        ReasoningItem(Message parent) {
+            this.parent = parent;
+        }
+
+        String stableKey() {
+            if (parent.isStreaming()) {
+                return "stream:" + parent.getStreamKey() + ":reasoning";
+            }
+            if (parent.getServerIndex() > 0) {
+                return "msg:" + parent.getServerIndex() + ":reasoning";
+            }
+            int hash = parent.getReasoningContent() != null
+                    ? parent.getReasoningContent().hashCode() : 0;
+            return "reasoning:" + parent.getCreated() + ":" + hash;
+        }
+
+        /**
+         * 是否仍处于「模型正在思考」：流式中、尚未定稿、且还没有正文。
+         *
+         * 定稿（streamSettled）同样算思考结束 —— 否则冻结尾部项的整个
+         * PERSIST_GRACE_MS 窗口里标题都停在「思考中…」。
+         */
+        boolean isThinking() {
+            if (!parent.isStreaming() || parent.isStreamSettled()) {
+                return false;
+            }
+            String content = parent.getContent();
+            return content == null || content.trim().isEmpty();
+        }
+    }
+
+    /** 工具调用卡片 */
+    private static final class ToolCallItem {
+        final Message parent;
+        final ToolCall call;
+        final int index;
+
+        ToolCallItem(Message parent, ToolCall call, int index) {
+            this.parent = parent;
+            this.call = call;
+            this.index = index;
+        }
+
+        String getToolName() {
+            return call.function != null && call.function.name != null
+                    ? call.function.name : "";
+        }
+
+        String getArguments() {
+            return call.function != null ? call.function.arguments : "";
+        }
+
+        String stableKey() {
+            if (parent.isStreaming()) {
+                return "stream:" + parent.getStreamKey() + ":tool:" + index;
+            }
+            if (parent.getServerIndex() > 0) {
+                return "msg:" + parent.getServerIndex() + ":tool:" + index;
+            }
+            return "tool:" + parent.getCreated() + ":" + index;
+        }
+    }
+
+    /** 每轮 token 用量徽章 */
+    private static final class RoundUsageItem {
+        final Message parent;
+
+        RoundUsageItem(Message parent) {
+            this.parent = parent;
+        }
+
+        MessageUsage getUsage() {
+            return parent.getUsage();
+        }
+
+        String stableKey() {
+            if (parent.getServerIndex() > 0) {
+                return "msg:" + parent.getServerIndex() + ":usage";
+            }
+            int hash = parent.getContent() != null ? parent.getContent().hashCode() : 0;
+            return "usage:" + parent.getCreated() + ":" + hash;
+        }
+    }
+
+    /**
+     * 把一条消息拆成可见项（与 Android MessageAdapter#appendMessageItems 同规则）
+     *
+     * @return 本条消息最后一项的时间戳，供下一条判断是否要插时间分隔条
+     */
+    private long appendMessageItems(List<Object> out, Message msg, long lastItemTs) {
+        if (msg.isToolMessage()) {
+            lastItemTs = maybeInsertSeparator(out, msg.getTimestamp(), lastItemTs);
+            out.add(msg);
+            return lastItemTs;
+        }
+
+        // assistant 的思考过程：独立卡片，排在正文之前
+        if (msg.isAssistant() && msg.hasReasoning()) {
+            lastItemTs = maybeInsertSeparator(out, msg.getTimestamp(), lastItemTs);
+            out.add(new ReasoningItem(msg));
+        }
+
+        if (msg.isAssistant() && msg.hasToolCalls()) {
+            if (msg.getContent() != null && !msg.getContent().trim().isEmpty()) {
+                lastItemTs = maybeInsertSeparator(out, msg.getTimestamp(), lastItemTs);
+                out.add(msg);
+            }
+            List<ToolCall> toolCalls = msg.getToolCalls();
+            for (int i = 0; i < toolCalls.size(); i++) {
+                ToolCallItem item = new ToolCallItem(msg, toolCalls.get(i), i);
+                lastItemTs = maybeInsertSeparator(out, msg.getCreated() * 1000, lastItemTs);
+                out.add(item);
+            }
+            // 该轮请求的用量徽章固定跟在 tool_call 之后，
+            // 否则带工具的轮次永远看不到 ↑输入 ↓输出 ⚡缓存命中率
+            if (msg.getUsage() != null) {
+                lastItemTs = maybeInsertSeparator(out, msg.getTimestamp(), lastItemTs);
+                out.add(new RoundUsageItem(msg));
+            }
+            return lastItemTs;
+        }
+
+        // assistant 正文为空时（纯思考阶段）不画空气泡；
+        // 但带 images 的消息必须保留 —— 图片就是它的全部可见内容
+        if (msg.isAssistant()
+                && (msg.getContent() == null || msg.getContent().trim().isEmpty())
+                && !msg.hasImages()) {
+            return lastItemTs;
+        }
+
+        lastItemTs = maybeInsertSeparator(out, msg.getTimestamp(), lastItemTs);
+        out.add(msg);
+        return lastItemTs;
+    }
+
+    private long maybeInsertSeparator(List<Object> out, long ts, long lastItemTs) {
+        if (ts <= 0) {
+            return lastItemTs;
+        }
+        boolean isFirst = lastItemTs == Long.MIN_VALUE;
+        if (isFirst || ts - lastItemTs > TIME_SEPARATOR_GAP_MS) {
+            out.add(new TimeSeparatorItem(ts));
+        }
+        return ts;
+    }
+
     // ==================== 渲染 ====================
 
-    /** 重建消息区：历史消息 + 流式尾部项 */
+    /** 重建消息区：历史消息 + 流式尾部项（内部按可见项展开） */
     private void renderMessages() {
-        messagesBox.getChildren().clear();
+        double scroll = scrollPane.getVvalue();
+
+        List<Object> items = new ArrayList<>();
+        long lastTs = Long.MIN_VALUE;
         for (Message msg : messages) {
-            messagesBox.getChildren().add(buildBubble(msg));
+            lastTs = appendMessageItems(items, msg, lastTs);
         }
         if (streamingMessage != null) {
-            messagesBox.getChildren().add(buildBubble(streamingMessage));
+            appendMessageItems(items, streamingMessage, lastTs);
         }
+
+        messagesBox.getChildren().clear();
+        for (Object item : items) {
+            Node node = buildItem(item);
+            if (node != null) {
+                messagesBox.getChildren().add(node);
+            }
+        }
+        // 重建子节点会把滚动位置顶回顶部，这里恢复一次
+        scrollPane.setVvalue(scroll);
+    }
+
+    private Node buildItem(Object item) {
+        if (item instanceof TimeSeparatorItem) {
+            return buildTimeSeparator((TimeSeparatorItem) item);
+        }
+        if (item instanceof ReasoningItem) {
+            return buildReasoningCard((ReasoningItem) item);
+        }
+        if (item instanceof ToolCallItem) {
+            return buildToolCallCard((ToolCallItem) item);
+        }
+        if (item instanceof RoundUsageItem) {
+            return buildUsageBadge((RoundUsageItem) item);
+        }
+        if (item instanceof Message) {
+            return buildBubble((Message) item);
+        }
+        return null;
+    }
+
+    /** 时间分隔条：居中的浅色小字 */
+    private Node buildTimeSeparator(TimeSeparatorItem item) {
+        Label label = new Label(item.getDisplayText());
+        label.setStyle("-fx-text-fill: #AAAAAA; -fx-font-size: 10px;");
+        HBox row = new HBox(label);
+        row.setAlignment(Pos.CENTER);
+        row.setPadding(new Insets(4, 0, 4, 0));
+        return row;
+    }
+
+    /**
+     * 思考卡片：标题 + 正文 + 展开/收起
+     *
+     * 折叠用「截断预览」实现（Label 没有 maxLines，桌面端也不必为两行去套
+     * 自绘剪裁区域）：折叠态只显示前 N 行 + 省略号，展开态显示全文。
+     * 切换是原地改文本，不触发整个列表重建，滚动位置因此不会跳。
+     */
+    private Node buildReasoningCard(ReasoningItem item) {
+        final String key = item.stableKey();
+        final String reasoning = item.parent.getReasoningContent() != null
+                ? item.parent.getReasoningContent() : "";
+        final boolean expanded = expandedReasoning.contains(key);
+
+        Label title = new Label(item.isThinking() ? "思考中…" : "思考过程");
+        title.setStyle("-fx-text-fill: #888888; -fx-font-size: 11px; -fx-font-weight: bold;");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        final Label hint = new Label(expanded ? "收起" : "展开");
+        hint.setStyle("-fx-text-fill: #7A7A7A; -fx-font-size: 11px; -fx-cursor: hand;");
+
+        HBox header = new HBox(6, title, spacer, hint);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        final Label body = new Label(expanded ? reasoning : foldPreview(reasoning));
+        body.setWrapText(true);
+        body.setStyle("-fx-text-fill: #888888; -fx-font-size: 11px;");
+
+        Runnable toggle = () -> {
+            if (expandedReasoning.contains(key)) {
+                expandedReasoning.remove(key);
+            } else {
+                expandedReasoning.add(key);
+            }
+            boolean nowExpanded = expandedReasoning.contains(key);
+            body.setText(nowExpanded ? reasoning : foldPreview(reasoning));
+            hint.setText(nowExpanded ? "收起" : "展开");
+        };
+        hint.setOnMouseClicked(e -> toggle.run());
+        header.setOnMouseClicked(e -> toggle.run());
+
+        VBox card = new VBox(4, header, body);
+        card.setStyle("-fx-background-color: #F7F7F7; -fx-background-radius: 4;"
+                + " -fx-padding: 6;");
+        return card;
+    }
+
+    /** 折叠预览：取前 N 行，并裁掉过长的单行 */
+    private static String foldPreview(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String[] lines = text.split("\n", -1);
+        StringBuilder sb = new StringBuilder();
+        int taken = 0;
+        for (int i = 0; i < lines.length && taken < COLLAPSED_REASONING_LINES; i++) {
+            if (lines[i].trim().isEmpty() && taken == 0) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(lines[i]);
+            taken++;
+        }
+        String preview = sb.length() > 0 ? sb.toString() : text;
+        boolean truncated = taken < lines.length || preview.length() < text.length();
+        if (preview.length() > 160) {
+            preview = preview.substring(0, 160);
+            truncated = true;
+        }
+        return truncated ? preview + " …" : preview;
+    }
+
+    /** 工具调用卡片：名称 + 参数，可展开/收起 */
+    private Node buildToolCallCard(ToolCallItem item) {
+        final String key = item.stableKey();
+        final String args = item.getArguments() != null ? item.getArguments() : "";
+        final boolean expanded = expandedToolCalls.contains(key);
+
+        Label name = new Label("→ " + item.getToolName());
+        name.setStyle("-fx-text-fill: #1565C0; -fx-font-weight: bold; -fx-font-size: 11px;");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        final Label hint = new Label(args.isEmpty() ? "" : (expanded ? "收起" : "展开"));
+        hint.setStyle("-fx-text-fill: #7A7A7A; -fx-font-size: 11px; -fx-cursor: hand;");
+
+        HBox header = new HBox(6, name, spacer, hint);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        final Label body = new Label(expanded ? args : singleLinePreview(args));
+        body.setWrapText(true);
+        body.setStyle("-fx-font-family: monospace; -fx-font-size: 11px;"
+                + " -fx-text-fill: #333333;");
+        body.setVisible(!args.isEmpty());
+        body.setManaged(!args.isEmpty());
+
+        if (!args.isEmpty()) {
+            Runnable toggle = () -> {
+                if (expandedToolCalls.contains(key)) {
+                    expandedToolCalls.remove(key);
+                } else {
+                    expandedToolCalls.add(key);
+                }
+                boolean nowExpanded = expandedToolCalls.contains(key);
+                body.setText(nowExpanded ? args : singleLinePreview(args));
+                hint.setText(nowExpanded ? "收起" : "展开");
+            };
+            hint.setOnMouseClicked(e -> toggle.run());
+            header.setOnMouseClicked(e -> toggle.run());
+        }
+
+        VBox card = new VBox(4, header, body);
+        card.setStyle("-fx-background-color: #EFEFEF; -fx-background-radius: 4;"
+                + " -fx-padding: 6;");
+        return card;
+    }
+
+    private static String singleLinePreview(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String oneLine = text.replace('\n', ' ').replace('\r', ' ');
+        return oneLine.length() > 72 ? oneLine.substring(0, 72) + " …" : oneLine;
+    }
+
+    /** 每轮 token 用量徽章：↑输入 ↓输出 ⚡命中率（与 Android formatUsageBadge 一致） */
+    private Node buildUsageBadge(RoundUsageItem item) {
+        MessageUsage usage = item.getUsage();
+        if (usage == null || !usage.hasUsage()) {
+            return null;
+        }
+        Label badge = new Label(formatUsageBadge(usage));
+        badge.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;"
+                + " -fx-background-color: #F3F3F3; -fx-background-radius: 3;"
+                + " -fx-padding: 1 5 1 5;");
+        HBox row = new HBox(badge);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    /**
+     * 格式化 token 用量徽标
+     * 紧凑符号格式：↑输入 ↓输出，有缓存命中时追加 ⚡命中率
+     */
+    private static String formatUsageBadge(MessageUsage usage) {
+        StringBuilder sb = new StringBuilder("↑");
+        sb.append(Session.formatTokens(usage.promptTokens));
+        sb.append(" ↓").append(Session.formatTokens(usage.completionTokens));
+        int cachePct = usage.cacheHitPercent();
+        if (cachePct > 0) {
+            sb.append(" ⚡").append(cachePct).append("%");
+        }
+        return sb.toString();
     }
 
     private VBox buildBubble(Message msg) {
@@ -466,14 +861,13 @@ final class ChatPane extends BorderPane {
             header = "AI";
         }
 
-        HBox head = new HBox(8, buildHeaderLabel(header));
+        Label headerLabel = new Label(header);
+        headerLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #666666;");
+
+        HBox head = new HBox(8, headerLabel);
         head.setAlignment(Pos.CENTER_LEFT);
-        if (msg.getCreated() > 0) {
-            Label time = new Label(TimeUtils.formatTime(msg.getTimestamp()));
-            time.setStyle("-fx-text-fill: #AAAAAA; -fx-font-size: 10px;");
-            head.getChildren().add(time);
-        }
-        // 消息操作：复制正文（有内容时才有意义，但按钮始终占位以免行高跳动）
+
+        // 复制：正文为空（纯图片 / 纯工具轮次）时按钮置灰但仍在原地，行高不跳
         Button copy = new Button("复制");
         copy.setStyle("-fx-background-color: transparent; -fx-text-fill: #999999;"
                 + " -fx-font-size: 10px; -fx-padding: 0 4 0 4;");
@@ -482,15 +876,6 @@ final class ChatPane extends BorderPane {
         copy.setOnAction(e -> copyToClipboard(msg.getContent()));
         head.getChildren().add(copy);
         box.getChildren().add(head);
-
-        // 思考过程（reasoning_content）单独一段显示
-        if (msg.getReasoningContent() != null && !msg.getReasoningContent().isEmpty()) {
-            Label reasoning = new Label(msg.getReasoningContent());
-            reasoning.setWrapText(true);
-            reasoning.setStyle("-fx-text-fill: #888888; -fx-font-style: italic;"
-                    + " -fx-background-color: #F5F5F5; -fx-padding: 6;");
-            box.getChildren().add(reasoning);
-        }
 
         // 气泡图片：缩略图 + 文件名标签（失败时只剩标签，绝不空白）
         if (msg.hasImages()) {
@@ -508,30 +893,10 @@ final class ChatPane extends BorderPane {
             box.getChildren().add(body);
         }
 
-        // 工具调用
-        if (msg.hasToolCalls()) {
-            for (int i = 0; i < msg.getToolCalls().size(); i++) {
-                net.wsdjeg.nova.ToolCall call = msg.getToolCalls().get(i);
-                String name = call.function != null ? call.function.name : "";
-                String args = call.function != null ? call.function.arguments : "";
-                Label tool = new Label("→ " + name + " " + (args != null ? args : ""));
-                tool.setWrapText(true);
-                tool.setStyle("-fx-text-fill: #333333; -fx-background-color: #EFEFEF;"
-                        + " -fx-padding: 6;");
-                box.getChildren().add(tool);
-            }
-        }
-
-        // 每轮 token 用量徽章
-        if (msg.getUsage() != null && msg.getUsage().hasUsage()) {
-            StringBuilder sb = new StringBuilder();
-            sb.append(Session.formatTokens(msg.getUsage().totalTokens))
-                    .append(" tok");
-            int hit = msg.getUsage().cacheHitPercent();
-            if (hit > 0) {
-                sb.append(" · ⚡ ").append(hit).append("%");
-            }
-            Label usage = new Label(sb.toString());
+        // 没有 tool_calls 的消息：用量徽章直接跟在气泡里
+        // （带 tool_calls 的轮次由 RoundUsageItem 单独渲染，避免重复）
+        if (!msg.hasToolCalls() && msg.getUsage() != null && msg.getUsage().hasUsage()) {
+            Label usage = new Label(formatUsageBadge(msg.getUsage()));
             usage.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;"
                     + " -fx-background-color: #F3F3F3; -fx-background-radius: 3;"
                     + " -fx-padding: 1 5 1 5;");
@@ -545,12 +910,6 @@ final class ChatPane extends BorderPane {
         }
 
         return box;
-    }
-
-    private Label buildHeaderLabel(String header) {
-        Label headerLabel = new Label(header);
-        headerLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #666666;");
-        return headerLabel;
     }
 
     /**
