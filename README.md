@@ -1,61 +1,68 @@
+<div align="center">
+
 # Nova
 
-Nova is the Android client for [chat.nvim](https://nvim.chat),
-the Neovim AI chat plugin.
-It connects to a chat.nvim HTTP Server and lets you continue
-your AI conversations on the go - manage sessions, send messages,
-browse tool-call results, upload images, share content, and more,
-all from your phone.
+**Your AI conversations, everywhere.**
 
-> Nova does **not** talk to LLM APIs directly.
-> A running chat.nvim HTTP Server is required as the backend.
+An Android client for [chat.nvim](https://nvim.chat), the Neovim AI chat plugin.
+Continue your AI sessions away from the keyboard.
 
-![Platform](https://img.shields.io/badge/Platform-Android-green.svg)
-![API](https://img.shields.io/badge/API-24%2B-brightgreen.svg)
-![Java](https://img.shields.io/badge/Language-Java-orange.svg)
+[![Platform](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
+[![API](https://img.shields.io/badge/API-24%2B-brightgreen.svg)](https://developer.android.com/about/versions/nougat)
+[![Language](https://img.shields.io/badge/Language-Java-orange.svg)](https://www.java.com)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+
 [![Build & Release](https://github.com/wsdjeg/Nova/actions/workflows/release.yml/badge.svg)](https://github.com/wsdjeg/Nova/actions/workflows/release.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/wsdjeg/Nova)](https://github.com/wsdjeg/Nova/releases)
 [![GitHub Issues or Pull Requests](https://img.shields.io/github/issues/wsdjeg/Nova)](https://github.com/wsdjeg/Nova/issues)
-[![GitHub License](https://img.shields.io/github/license/wsdjeg/Nova)](LICENSE)
 
-<div align="center">
+<br />
 
-<table align="center">
-  <tr>
-    <th width="20%">Session List</th>
-    <th width="20%">Chat</th>
-    <th width="20%">Account List</th>
-    <th width="20%">Edit Account</th>
-    <th width="20%">About</th>
-  </tr>
-  <tr>
-    <td width="20%" align="center"><img alt="session list" src="https://github.com/user-attachments/assets/71b50d8a-8d85-498e-a966-b324c5bd0b80" /></td>
-    <td width="20%" align="center"><img alt="chat" src="https://github.com/user-attachments/assets/b05b7ddd-434c-4d7e-9c5f-4b1bb8e96f90" /></td>
-    <td width="20%" align="center"><img alt="account list" src="https://github.com/user-attachments/assets/102dd9a0-ae93-45c5-88d6-32d716dc35ff" /></td>
-    <td width="20%" align="center"><img alt="edit account" src="https://github.com/user-attachments/assets/a4f10477-b6eb-40c2-9ced-e2c298b8e69d" /></td>
-    <td width="20%" align="center"><img alt="about" src="https://github.com/user-attachments/assets/422d42b7-6ed5-4f51-86f3-bb612a04999a" /></td>
-  </tr>
-</table>
+<img src="https://github.com/user-attachments/assets/b05b7ddd-434c-4d7e-9c5f-4b1bb8e96f90" alt="Nova chat screen" width="300" />
 
 </div>
 
+> **Nova never talks to an LLM API.** It is a pure client: a running
+> [chat.nvim](https://github.com/wsdjeg/chat.nvim) HTTP Server is the backend and
+> owns the providers, the API keys, the tools and the MCP servers.
+
 <!-- vim-markdown-toc GFM -->
 
-- [Features](#features)
+- [Screenshots](#screenshots)
+- [Why Nova?](#why-nova)
+    - [AI Chat Experience](#ai-chat-experience)
+    - [Session Management](#session-management)
+    - [Multi-account Management](#multi-account-management)
+    - [Voice Input](#voice-input)
+    - [Images & Sharing](#images--sharing)
+    - [Integrations](#integrations)
+    - [Usage & Monitoring](#usage--monitoring)
+- [Architecture](#architecture)
 - [Quick Start](#quick-start)
-- [Configuration](#configuration)
+    - [Requirements](#requirements)
+    - [Configure the chat.nvim HTTP Server](#configure-the-chatnvim-http-server)
+    - [Install Nova](#install-nova)
+    - [Connect to chat.nvim](#connect-to-chatnvim)
 - [Usage](#usage)
-    - [Account management](#account-management)
-    - [Session management](#session-management)
+    - [Accounts](#accounts)
+    - [Sessions](#sessions)
+    - [Reasoning effort](#reasoning-effort)
+    - [ASR engine](#asr-engine)
+    - [Quota & Balance](#quota--balance)
     - [Session trash](#session-trash)
     - [Chat](#chat)
+    - [Chat toolbar session info](#chat-toolbar-session-info)
+    - [Message actions & skills popup](#message-actions--skills-popup)
+    - [Thinking process](#thinking-process)
+    - [Streaming replies](#streaming-replies)
     - [Usage stats](#usage-stats)
     - [Image upload](#image-upload)
     - [Share](#share)
-    - [Voice input](#voice-input)
+    - [Voice input](#voice-input-1)
     - [WeChat login](#wechat-login)
     - [Lark login](#lark-login)
     - [App settings](#app-settings)
+- [Build from source](#build-from-source)
 - [Tech stack](#tech-stack)
 - [Contributing](#contributing)
 - [Feedback](#feedback)
@@ -64,116 +71,205 @@ all from your phone.
 
 <!-- vim-markdown-toc -->
 
+## Screenshots
+
+The chat screen is shown above. The rest of the app:
+
+<table align="center">
+  <tr>
+    <th align="center" width="50%">Session List</th>
+    <th align="center" width="50%">Account List</th>
+  </tr>
+  <tr>
+    <td align="center"><img alt="session list" src="https://github.com/user-attachments/assets/71b50d8a-8d85-498e-a966-b324c5bd0b80" /></td>
+    <td align="center"><img alt="account list" src="https://github.com/user-attachments/assets/102dd9a0-ae93-45c5-88d6-32d716dc35ff" /></td>
+  </tr>
+</table>
+
+<table align="center">
+  <tr>
+    <th align="center" width="50%">Edit Account</th>
+    <th align="center" width="50%">About</th>
+  </tr>
+  <tr>
+    <td align="center"><img alt="edit account" src="https://github.com/user-attachments/assets/a4f10477-b6eb-40c2-9ced-e2c298b8e69d" width="70%" /></td>
+    <td align="center"><img alt="about" src="https://github.com/user-attachments/assets/422d42b7-6ed5-4f51-86f3-bb612a04999a" width="70%" /></td>
+  </tr>
+</table>
+
+## Why Nova?
+
+- **Your chats live in Neovim, not on your phone.** Nova is a remote control for
+  the sessions your chat.nvim server already keeps - the same history, the same
+  context, the same tools.
+- **No API keys on the device.** Provider credentials stay on the server; Nova
+  only stores the server URL and its `X-API-Key`.
+- **Full fidelity, not a chat toy.** Reasoning cards, tool-call cards, Markdown
+  with syntax highlighting, per-request token usage and cache-hit ratios - the
+  parts of an AI session that usually get lost on mobile.
+- **Multiple servers in one app.** Home, laptop, work laptop: every chat.nvim
+  instance is an account with its own color tag, health badge and meters.
+- **Works offline-ish.** Voice input falls back to on-device Vosk when the server
+  has no `/asr`; images and history are cached locally.
+
 ## Features
 
-- Multi-account management with per-account color tags (unified five-color palette) and connection testing
-- Account rows with a color bar, "current" badge, live connection status badge (unknown / checking / connected / error), last-used time, and three inline actions (set current / edit / delete)
-- Account import / export in JSON for easy migration across devices
-- Session list with search, pin/unpin, swipe actions, and live session count
-- Session trash - deleted sessions land in the server-side recycle bin; browse it across all accounts, restore a snapshot, or purge it permanently
-- Session settings - edit title, provider, model, cwd, bridge integrations, upload directory, per-session reasoning effort and ASR engine on the fly
-- Provider display names - `GET /providers` may expose a `display_name` per provider; the session list, the chat toolbar and the Provider spinner render it while the module name stays the value used by every request
-- Per-session reasoning effort (`low` / `medium` / `high`, or Default to fall back to the provider's own setting), applied to the next request
-- Per-session speech-recognition engine - `GET /asr` lists the engines the server has installed (only when it reports `engine_override: true`) and `PUT /session/:id/asr` stores the choice; "Follow server default" leaves the request without `?engine=`
-- Account meters display - provider-reported rolling-window quota meters (e.g. 5h / 7d / 1m) and/or a pay-as-you-go account balance (e.g. `¥110.00` with granted / topped-up detail), with a manual refresh and a snapshot age hint, independent from Nova's own token usage numbers
-- Automatic model selection - choosing a provider without a model lets the server pick that provider's first available model, so a session can be configured even while the model list is still loading
-- Session-level token usage shown in the session list and session settings; the chat toolbar keeps it in the collapsible detail block (compact k/M units, plus cache hit ratio)
-- Collapsible chat toolbar session info - the toolbar shows **only the title** by default; tapping the title row expands provider · model, cwd and token usage, tapping anywhere else collapses it again (no chevron)
-- Per-request token usage badge after each assistant reply (`↑in ↓out ⚡cache%`), including rounds that used tool calls
-- Usage stats viewer - server-side totals grouped by provider / model, filterable by time window (all / 24h / 7d / 30d) and by provider / model, with a cache hit ratio per entry
-- Paginated history loading with DiffUtil incremental updates
-- In-session message search - toolbar search box with keyword matching and prev/next jump navigation between matches
-- Jump-to-previous-user-message FAB above the scroll-to-bottom FAB (keeps loading older pages when the loaded range has no user message yet)
-- Stop and retry AI generation at any time
-- Tool-call and tool-result message cards with collapsible JSON (collapsed view shows one line; expanded height adapts to content, compact 3dp padding and 1.2x line spacing)
-- Thinking process card for reasoning models (`reasoning_content`) - parsed from stored messages and SSE deltas, rendered as its own card above the answer with a 2-line collapsed view, Markdown styling shared with AI answers, whole-header-row tap to expand / collapse, and long-press to copy
-- Live thinking status - the card title switches between "thinking…" (model has produced reasoning but no answer text yet) and "thinking", and reasoning deltas arrive over the same SSE stream, so the thinking text streams in before the answer starts
-- Date separators rendered as standalone divider nodes inside the message stream
-- Error messages rendered as distinct cards
-- UI-only notice messages (server hints such as API key rotation) rendered inline in the chat list, never sent to the model
-- Clear session messages (smart `cleared_at` sorting)
-- Server-side speech recognition - `POST /asr` uploads a recorded WAV (16kHz / mono / 16bit PCM captured by Nova) and gets the text back; a `404` (server predates `/asr`) silently falls back to local Vosk / system recognition, a `503` shows the server's error text
-- Voice input mode setting - Auto (server first) / Server only / Local only, a client-side preference applied immediately without rebuilding the chat page
-- Offline voice input via Vosk with automatic fallback to system speech recognition
-- Continuous dictation - recognized text is normalized (CJK spacing / punctuation) and appended to the existing draft
-- Image upload to the session working directory with multi-image batch selection and progress dialog
-- Image attachments - uploaded paths stay as chips above the input row and travel with the message as `images: [{path}]`; a pure-image message has an empty `content`
-- Bubble image thumbnails - assistant / user bubbles read pixels back from `GET /session/:id/file?path=` through a memory + disk cache with ETag revalidation; the file-name chip stays as placeholder and fallback, and tapping a thumbnail opens a full-screen preview
-- Share content from other apps (images / text) with upload confirmation
-- WeChat login - scan QR code in-app to connect your WeChat account; the entry lives in the account editor, so each account (each server) logs in separately
-- Lark (Feishu) user authorization - the server hands back an `authorize_url`, the app opens it, and the `code` from the redirect is submitted back; also a per-account entry in the account editor
-- Bridge (integration) settings per session
-- Markdown rendering with syntax highlighting, tables, task lists, and strikethrough
-- Per-line inline code backgrounds drawn via `LineBackgroundSpan` - rounded rect anchored to the baseline and the code text's own font metrics, so body text and table cells render identically regardless of `lineSpacingExtra`, with precise positioning inside tables, lists, and quote blocks
-- Separate Markwon instances for user (blue-tinted code) and AI messages
-- Slash commands (`/help`, `/sessions`, `/session`, `/set`, `/clear`, `/title`)
-- Skills autocomplete - type `/` in the input box to browse and pick server-side skills, with live filtering by name / description and 5-minute list caching
-- Long-press message for copy / delete with popup at touch point (server-acked error messages can be deleted too)
-- Text selection dialog with Markdown rendering for long-press content
-- Draft auto-save for unsent messages
-- Browser session preview
-- Smart scroll - pause auto-refresh while reading, restore position via stable-key anchors
-- Content fingerprint to skip redundant Markdown re-binding
-- In-app update checker with download and install dialog (supports dev builds via commit hash; dev builds ignore already-released stable versions)
-- Multi-language support (Chinese / English / System)
-- In-app log viewer with search, log-level filter, and partial copy
-- Server runtime log viewer via the `/logs` API, with a per-account selector and incremental polling by line-number cursor (`after=` / `next` / `reset`)
-- Dark / light / system theme modes
-- Material Design UI with unified Material cards in session settings
+### AI Chat Experience
+
+- Streaming replies over SSE - text, reasoning, tool calls and per-request usage
+  arrive live, with automatic reconnect and snapshot re-sync
+- **Thinking cards** for reasoning models (`reasoning_content`), rendered above
+  the answer with the same Markdown styling, a live `thinking…` state,
+  expand/collapse and long-press copy
+- **Tool-call and tool-result cards** with collapsible JSON, rendered in-round
+  together with a per-request token badge (`↑in ↓out ⚡cache%`)
+- Rich Markdown: syntax-highlighted code blocks, tables, task lists,
+  strikethrough, per-line inline code backgrounds, and separate palettes for
+  user and AI bubbles
+- In-session search with prev/next jumping, stop / retry / clear generation,
+  copy / delete / select-text message actions, and slash commands with skill
+  autocomplete
+
+### Session Management
+
+- Session list sorted by last message time (pinned first) with search, swipe
+  actions and a live session count
+- Session settings on the fly: title, provider, model, cwd, bridge, upload
+  directory, reasoning effort and ASR engine
+- Server-side **session trash** across all accounts - browse deleted sessions,
+  restore a snapshot, or purge it permanently
+- Paginated history loading with smart scrolling: reading pauses auto-refresh
+  and your position is restored through stable-key anchors
+- Per-session token usage in the session list, the collapsible chat toolbar and
+  the settings page
+
+### Multi-account Management
+
+- Unlimited chat.nvim accounts, each with a color tag, a live connection-status
+  badge and a last-used time; JSON import / export for device migration
+- Per-account **meters**: provider-reported subscription windows (e.g.
+  `5h · 7d · 1m`) and/or a pay-as-you-go balance (e.g. `¥110.00` with
+  granted / topped-up detail), independent from Nova's own token counters
+- Provider `display_name` rendering everywhere while the module name stays the
+  value sent to the server
+- Automatic model selection - pick a provider and let the server pick its first
+  available model, so a session stays configurable while the model list loads
+
+### Voice Input
+
+- Three modes: **Auto** (server first), **Server only**, **Local only** - a
+  client-side preference applied on the very next tap
+- **Server ASR**: Nova records a 16 kHz / mono / 16-bit WAV and uploads it to
+  `POST /asr`; a `404` from an older server silently falls back to local
+- **Offline recognition** through Vosk, with the system `RecognizerIntent` as
+  the last resort
+- Per-session **ASR engine** selection for servers that expose
+  `engine_override: true`
+- Continuous dictation - recognized text is normalized (CJK spacing,
+  punctuation) and appended to the existing draft
+
+### Images & Sharing
+
+- Batch image upload into the session working directory with a progress dialog;
+  attach several images to one message
+- Attachments collect as chips above the input row and travel as
+  `images: [{path}]`; a pure-image message is valid with empty `content`
+- Bubble **thumbnails** read the bytes back from `GET /session/:id/file`,
+  memory + disk cached with ETag revalidation, and open full screen on tap; the
+  file-name chip remains as placeholder and fallback
+- Nova registers as a **share target** - send images or text from any other app
+
+### Integrations
+
+- **WeChat login** by in-app QR code, per account (credentials live on the
+  server behind that account)
+- **Lark (Feishu) user authorization** through the server's `authorize_url` and
+  redirect `code`, also per account
+- Per-session **bridge** configuration (WeChat / Lark / other platforms)
+- **Browser preview** of a session
+
+### Usage & Monitoring
+
+- **Usage stats** dashboard: totals grouped by provider / model, filterable by
+  time window (`all` / `24h` / `7d` / `30d`), with a cache-hit ratio per entry
+- **Server runtime logs** via `/logs`, incrementally polled by line-number
+  cursor with a per-account selector
+- **In-app log viewer** with search, log-level filter and partial copy
+- **Update checker** with download dialog, dev builds included
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph phone["Android phone"]
+        N["<b>Nova</b><br/>Android client<br/>Java · OkHttp"]
+    end
+
+    subgraph host["Your machine"]
+        S["<b>chat.nvim</b><br/>HTTP Server · Neovim"]
+    end
+
+    subgraph backend["Backend capabilities"]
+        P["AI providers"]
+        T["Tools / MCP servers"]
+        B["Bridges<br/>WeChat · Lark"]
+        Q["Quota meters"]
+    end
+
+    N -- "HTTP + SSE<br/>X-API-Key" --> S
+    S --> P
+    S --> T
+    S --> B
+    S -. "GET /quota" .-> Q
+```
+
+- Nova sends **messages, session settings, uploads and voice audio**; the server
+  holds the providers, the API keys, the tools, the MCP servers and the quota.
+- Streaming goes over a single SSE endpoint (`GET /sessions/:id/stream`).
+- Every account is a `(base URL, API key)` pair, so one app can front several
+  servers at once.
+- Implementation details for every subsystem are documented in
+  [AGENTS.md](AGENTS.md).
 
 ## Quick Start
 
-1. **Install chat.nvim** in Neovim and configure the HTTP Server.
+### Requirements
 
-   ```lua
-   require('chat').setup({
-     http = {
-       host = '127.0.0.1',
-       port = 7777,
-       api_key = 'your-secret-key',  -- required to start the HTTP Server
-     },
-   })
-   ```
+| Component | Requirement |
+| --------- | ----------- |
+| Server | [chat.nvim](https://github.com/wsdjeg/chat.nvim) with the HTTP Server enabled |
+| Device | Android 7.0 (API 24) or newer, reachable from the server's network |
+| API key | Required - the HTTP Server refuses to start without `http.api_key` |
 
-2. **Download the APK** from the [PreRelease](https://github.com/wsdjeg/Nova/releases/tag/prerelease) page.
+### Configure the chat.nvim HTTP Server
 
-3. **Install** the APK on your Android device (Android 7.0+).
-
-4. **Open Nova**, go to menu -> **Account management**, add an account with your
-   server address (e.g. `http://192.168.1.100:7777`) and API key.
-
-5. Tap **Test connection** to verify, then save. The session list will load automatically.
-
-### Build from source
-
-```bash
-git clone https://github.com/wsdjeg/Nova.git
-cd Nova
+```lua
+require('chat').setup({
+  http = {
+    host = '127.0.0.1',
+    port = 7777,
+    api_key = 'your-secret-key',  -- required to start the HTTP Server
+  },
+})
 ```
 
-Open the project in Android Studio, let Gradle sync, then press **Run** (Shift + F10).
+### Install Nova
 
-## Configuration
+Download the APK from the
+[PreRelease](https://github.com/wsdjeg/Nova/releases/tag/prerelease) page and
+install it on your Android device (Android 7.0+).
 
-No configuration file is needed - everything is set up inside the app.
+### Connect to chat.nvim
 
-| Setting | Location | Description |
-| ------- | -------- | ----------- |
-| Server URL & API key | Account management | Per-account server address and key |
-| WeChat login | Account management -> edit account | Stored on that account's server, so every account logs in separately |
-| Lark login | Account management -> edit account | Lark user authorization, also stored on that account's server |
-| Default provider / model | App settings | Used when creating a new session |
-| Account tag color | App settings | Default color for new accounts (`auto` assigns by account ID) |
-| Voice input mode | App settings | `Auto` (server first) / `Server only` / `Local only` |
-| Theme mode | App settings | `System` / `Light` / `Dark` |
-| Language | App settings | `System` / `English` / `Chinese` |
-| Reasoning effort | Session settings | Per-session `low` / `medium` / `high` or Default (provider default) |
-| ASR engine | Session settings | Per-session engine name, or Follow server default (`asr.engine`) |
-| Upload directory | Session settings | Where image uploads land, relative to the session cwd |
+1. Open Nova -> menu -> **Account management**.
+2. Tap the FAB and fill in your server address (e.g. `http://192.168.1.100:7777`)
+   and the API key.
+3. Tap **Test connection** to verify, then save. The session list loads
+   automatically.
 
 ## Usage
 
-### Account management
+### Accounts
 
 | Action | How |
 | ------ | --- |
@@ -186,51 +282,42 @@ No configuration file is needed - everything is set up inside the app.
 | Import | Account management -> menu -> **Import** (select a JSON file) |
 | Export | Account management -> menu -> **Export** (saves a JSON file) |
 
-Every row uses one uniform three-line layout (the current account looks exactly
-like the others - it is only marked, never laid out differently):
+Every row uses one uniform three-line layout - the current account only gets a
+badge, it is never laid out differently:
 
 | Part | Content |
 | ---- | ------- |
 | Left edge | 4dp color bar with the account's tag color (account color > global setting) |
-| Line 1 | Account name + badge group: **current account** badge and **connection status** badge |
+| Line 1 | Account name + badge group: **current account** and **connection status** |
 | Line 2 | Server URL |
-| Line 3 | Last-used time (shown for every account, relative under 24h, `MM-dd` afterwards) |
-| Right side | Three buttons - star (set as current; solid and disabled on the current account), pencil (edit), trash (delete) |
+| Line 3 | Last-used time (relative under 24h, `MM-dd` afterwards) |
+| Right side | Star (set as current; solid and disabled on the current account), pencil, trash |
 
-Connection status is probed by the page, not stored persistently: when the list
-is loaded or changes, each account is tested once with `GET /sessions`
-(`ServerApi#testConnection`) and the result is rendered into the badge -
-checking / connected / error. An untouched account shows no badge at all, and
-the badge group collapses so the name can use the full row width.
-
-### Session management
+### Sessions
 
 | Action | How |
 | ------ | --- |
-| View sessions | Open the app - sessions are sorted by last message time, pinned first |
+| View sessions | Open the app - sorted by last message time, pinned first |
 | Search | Tap the search icon in the session list toolbar |
 | Create session | FAB button in the session list |
 | Session settings | Chat -> menu -> **Settings** (title / provider / model / cwd / bridge / upload directory / reasoning effort / ASR engine) |
-| Reasoning effort | Session settings -> **Reasoning Effort** spinner (Default / Low / Medium / High) |
-| ASR engine | Session settings -> **Speech Recognition Engine** spinner (Follow server default / one entry per engine the server reports) |
-| Account meters | Session settings -> **Quota & Balance** card (rolling-window meters such as 5h / 7d / 1m and/or account balance + refresh button) |
 | Pin / Unpin | Swipe right to pin, swipe left to unpin (or use session settings) |
 | Delete session | Chat -> menu -> **Delete session** (or long-press in the list) |
 | Clear session | Chat -> menu -> **Clear session** |
-| Token usage | Shown in the session list, in the chat toolbar's collapsible detail block, and in session settings (compact k/M units) |
+| Token usage | Shown in the session list, the chat toolbar's detail block and session settings |
 | Usage stats | Session list -> menu -> **Usage stats** |
 | Server logs | Session list -> menu -> **Server logs** (choose the account in the toolbar spinner) |
 
-Selecting a provider in session settings resets the model list to that provider's models.
-If the provider's model list has not finished loading on the server yet, the model field
-shows a loading placeholder - saving is still allowed, and the server picks the provider's
-first available model for you. The resolved model is read back afterwards, so the session
-info always shows the model actually in use.
+Selecting a provider in session settings resets the model list to that provider's
+models. If the provider's model list has not finished loading on the server yet,
+the model field shows a loading placeholder - saving is still allowed, and the
+server picks the provider's first available model for you. The resolved model is
+read back afterwards, so the session info always shows the model actually in use.
 
-#### Reasoning effort
+### Reasoning effort
 
-The Reasoning Effort spinner offers only three portable levels plus a fallback,
-and maps one-to-one onto `PUT /session/:id/reasoning`:
+The Reasoning Effort spinner offers three portable levels plus a fallback, and
+maps one-to-one onto `PUT /session/:id/reasoning`:
 
 | Spinner entry | Sent value | Effect |
 | ------------- | ---------- | ------ |
@@ -241,83 +328,61 @@ and maps one-to-one onto `PUT /session/:id/reasoning`:
 
 The server stores the string verbatim and lets each provider map it to its own
 `reasoning_effort`; levels a provider does not understand are silently ignored
-instead of failing the request. The value is persisted locally per session
-(`Session.reasoningEffort`, written by `SessionManager`) and is also read back
-from the session detail and from the SSE snapshot, so the spinner always shows
-what the server is actually using. A change is refused with `409` while the
-session is generating - stop generation first.
+instead of failing the request. The value is persisted locally per session and
+read back from the session detail and the SSE snapshot, so the spinner always
+shows what the server is actually using. A change is refused while the session
+is generating - stop generation first.
 
-#### ASR engine
+### ASR engine
 
 The Speech Recognition Engine spinner is a **per-session** property stored on the
-server (`Session.asrEngine` locally, `PUT /session/:id/asr` remotely). It only
-decides which engine `POST /asr` asks for when Nova uploads audio - it does not
-change whether Nova records at all (that is the client-side **Voice input mode**
-in app settings).
+server. It only decides which engine `POST /asr` asks for when Nova uploads
+audio - it does not change whether Nova records at all (that is the client-side
+**Voice input mode** in app settings).
 
 | Spinner entry | Sent value | Effect |
 | ------------- | ---------- | ------ |
 | Follow server default | JSON `null` | Clear the value; the request carries no `?engine=` and the server's `asr.engine` decides |
 | `<engine display name>` | `"name"` | The uploaded request carries `?engine=name` |
 
-- The whole section is visible only when `GET /asr` reports `engine_override: true`.
-  An older server (endpoint missing, `404`) or a server that ignores `?engine=`
-  (`engine_override: false`) keeps the section hidden - a selector that would do
-  nothing is not shown.
-- Engine entries render through `ProviderLabelAdapter`, so the visible text is the
-  engine's `display_name` (plus an "(unavailable)" suffix when `available: false`)
-  while the value stays the module name that `POST /asr?engine=` expects.
-- If the server reports an `asr_engine` that is no longer in the engine list
-  (engine uninstalled), it is kept and appended to the spinner instead of being
-  silently reset to default - saving without touching it therefore does not
-  overwrite the stored value.
-- `PUT /session/:id/asr` has no `409`: unlike reasoning effort, the ASR engine
-  does not change an in-flight generation request, so it can be edited while the
-  session is generating.
-- The choice takes effect on the next voice upload; `ChatVoiceHelper` reads the
-  session's `asrEngine` fresh on every upload.
+- The whole section is visible only when `GET /asr` reports
+  `engine_override: true`. An older server (`404`) or one that ignores `?engine=`
+  keeps the section hidden - a selector that would do nothing is not shown.
+- If the server reports an `asr_engine` that is no longer installed, it is kept
+  and appended to the spinner instead of being silently reset to default, so
+  saving without touching it does not overwrite the stored value.
+- Unlike reasoning effort, the ASR engine can be edited while the session is
+  generating; the choice takes effect on the next voice upload.
 
-#### Quota & Balance
+### Quota & Balance
 
-Session settings also shows a **Quota & Balance** card. It is a completely
-separate data source from Nova's token usage numbers: the provider itself
-reports its account state, and Nova renders each meter as one row.
-
-Two kinds of meter exist (matching the server's `chat.quota`), and a provider
-may report one, the other, or both:
+Session settings shows a **Quota & Balance** card. It is a completely separate
+data source from Nova's token usage numbers: the provider itself reports its
+account state and Nova renders each meter as one row.
 
 | Meter | Shape | Row |
 | ----- | ----- | --- |
 | Subscription windows | `meters: [{ label, percent }]` | one row per window the provider declares: window icon (clock for hour windows like `5h`, calendar for day / week / month windows like `7d` / `1m`), window label, horizontal meter, percentage |
 | Account balance | `balance: { available, currency, total, granted?, topped_up? }` | wallet icon, `Account Balance`, right-aligned monospace amount (`¥110.00`), optional `Granted ¥100.00 · Topped up ¥10.00` detail line |
 
-- The quota is fetched for the session's current provider: once when the page
-  opens and again - forced - whenever the provider changes.
-- The server polls the provider asynchronously, so the first response is often
-  `refreshing: true` with no data yet. Nova retries shortly after (a small
-  bounded number of attempts) instead of showing an empty card.
+- Fetched for the session's current provider once when the page opens and again -
+  forced - whenever the provider changes.
 - The refresh button re-fetches with `refresh=true`, bypassing the server's 60s
-  TTL. While a refresh is in flight, the button turns into a small progress
-  ring.
-- Next to the refresh button the card shows how old the snapshot is
-  (`data from N seconds / minutes ago`). If the last fetch failed but an older
-  snapshot exists, the values stay visible together with a stale-data hint
-  instead of being wiped.
-- A provider that does not report any meter (`supported: false`), and a server
-  that does not implement the endpoint at all (404) hide the whole card - no
-  error is shown, because that is a normal configuration, not a failure.
-- Balance amounts are rendered exactly as the endpoint wrote them (`110.00`),
-  never re-parsed, so trailing zeros survive and the monospace column stays
-  put. Currency codes map to a symbol (`CNY ¥`, `USD $`, `EUR €`, `GBP £`,
-  `JPY ¥`); an unknown currency falls back to the bare ISO code (`HKD 110.00`).
-- `available: false` (DeepSeek's "calls are refused with 402") is forwarded
-  rather than derived from the amount: the amount stays visible, turns the
-  `error` color, and the detail line is replaced by a refusal hint.
+  TTL, and shows how old the snapshot is. A failed fetch keeps the last known
+  values next to a stale-data hint instead of wiping them.
+- A provider that reports no meter (`supported: false`) or a server without the
+  endpoint hides the whole card - that is a normal configuration, not an error.
+- Balance amounts are rendered exactly as the endpoint wrote them (`110.00`), so
+  trailing zeros survive and the monospace column stays put. Unknown currencies
+  fall back to the bare ISO code (`HKD 110.00`).
+- `available: false` (calls refused, e.g. 402) is forwarded rather than derived
+  from the amount: the amount stays visible, turns the `error` color, and the
+  detail line becomes a refusal hint.
 
 ### Session trash
 
-Deleting a session moves it to the server-side recycle bin
-(`GET /trash`), so an accidental delete is recoverable.
+Deleting a session moves it to the server-side recycle bin, so an accidental
+delete is recoverable.
 
 | Action | How |
 | ------ | --- |
@@ -326,21 +391,18 @@ Deleting a session moves it to the server-side recycle bin
 | Delete permanently | Tap the delete button on a row -> confirm |
 | Refresh | Trash -> menu -> **Refresh** |
 
-The recycler is part of the chat.nvim server: each server keeps its own
-`trash` directory, and Nova aggregates all configured accounts into one list
-(each row carries the account tag of the server it belongs to). Restoring a
-snapshot writes the session back into the server side cache and loads it into
-memory, so it reappears in `GET /sessions` right away - the server deliberately
-does not open an editor window, because the request usually comes from a remote
-client. Use `/restore <id>` inside Neovim to jump into it locally.
+Each server keeps its own `trash` directory and Nova aggregates every configured
+account into one list (each row carries the account tag of the server it belongs
+to). Restoring a snapshot writes the session back into the server-side cache and
+loads it into memory, so it reappears in the session list right away - the
+server deliberately does not open an editor window, because the request usually
+comes from a remote client. Use `/restore <id>` inside Neovim to jump into it
+locally.
 
 The same session can be deleted more than once, which leaves several snapshots
-behind (`<id>.json`, `<id>~1.json`, …). All of them share one session id, so
-Nova addresses each entry by its **file name** instead: the `~1` marker is
-shown next to the title, and the full file name is listed in the entry dialog.
-Error mapping follows the server: `404` the entry is gone, `409` a live session
-with the same id already exists and the server refuses to overwrite it, `400`
-the snapshot file exists but its content is unusable.
+behind (`<id>.json`, `<id>~1.json`, ...). They share one session id, so Nova
+addresses each entry by its **file name** instead: the `~1` marker is shown next
+to the title and the full file name is listed in the entry dialog.
 
 ### Chat
 
@@ -363,7 +425,7 @@ the snapshot file exists but its content is unusable.
 | Slash commands | Type `/help` in the input box for available commands |
 | Autocomplete skills | Type `/` at the start of the input box - a popup lists available skills; keep typing to filter by name / description, tap a row to insert `/skill_name ` |
 
-#### Chat toolbar session info
+### Chat toolbar session info
 
 The toolbar has one always-visible row that carries **only the session title**.
 Everything else lives in a detail block behind a tap:
@@ -372,51 +434,52 @@ Everything else lives in a detail block behind a tap:
 | --- | ------- | ------- |
 | Summary row | Session title | visible |
 | Detail row 2 | provider · model | hidden |
-| Detail row 3 | cwd path (raw, no prefix) | hidden |
-| Detail row 4 | token usage + ⚡ cache-hit ratio | hidden (hidden anyway while total tokens = 0) |
+| Detail row 3 | cwd path | hidden |
+| Detail row 4 | token usage + ⚡ cache-hit ratio | hidden (and hidden anyway while total tokens = 0) |
 
-- Tap the title row (anywhere on it) -> the detail block expands and the title
-  switches from the theme's toolbar title appearance to 16sp bold.
+- Tap the title row -> the detail block expands and the title switches from the
+  theme's toolbar title appearance to 16sp bold.
 - Tap anywhere outside the title row (message list, input box, send button) ->
-  the detail block collapses and the title returns to the toolbar appearance.
-  Collapsing happens on `ACTION_DOWN` without consuming the event, so tapping the
-  input box collapses the block and focuses the input in one gesture.
+  the detail block collapses. Collapsing happens on `ACTION_DOWN` without
+  consuming the event, so tapping the input box collapses the block and focuses
+  the input in one gesture.
 - There is no chevron / toggle glyph; the only feedback is the detail block and
   the title size. Expand state is per screen (not persisted) and never triggers
   a refetch - values are kept up to date regardless of visibility.
 
-#### Message actions & skills popup
+### Message actions & skills popup
 
 The toolbar search box searches messages within the current session
-(`GET /session/:id/search?q=`) and offers prev/next buttons to jump
-between matches; the navigation icon turns into a cancel (X) button while searching.
+(`GET /session/:id/search?q=`) and offers prev/next buttons to jump between
+matches; the navigation icon turns into a cancel (X) button while searching.
 
 The skills popup appears when the input starts with `/` and contains no space.
 Full-width slash variants (`／`, `⁄`, `∕`) are normalized automatically, so
-Chinese IME input works with slash commands and skill names too.
-The skill list is fetched from the server (5-minute cache) and shows
-loading / error / empty states inline.
+Chinese IME input works with slash commands and skill names too. The skill list
+is fetched from the server (5-minute cache) and shows loading / error / empty
+states inline.
 
 Input starting with `/` is sent as a skill command and **never appended to the
 message list**:
 
-- No optimistic (pending) bubble is inserted. The server dispatches `/name` as
-  a skill and stores no user message with that text, so a pending bubble could
-  never be replaced by a server message - it would stay on screen forever.
+- No optimistic (pending) bubble is inserted, because the server stores no user
+  message with that text - a pending bubble could never be replaced and would
+  stay on screen forever.
 - The send button does not switch to the stop state: a skill runs on the server
   queue without an LLM request, so there is nothing to cancel.
-- Content-type skills (`/help`, unknown-command hints) still show up: the server
-  appends an assistant message, which the 3-second auto refresh picks up.
+- Content-type skills (`/help`, unknown-command hints) still show up as a
+  server-appended assistant message, picked up by the auto refresh.
 - State-type skills (`/title`, `/model`, `/provider`, `/cwd`, `/pin`, `/retry`)
-  stay completely silent - their state change is reflected in the toolbar
-  (title / provider / model / cwd / message count) by the same auto refresh.
+  stay silent - their state change is reflected in the toolbar by the same auto
+  refresh.
 
 Each assistant reply carries a compact token badge showing that request's
 consumption (`↑prompt ↓completion`, plus `⚡cache%` when the provider served part
 of the prompt from its prefix cache). For rounds that used tool calls, the badge
-is rendered after the tool-call list so every LLM request in the round is accounted for.
+is rendered after the tool-call list so every LLM request in the round is
+accounted for.
 
-#### Thinking process
+### Thinking process
 
 Reasoning models (DeepSeek-style `thinking`) return the model's internal
 reasoning in a separate `reasoning_content` field instead of mixing it into
@@ -424,56 +487,45 @@ reasoning in a separate `reasoning_content` field instead of mixing it into
 placed above the answer:
 
 - **Title tells the state.** While only reasoning has arrived and the answer is
-  still empty, the title reads `🧠 思考中…` / `🧠 Thinking…`. As soon as answer
-  text starts streaming - or once the message is persisted - it falls back to
-  `🧠 思考过程` / `🧠 Thinking`.
+  still empty, the title reads `🧠 Thinking…`. As soon as answer text starts
+  streaming - or once the message is persisted - it falls back to
+  `🧠 Thinking`.
 - **Collapsed by default.** The card shows 2 visual lines; the expand hint
-  (bottom-right) is only shown when the content actually overflows, so short
-  thoughts never carry a dead control. The whole header row toggles too, so the
-  tap target is not limited to a few characters of text.
-- **Same Markdown styling as answers.** Reasoning text is rendered with the AI
-  message's Markwon instance, so code blocks, lists, numbered steps, headings
-  and quote blocks look exactly like the answer body. Collapsing switches
-  `maxLines` / `ellipsize` instead of nesting a `ScrollView`, which keeps
-  RecyclerView fling behaviour intact and gets folding right on the first frame.
+  (bottom-right) only appears when the content actually overflows, so short
+  thoughts never carry a dead control. The whole header row toggles too.
+- **Same Markdown styling as answers.** Reasoning is rendered with the AI
+  message's renderer, so code blocks, lists, headings and quotes look exactly
+  like the answer body.
 - **Expand state survives refresh.** The fold state is stored per message under
   a stable key, so SSE updates and the periodic auto refresh never reset what
-  you opened. Unchanged reasoning text is skipped by a content fingerprint,
-  because `setMarkdown` re-parses the whole block on every bind.
-- **No empty bubble.** When a message has reasoning but no answer text yet, the
-  reasoning card is shown on its own and no placeholder bubble is drawn. The
-  card shares the parent message's timestamp, so it does not add an extra date
-  separator.
+  you opened.
+- **No empty bubble.** A message with reasoning but no answer text yet shows the
+  reasoning card alone; the card shares the parent message's timestamp, so it
+  adds no extra date separator.
 - **Copy works.** Long-pressing the card offers **Copy**, which copies the raw
   reasoning text (not the rendered Markdown).
 
-Streaming follows the same pipeline as the answer: the `snapshot` frame seeds
-the buffer, `delta` frames append `content` or `reasoning_content`, and `done`
-carries the final text. A reconnect re-applies the snapshot, which is
-authoritative, so partial reasoning is not duplicated.
-
-#### Streaming replies (SSE)
+### Streaming replies
 
 In-progress replies are streamed from `GET /sessions/:id/stream`. The stream
-carries text, reasoning, tool calls and the per-request usage; a `snapshot`
-frame on (re)connect seeds the buffer authoritatively, `delta` frames append,
+carries text, reasoning, tool calls and the per-request usage; a `snapshot` frame
+on (re)connect seeds the buffer authoritatively, `delta` frames append, and
 `done` finalizes.
 
-When `done` reports `complete: true` the reply is persisted on the server, but
-Nova still needs one round trip (`GET /sessions/:id` then `GET /messages?since=N`)
-to pull the official message into the list. Dropping the streaming tail item at
-that moment makes the reply blink away and come back, so the tail is **frozen**
-instead: it keeps the same stable key, its text is replaced by the `done`
-payload, it stops publishing updates, and it is released only when the history
-message arrives (with a grace-timeout safety net). A `done` with
-`complete: false` (aborted) is discarded immediately, since that partial text
-never enters history.
+When `done` reports `complete: true`, the reply is persisted on the server, but
+Nova still needs one round trip to pull the official message into the list.
+Dropping the streaming tail at that moment makes the reply blink away and come
+back, so the tail is **frozen** instead: it keeps the same stable key, its text
+is replaced by the `done` payload, it stops publishing updates, and it is
+released only when the history message arrives. A `done` with `complete: false`
+(aborted) is discarded immediately, since that partial text never enters
+history.
 
 ### Usage stats
 
 Session list -> menu -> **Usage stats** opens a server-side usage dashboard
 (`GET /usage-stats`). The server keeps three aggregation layers (total / hourly /
-daily), and the viewer picks the right one for the selected time window.
+daily) and the viewer picks the right one for the selected time window.
 
 | Control | Effect |
 | ------- | ------ |
@@ -484,7 +536,7 @@ daily), and the viewer picks the right one for the selected time window.
 | Clear | `DELETE /usage-stats` - wipes every layer after a confirmation dialog |
 
 Each row shows the request count, total / prompt / completion tokens, and the
-cache hit ratio (`cached_tokens / prompt_tokens`). The summary line aggregates
+cache-hit ratio (`cached_tokens / prompt_tokens`). The summary line aggregates
 the currently filtered rows. Filtering is applied locally on the fetched data,
 so switching provider or model does not hit the network again - only changing
 the time window does.
@@ -501,15 +553,15 @@ the time window does.
 
 Images are uploaded to the session's working directory on the server
 (`POST /session/:id/upload?path=`) and the returned `path` is what a message
-references. The upload path can be configured per session in session settings.
+references. The upload path can be configured per session.
 
 How a picture travels:
 
 1. Pick one or more images; each is uploaded and reports a relative `path`
    (e.g. `images/a.png`) plus the original local Uri.
-2. The paths accumulate as chips in a row **above** the input row
-   (`hs_attachments`, hidden when empty, so the input keeps its height). The send
-   button refuses to send while an upload is still running.
+2. The paths accumulate as chips in a row **above** the input row (hidden when
+   empty, so the input keeps its height). The send button refuses to send while
+   an upload is still running.
 3. Tapping send posts `images: [{ "path": "images/a.png" }]`; `content` may be
    empty for a pure-image message.
 4. The server stores only references (`{path, media_type}`). The bubble draws a
@@ -548,9 +600,9 @@ Voice input has two independent knobs:
 
 | Mode | Behaviour |
 | ---- | --------- |
-| Auto (default) | Try the server first (`POST /asr`). If the server has no such endpoint (`404`), silently fall back to local recognition and remember that server, so later attempts go straight to local. If recording is impossible (no server address) fall back to local too |
+| Auto (default) | Try the server first (`POST /asr`). If the server has no such endpoint (`404`), silently fall back to local recognition and remember that server, so later attempts go straight to local |
 | Server only | Only the server. The remembered `404` is ignored (one attempt is made), a `404` shows "this server has no speech recognition" instead of downgrading, and a missing configured server address shows an error |
-| Local only | Only on-device recognition (Vosk offline model, else the system `RecognizerIntent`). The microphone is never used for upload and no audio leaves the phone |
+| Local only | Only on-device recognition (Vosk offline model, else the system `RecognizerIntent`). No audio leaves the phone |
 
 The mode is read fresh on every voice tap, so changing it in app settings takes
 effect immediately - no need to rebuild the chat page.
@@ -558,21 +610,21 @@ effect immediately - no need to rebuild the chat page.
 #### Server-side recognition (Auto / Server only)
 
 - Nova records with its own `AudioRecord` (16 kHz / mono / 16-bit PCM) and wraps
-  the samples into a WAV file; very short or empty captures (no samples at all)
-  are never uploaded and show "No speech recognized".
+  the samples into a WAV file; an empty capture is never uploaded and shows
+  "No speech recognized".
 - The recording stops automatically after 60 seconds and is uploaded right away.
 - `POST /asr` returns `{ text, language, duration_ms, engine }`. The recognized
   text is normalized (CJK spacing, sentence punctuation) and appended to the
   existing draft, so continued dictation works the same as with Vosk.
-- Response codes are surfaced as-is: `404` is "this server predates `/asr`"
+- Response codes are surfaced as-is: `404` means "this server predates `/asr`"
   (handled by the mode rules above), `503` means no engine / model is available
   and the server's error text is shown verbatim, `400` unknown engine and other
   errors are reported as failures.
-- If the session's `asrEngine` is no longer installed (server answers `400
-  unknown engine`), Nova retries **once** with the same WAV and no `?engine=`
-  (the server default) after showing a notice, instead of failing.
-- Leaving the page (`onPause`) cancels listening and invalidates in-flight
-  requests, so a late reply never rewrites the input box.
+- If the session's `asrEngine` is no longer installed (server answers
+  `400 unknown engine`), Nova retries **once** with the same WAV and no
+  `?engine=` (the server default) after showing a notice, instead of failing.
+- Leaving the page cancels listening and invalidates in-flight requests, so a
+  late reply never rewrites the input box.
 
 ### WeChat login
 
@@ -598,8 +650,8 @@ re-open the account to log in.
 ### Lark login
 
 Nova also supports Lark (Feishu) **user authorization**. Unlike WeChat, consent
-happens on the Feishu site, so the server hands back an `authorize_url` instead of
-a QR code and the authorization code travels back in a second request.
+happens on the Feishu site, so the server hands back an `authorize_url` instead
+of a QR code and the authorization code travels back in a second request.
 
 The authorization is stored on the **server** behind the account
 (`lark_user.json`), so it is per account - the entry lives in the account editor
@@ -617,11 +669,13 @@ from `app_id` / `app_secret` in the server config.
 
 The link is valid for 5 minutes: an expired one is displayed as expired and the
 next poll reissues a fresh URL. If the consent page reports `20029`, the server's
-`redirect_uri` is not registered under *Security Settings → Redirect URLs* in the
-Feishu admin console (default `https://localhost/callback`, overridable with
+`redirect_uri` is not registered under *Security Settings -> Redirect URLs* in
+the Feishu admin console (default `https://localhost/callback`, overridable with
 `integrations.lark.user.redirect_uri`).
 
 ### App settings
+
+No configuration file is needed - everything is set up inside the app.
 
 | Setting | Options |
 | ------- | ------- |
@@ -631,6 +685,16 @@ Feishu admin console (default `https://localhost/callback`, overridable with
 | Default model | Depends on the selected provider; leave it empty (or keep the loading placeholder) to let the server auto-select the first available model |
 | Account tag color | Auto (by account ID) or a fixed color from the unified five-color palette |
 | Voice input mode | Auto (server first) / Server only (chat.nvim `/asr`) / Local only (Vosk / system) |
+
+## Build from source
+
+```bash
+git clone https://github.com/wsdjeg/Nova.git
+cd Nova
+```
+
+Open the project in Android Studio, let Gradle sync, then press **Run**
+(Shift + F10). A JDK 11+ toolchain is required.
 
 ## Tech stack
 
@@ -656,7 +720,8 @@ Feishu admin console (default `https://localhost/callback`, overridable with
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
-See [AGENTS.md](AGENTS.md) for detailed development guidelines.
+See [AGENTS.md](AGENTS.md) for the conventions and the detailed subsystem
+documentation.
 
 ## Feedback
 
