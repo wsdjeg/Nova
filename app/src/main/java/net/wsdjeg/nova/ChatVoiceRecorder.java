@@ -8,9 +8,6 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 
 /**
  * 语音输入录音器（服务端 ASR 的音频来源）
@@ -18,6 +15,10 @@ import java.nio.charset.StandardCharsets;
  * AudioRecord 采集 16kHz / mono / 16bit PCM，停止时封成 WAV（44 字节 RIFF 头），
  * 交给 POST /asr 上传。Vosk 的 SpeechService 自己独占麦克风、也不暴露原始
  * PCM，所以「识别交给服务端」这条路必须自己录。
+ *
+ * WAV 封装（采样率 / 声道 / 位深 / 44 字节头）在 core 的 {@link WavEncoder} 里，
+ * 桌面端用 TargetDataLine 抓到的同格式 PCM 走同一份封装规则；这里只负责
+ * Android 的 AudioRecord 生命周期。
  *
  * 规则：
  * - 最长录音 MAX_DURATION_MS，到上限只通知 {@link Listener#onRecordingCapReached()}
@@ -30,10 +31,10 @@ public class ChatVoiceRecorder {
     private static final String TAG = "ChatVoiceRecorder";
 
     /** WAV 头长度：stop() 返回只含头的字节说明没录到样本，不应上传 */
-    public static final int WAV_HEADER_SIZE = 44;
+    public static final int WAV_HEADER_SIZE = WavEncoder.WAV_HEADER_SIZE;
 
     /** 采样率：Vosk / whisper 通吃（服务端按 WAV 头信息解析，不写死） */
-    public static final int SAMPLE_RATE = 16000;
+    public static final int SAMPLE_RATE = WavEncoder.SAMPLE_RATE;
 
     /** 单条语音最长时长：超过就自动停止并交给上层上传 */
     private static final int MAX_DURATION_MS = 60_000;
@@ -207,32 +208,10 @@ public class ChatVoiceRecorder {
     /**
      * 把 16bit 单声道 PCM 封成 WAV（RIFF / fmt / data 三段）
      *
-     * 服务端按 WAV 头判别格式（415 只给不认识的容器），所以头里的采样率 /
-     * 声道 / 位深必须如实填写，否则识别出来是噪音。
+     * 实现已移到 core 的 {@link WavEncoder}，这里保留签名供上层调用。
      */
     public static byte[] toWav(byte[] pcm) {
-        int dataLength = pcm == null ? 0 : pcm.length;
-        int blockAlign = 2;                 // 单声道 * 16bit/8
-        int byteRate = SAMPLE_RATE * blockAlign;
-        ByteBuffer buf = ByteBuffer.allocate(44 + dataLength).order(ByteOrder.LITTLE_ENDIAN);
-
-        buf.put("RIFF".getBytes(StandardCharsets.US_ASCII));
-        buf.putInt(36 + dataLength);        // 后续字节数
-        buf.put("WAVE".getBytes(StandardCharsets.US_ASCII));
-        buf.put("fmt ".getBytes(StandardCharsets.US_ASCII));
-        buf.putInt(16);                     // PCM 子块大小
-        buf.putShort((short) 1);            // 1 = PCM
-        buf.putShort((short) 1);            // 声道数
-        buf.putInt(SAMPLE_RATE);
-        buf.putInt(byteRate);
-        buf.putShort((short) blockAlign);
-        buf.putShort((short) 16);           // 位深
-        buf.put("data".getBytes(StandardCharsets.US_ASCII));
-        buf.putInt(dataLength);
-        if (dataLength > 0) {
-            buf.put(pcm);
-        }
-        return buf.array();
+        return WavEncoder.toWav(pcm);
     }
 }
 
