@@ -341,7 +341,8 @@ public class Session {
             String firstLine = firstMessage.split("\n")[0].trim();
             return truncateByCodePoints(firstLine, 30);
         }
-        return NovaApplication.getAppContext().getString(R.string.new_session);
+        // 占位标题由各端注入（Android: R.string.new_session），core 没有字符串资源
+        return net.wsdjeg.nova.core.Labels.Holder.get().newSessionLabel();
     }
     
     public void setTitle(String title) {

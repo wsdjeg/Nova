@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -86,19 +85,19 @@ public class ProviderApi {
                         }
                     }
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(providers));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getProviders failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -172,19 +171,19 @@ public class ProviderApi {
                         }
                     }
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(providers));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: HTTP " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getProviders static failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -249,19 +248,19 @@ public class ProviderApi {
                         }
                     }
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(skills));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getSkills failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {

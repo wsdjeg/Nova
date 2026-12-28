@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -151,16 +150,16 @@ public class SessionApi {
                         }
                     }
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(sessions));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getSessions failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -274,26 +273,26 @@ public class SessionApi {
                             session.setUsageCachedTokens(usageObj.optLong("cached_tokens", 0));
                         }
 
-                        new Handler(Looper.getMainLooper()).post(() ->
+                        Platforms.get().post(() ->
                             callback.onSuccess(session));
                     } else {
-                        new Handler(Looper.getMainLooper()).post(() ->
+                        Platforms.get().post(() ->
                             callback.onError("Invalid session response"));
                     }
                 } else if (responseCode == 404) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session not found"));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getSession failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -330,7 +329,7 @@ public class SessionApi {
 
                 if (result.session != null) {
                     final Session session = result.session;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(session));
                     return;
                 }
@@ -339,7 +338,7 @@ public class SessionApi {
                     Log.w(TAG, "createSession got 409 (same-second session id conflict), attempt "
                         + attempt + "/" + MAX_CREATE_SESSION_ATTEMPTS + ", retrying after second boundary");
                     if (!sleepPastNextSecond()) {
-                        new Handler(Looper.getMainLooper()).post(() ->
+                        Platforms.get().post(() ->
                             callback.onError("Session creation interrupted"));
                         return;
                     }
@@ -347,7 +346,7 @@ public class SessionApi {
                 }
 
                 final String error = result.error != null ? result.error : ("Error: " + result.responseCode);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError(error));
                 return;
             }
@@ -558,25 +557,25 @@ public class SessionApi {
                 int responseCode = conn.getResponseCode();
 
                 if (responseCode == 204) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess());
                 } else if (responseCode == 404) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session not found"));
                 } else if (responseCode == 409) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session is in progress, cannot delete"));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "deleteSession failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (conn != null) {

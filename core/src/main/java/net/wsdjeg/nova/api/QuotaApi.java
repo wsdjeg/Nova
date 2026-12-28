@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -130,23 +129,23 @@ public class QuotaApi {
                         }
                     }
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(result));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else if (responseCode == 404) {
                     // 旧版服务端没有 /quota：调用方据此隐藏配额区块
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: 404"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getQuota failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {

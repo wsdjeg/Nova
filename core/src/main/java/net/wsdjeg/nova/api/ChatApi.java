@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -123,7 +122,7 @@ public class ChatApi {
                 int responseCode = conn.getResponseCode();
 
                 if (responseCode == 204) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess("Message sent successfully"));
                 } else if (responseCode == 200 || responseCode == 201) {
                     br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
@@ -142,7 +141,7 @@ public class ChatApi {
                     }
 
                     final String finalResult = result;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(finalResult));
                 } else {
                     String errorMessage;
@@ -161,12 +160,12 @@ public class ChatApi {
                     }
 
                     final String errorMsg = errorMessage;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(errorMsg));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "sendMessage failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {

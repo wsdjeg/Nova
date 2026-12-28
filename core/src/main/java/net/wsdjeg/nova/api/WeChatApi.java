@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -83,22 +82,22 @@ public class WeChatApi {
                     result.userId = json.optString("user_id", "");
                     result.isRunning = json.optBoolean("is_running", false);
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(result));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else if (responseCode == 500) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Server error: Failed to start login flow"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getWeChatLoginStatus failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -179,22 +178,22 @@ public class WeChatApi {
                     JSONObject json = new JSONObject(response.toString());
                     String message = json.optString("message", "Credentials saved");
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(message));
                 } else if (responseCode == 400) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Bad Request: Invalid JSON or missing required fields"));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "writeWeChatCredentials failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -238,19 +237,19 @@ public class WeChatApi {
                 int responseCode = conn.getResponseCode();
 
                 if (responseCode == 200 || responseCode == 204) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess("Credentials deleted"));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "deleteWeChatCredentials failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (conn != null) {

@@ -1,19 +1,19 @@
 package net.wsdjeg.nova.api;
 
-import net.wsdjeg.nova.SettingsManager;
+import net.wsdjeg.nova.core.ApiSettings;
 
 /**
  * API 配置持有类
  * 封装 baseUrl/apiKey 的获取逻辑，支持多账号：
- * - 通过 SettingsManager 使用全局默认设置
+ * - 通过 ApiSettings 使用全局默认设置（Android 端就是 SettingsManager）
  * - 或直接指定 baseUrl + apiKey（多账号覆盖模式）
  */
 public class ApiConfig {
-    private final SettingsManager settingsManager;
+    private final ApiSettings settingsManager;
     private final String overrideBaseUrl;
     private final String overrideApiKey;
 
-    public ApiConfig(SettingsManager settingsManager) {
+    public ApiConfig(ApiSettings settingsManager) {
         this.settingsManager = settingsManager;
         this.overrideBaseUrl = null;
         this.overrideApiKey = null;

@@ -31,6 +31,9 @@ android {
 }
 
 dependencies {
+    // 纯 Java 核心：API 层 / 模型层 / 平台接缝（Platform），Android 与桌面端共用
+    implementation project(':core')
+
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'

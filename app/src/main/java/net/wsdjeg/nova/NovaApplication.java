@@ -8,6 +8,9 @@ import android.os.Bundle;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
+import net.wsdjeg.nova.core.Labels;
+import net.wsdjeg.nova.core.Platforms;
+
 /**
  * Nova Application class
  * - 应用主题/语言设置
@@ -27,6 +30,12 @@ public class NovaApplication extends Application {
 
         // 初始化应用内日志引擎（记录启动信息 + 安装崩溃处理器）
         NovaLog.init(this);
+
+        // 注册 core 的平台接缝：API 层的回调投递与日志都走这里。
+        // 必须在任何 ApiClient 调用之前完成（NovaLog.init 之后才注册，是因为
+        // AndroidPlatform#log 会转发到 NovaLog，日志引擎得先就绪）。
+        Platforms.set(new AndroidPlatform());
+        Labels.Holder.set(() -> getString(R.string.new_session));
 
         // Apply saved theme settings
         applyTheme();

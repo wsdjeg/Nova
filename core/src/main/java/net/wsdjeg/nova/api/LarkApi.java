@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 
 import net.wsdjeg.nova.ApiClient.LarkCodeCallback;
 import net.wsdjeg.nova.ApiClient.LarkCredentialsCallback;
@@ -105,21 +104,21 @@ public class LarkApi {
                     result.path = json.optString("path", "");
                     result.error = json.optString("error", "");
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(result));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final String message = readErrorMessage(conn);
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(message != null && !message.isEmpty()
                                 ? message : ("Error: " + code)));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getLarkLoginStatus failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -205,10 +204,10 @@ public class LarkApi {
                         }
                     }
                     final String resultMessage = message;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(resultMessage));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     // 400: JSON 无效、缺少 code，或交换无法启动（缺 app_secret / 没有 curl），
@@ -216,13 +215,13 @@ public class LarkApi {
                     // 局部变量不能叫 code —— 会遮蔽本方法的 String code 参数
                     final String message = readErrorMessage(conn);
                     final int statusCode = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(message != null && !message.isEmpty()
                                 ? message : ("Error: " + statusCode)));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "submitLarkCode failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -286,21 +285,21 @@ public class LarkApi {
                         }
                     }
                     final String resultMessage = message;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(resultMessage));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final String message = readErrorMessage(conn);
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(message != null && !message.isEmpty()
                                 ? message : ("Error: " + code)));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "deleteLarkCredentials failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {

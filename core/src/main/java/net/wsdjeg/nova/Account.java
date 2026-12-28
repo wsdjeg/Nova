@@ -2,6 +2,8 @@ package net.wsdjeg.nova;
 
 import java.util.UUID;
 
+import net.wsdjeg.nova.core.AccountTagColors;
+
 /**
  * 账号模型类
  * 支持多服务器账号管理
@@ -159,7 +161,7 @@ public class Account {
      * 是否使用自定义颜色
      */
     public boolean hasCustomColor() {
-        return colorIndex >= 0 && colorIndex < SettingsManager.ACCOUNT_TAG_COLORS.length;
+        return colorIndex >= 0 && colorIndex < AccountTagColors.COLORS.length;
     }
 
     // Setters

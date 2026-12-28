@@ -1,6 +1,6 @@
 package net.wsdjeg.nova.api;
 
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;

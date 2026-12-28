@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 
 import net.wsdjeg.nova.ApiClient.AsrCapabilitiesCallback;
 import net.wsdjeg.nova.ApiClient.AsrCallback;
@@ -170,19 +169,19 @@ public class AsrApi {
                             json.optString("language", ""),
                             json.optLong("duration_ms", 0),
                             json.optString("engine", engineName));
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(result));
                 } else {
                     final int code = responseCode;
                     final String message = readErrorMessage(conn);
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(code,
                                 message != null && !message.isEmpty()
                                         ? message : ("Error: " + code)));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "transcribe failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError(NETWORK_ERROR, "Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -253,19 +252,19 @@ public class AsrApi {
                             json.optBoolean("engine_override", false),
                             json.optLong("max_bytes", 0),
                             json.optString("default_language", ""));
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(caps));
                 } else {
                     final int code = responseCode;
                     final String message = readErrorMessage(conn);
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(code,
                                 message != null && !message.isEmpty()
                                         ? message : ("Error: " + code)));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "getCapabilities failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError(NETWORK_ERROR, "Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {

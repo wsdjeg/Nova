@@ -1,0 +1,17 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+dependencies {
+    // org.json：Android 端由平台自带（android.jar），所以这里用 compileOnly，
+    // 不能声明成 api/implementation —— 否则 :app 会同时拿到 jar 里的
+    // org.json.JSONObject 和 android.jar 里的同名类，dex 阶段报 duplicate class。
+    // 桌面端（:desktop）再各自 implementation 'org.json:json:20231013'。
+    compileOnly 'org.json:json:20231013'
+}
+

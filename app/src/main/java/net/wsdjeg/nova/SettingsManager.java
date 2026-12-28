@@ -6,12 +6,22 @@ import android.content.SharedPreferences;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
 
+import net.wsdjeg.nova.core.AccountTagColors;
+import net.wsdjeg.nova.core.ApiSettings;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.Map;
 
-public class SettingsManager {
+/**
+ * 应用设置（SharedPreferences）
+ *
+ * 顺带实现 :core 的 {@link ApiSettings}：ApiConfig 只需要 getFullUrl / getApiKey /
+ * getSession 三个读取方法，实现接口后 {@code new ApiConfig(settingsManager)}
+ * 的调用点不需要任何改动。
+ */
+public class SettingsManager implements ApiSettings {
     private static final String PREFS_NAME = "ChatAppSettings";
     private static final String KEY_URL = "url";
     private static final String KEY_PORT = "port";
@@ -53,13 +63,9 @@ public class SettingsManager {
     public static final int AUTO_COLOR_INDEX = -1;
     
     // 账户标签颜色选项（全局设置与账号设置共用，统一为 5 色）
-    public static final String[] ACCOUNT_TAG_COLORS = {
-        "#FF6B6B",  // 红色
-        "#4ECDC4",  // 青色
-        "#45B7D1",  // 蓝色
-        "#96CEB4",  // 绿色
-        "#FFEAA7",  // 黄色
-    };
+    // 数据本体在 core 的 AccountTagColors —— Account#hasCustomColor 也要校验下标，
+    // 这里保留同名常量只是为了让 :app 里既有的 SettingsManager.ACCOUNT_TAG_COLORS 引用不用改。
+    public static final String[] ACCOUNT_TAG_COLORS = AccountTagColors.COLORS;
     
     private SharedPreferences prefs;
 

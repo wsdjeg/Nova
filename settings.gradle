@@ -13,4 +13,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "MyAndroidApp"
+include ':core'
 include ':app'
+

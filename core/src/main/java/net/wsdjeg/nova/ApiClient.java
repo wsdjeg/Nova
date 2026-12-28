@@ -42,7 +42,8 @@ import net.wsdjeg.nova.api.WeChatApi;
  * - AsrApi            服务端语音识别（POST /asr，上传 WAV 取回文本）
  * - StreamSubscription SSE 订阅（GET /sessions/{id}/stream）
  *
- * 支持多账号：可以指定 baseUrl 和 apiKey，或使用 SettingsManager 的默认设置
+ * 支持多账号：可以指定 baseUrl 和 apiKey，或使用 ApiSettings（Android 端为
+ * SettingsManager）的默认设置
  */
 public class ApiClient {
     private final ApiConfig config;
@@ -362,7 +363,7 @@ public class ApiClient {
         void onError(String error);
     }
 
-    public ApiClient(SettingsManager settingsManager) {
+    public ApiClient(net.wsdjeg.nova.core.ApiSettings settingsManager) {
         this.config = new ApiConfig(settingsManager);
         this.chatApi = new ChatApi(config);
         this.messageApi = new MessageApi(config);

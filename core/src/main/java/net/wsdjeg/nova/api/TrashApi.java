@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 
 import net.wsdjeg.nova.ApiClient.TrashCallback;
 import net.wsdjeg.nova.ApiClient.TrashPurgeCallback;
@@ -120,21 +119,21 @@ public class TrashApi {
                         entries.add(entry);
                     }
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(entries));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final String message = readErrorMessage(conn);
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(message != null && !message.isEmpty()
                                 ? message : ("Error: " + code)));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "listTrash failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -215,17 +214,17 @@ public class TrashApi {
                         }
                     }
                     final String restoredId = sessionId;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(restoredId));
                 } else {
                     final String message = readErrorMessage(conn);
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(code, message));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "restoreTrash failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError(NETWORK_ERROR, "Network error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -275,17 +274,17 @@ public class TrashApi {
                 int responseCode = conn.getResponseCode();
 
                 if (responseCode == 204 || responseCode == 200) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess());
                 } else {
                     final String message = readErrorMessage(conn);
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError(code, message));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "purgeTrash failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError(NETWORK_ERROR, "Network error: " + e.getMessage()));
             } finally {
                 if (conn != null) {

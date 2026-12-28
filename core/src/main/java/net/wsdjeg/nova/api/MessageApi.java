@@ -1,8 +1,7 @@
 package net.wsdjeg.nova.api;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.Platforms;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -224,33 +223,33 @@ public class MessageApi {
                     JSONArray jsonArray = new JSONArray(response.toString());
                     List<ChatMessage> messages = parseMessageList(jsonArray);
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(messages));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else if (responseCode == 404) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session not found"));
                 } else if (responseCode == 400) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Bad Request: Missing session ID"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (java.net.SocketException e) {
                 Log.e(TAG, "getMessages SocketException: " + e.getMessage());
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Connection error: " + e.getMessage()));
             } catch (java.io.IOException e) {
                 Log.e(TAG, "getMessages IOException: " + e.getMessage());
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } catch (Exception e) {
                 Log.e(TAG, "getMessages failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -322,33 +321,33 @@ public class MessageApi {
                     JSONArray jsonArray = new JSONArray(response.toString());
                     List<ChatMessage> messages = parseMessageList(jsonArray);
 
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(messages));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else if (responseCode == 404) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session not found"));
                 } else if (responseCode == 400) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Bad Request: Invalid parameters"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (java.net.SocketException e) {
                 Log.e(TAG, "getMessagesWithOptions SocketException: " + e.getMessage());
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Connection error: " + e.getMessage()));
             } catch (java.io.IOException e) {
                 Log.e(TAG, "getMessagesWithOptions IOException: " + e.getMessage());
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } catch (Exception e) {
                 Log.e(TAG, "getMessagesWithOptions failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -452,33 +451,33 @@ public class MessageApi {
                     }
                     Collections.sort(indices);
                     final List<Integer> finalIndices = indices;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess(finalIndices));
                 } else if (responseCode == 400) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Bad Request: Missing search query"));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else if (responseCode == 404) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session not found"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (java.net.SocketException e) {
                 Log.e(TAG, "searchMessages SocketException: " + e.getMessage());
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Connection error: " + e.getMessage()));
             } catch (java.io.IOException e) {
                 Log.e(TAG, "searchMessages IOException: " + e.getMessage());
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } catch (Exception e) {
                 Log.e(TAG, "searchMessages failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Error: " + e.getMessage()));
             } finally {
                 if (br != null) {
@@ -533,28 +532,28 @@ public class MessageApi {
                 int responseCode = conn.getResponseCode();
 
                 if (responseCode == 204) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onSuccess());
                 } else if (responseCode == 400) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Invalid or out-of-range message index"));
                 } else if (responseCode == 404) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session not found"));
                 } else if (responseCode == 409) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Session is in progress, cannot delete message"));
                 } else if (responseCode == 401) {
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Unauthorized: Invalid API Key"));
                 } else {
                     final int code = responseCode;
-                    new Handler(Looper.getMainLooper()).post(() ->
+                    Platforms.get().post(() ->
                         callback.onError("Error: " + code));
                 }
             } catch (Exception e) {
                 Log.e(TAG, "deleteMessage failed", e);
-                new Handler(Looper.getMainLooper()).post(() ->
+                Platforms.get().post(() ->
                     callback.onError("Network error: " + e.getMessage()));
             } finally {
                 if (conn != null) {

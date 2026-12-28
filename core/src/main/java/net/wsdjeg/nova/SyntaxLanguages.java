@@ -1,7 +1,5 @@
 package net.wsdjeg.nova;
 
-import androidx.annotation.Nullable;
-
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -74,8 +72,7 @@ public final class SyntaxLanguages {
      * @param info ``` 后面的内容，例如 "java"、"python title=foo"、"{.json}"
      * @return 语言定义；空、未登记或未写语言时返回 null
      */
-    @Nullable
-    static Language resolve(@Nullable String info) {
+    static Language resolve(String info) {
         if (info == null) return null;
 
         String text = info.trim();
