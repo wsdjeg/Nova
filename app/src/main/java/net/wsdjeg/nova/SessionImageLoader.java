@@ -11,13 +11,8 @@ import android.util.LruCache;
 
 import net.wsdjeg.nova.api.FileApi;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -37,13 +32,12 @@ import java.util.concurrent.Executors;
  *    不需要等服务端 / 网络 —— 这是"刚发的图片立刻能预览"的唯一路径。
  * 2. **服务端文件端点**：历史消息、重启 App 之后都走这条。
  *
- * 缓存分三层：
+ * 缓存分三层，其中**磁盘布局 / ETag 账本 / 失败记忆的规则都在 core 的
+ * {@link ImageCacheStore} 里**（桌面端共用同一套规则，只有解码器不同），
+ * 这里只保留 Android 特有的部分：
  * - 内存 LruCache<key, Bitmap>：滑动时零延迟（key 含 maxPx，缩略图与大图分开）
- * - 磁盘 cacheDir/img_cache/<sha256>.bin + .etag：重启后仍能命中；
- *   etag 用于 If-None-Match 条件请求，文件没变时服务端回 304，
- *   不重复下载同一张图（文件被替换时 ETag 自动变化）
- * - 失败记忆（60s）：404 / 403 / 网络错误短时间内不再重试，
- *   避免 RecyclerView 反复 bind 时把同一个失败请求打个不停
+ * - 2 线程固定池 + 主线程回调 + inFlight 请求合并
+ * - BitmapFactory 两遍解码（inSampleSize 降采样，避免 4K 照片解码 OOM）
  *
  * 线程模型：
  * - 2 线程固定池做 IO / 解码
@@ -58,11 +52,6 @@ public class SessionImageLoader {
 
     /** 气泡缩略图的最大边长（dp）：气泡最大宽度 320dp，160dp 足够清晰 */
     public static final int THUMB_MAX_DP = 160;
-
-    /** 失败记忆窗口：这段时间内同一 path 直接失败，不再发请求 */
-    private static final long FAILURE_RETRY_MS = 60_000L;
-
-    private static final long DISK_CACHE_MAX_BYTES = 64L * 1024 * 1024;
 
     /**
      * 加载结果回调（主线程）
@@ -79,13 +68,14 @@ public class SessionImageLoader {
     private final Context appContext;
     private final FileApi fileApi;
     private final String sessionId;
-    private final String cacheKeyPrefix;
+
+    /** 缓存规则（键组成 / 磁盘布局 / ETag / 失败记忆）：与桌面端共用 */
+    private final ImageCacheStore cacheStore;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
 
     private final LruCache<String, Bitmap> memoryCache;
-    private final File diskDir;
 
     /** 本地 Uri 覆盖：path -> content:// 或 file:// Uri（pending 气泡即时预览用） */
     private final Map<String, String> localUris = new HashMap<>();
@@ -93,17 +83,12 @@ public class SessionImageLoader {
     /** 并发请求合并：requestKey -> 等待中的回调列表 */
     private final Map<String, List<Callback>> inFlight = new HashMap<>();
 
-    /** 失败记忆：path -> 失败时间（ms） */
-    private final Map<String, Long> failedAt = new HashMap<>();
-
     public SessionImageLoader(Context context, FileApi fileApi, String sessionId, String baseUrl) {
         this.appContext = context.getApplicationContext();
         this.fileApi = fileApi;
         this.sessionId = sessionId;
-        // 磁盘缓存跨账号 / 跨会话共享，键里必须带账号与会话：
-        // 只用 path 的话，两个账号里的 images/a.png 会互相覆盖
-        this.cacheKeyPrefix = (baseUrl == null ? "" : baseUrl) + "|"
-                + (sessionId == null ? "" : sessionId) + "|";
+        this.cacheStore = new ImageCacheStore(new File(appContext.getCacheDir(), "img_cache"),
+                baseUrl, sessionId);
 
         int maxKb = (int) (Runtime.getRuntime().maxMemory() / 1024);
         int cacheSize = Math.min(maxKb / 8, 16 * 1024); // 最多 16MB
@@ -113,8 +98,6 @@ public class SessionImageLoader {
                 return value != null ? value.getByteCount() / 1024 : 0;
             }
         };
-
-        this.diskDir = new File(appContext.getCacheDir(), "img_cache");
     }
 
     /**
@@ -156,19 +139,16 @@ public class SessionImageLoader {
     public void load(final String path, final int maxPx, final Callback callback) {
         if (path == null || path.isEmpty() || callback == null) return;
 
-        final String memKey = cacheKeyPrefix + path + "@" + maxPx;
+        final String memKey = cacheStore.memoryKey(path, maxPx);
         Bitmap cached = memoryCache.get(memKey);
         if (cached != null) {
             callback.onSuccess(cached);
             return;
         }
 
-        synchronized (failedAt) {
-            Long at = failedAt.get(path);
-            if (at != null && System.currentTimeMillis() - at < FAILURE_RETRY_MS) {
-                callback.onFailure(404);
-                return;
-            }
+        if (cacheStore.isRecentlyFailed(path)) {
+            callback.onFailure(404);
+            return;
         }
 
         final String localUri;
@@ -210,13 +190,9 @@ public class SessionImageLoader {
             final int resultCode = httpCode;
             if (result != null) {
                 memoryCache.put(memKey, result);
-                synchronized (failedAt) {
-                    failedAt.remove(path);
-                }
+                cacheStore.clearFailure(path);
             } else {
-                synchronized (failedAt) {
-                    failedAt.put(path, System.currentTimeMillis());
-                }
+                cacheStore.rememberFailure(path);
             }
 
             List<Callback> waiting;
@@ -253,17 +229,16 @@ public class SessionImageLoader {
      * 顺序：带 If-None-Match 条件请求 →
      *   304 用磁盘旧数据 / 200 写磁盘后解码 /
      *   失败时若磁盘有旧副本仍可用（老服务器没有该端点也能看缓存过的图）。
+     *
+     * ETag 账本与磁盘读写都在 {@link ImageCacheStore}，这里只管解码。
      */
     private LoadResult loadFromServer(String path, int maxPx) {
-        File binFile = diskFile(path, ".bin");
-        File etagFile = diskFile(path, ".etag");
-
-        String etag = readText(etagFile);
+        String etag = cacheStore.readEtag(path);
 
         FileApi.FileResult res = fileApi.download(sessionId, path, etag);
         if (res.notModified) {
             // 304：文件没变，用磁盘上的副本
-            byte[] data = readBytes(binFile);
+            byte[] data = cacheStore.readBytes(path);
             if (data != null && data.length > 0) {
                 Bitmap bmp = decodeBytes(data, maxPx);
                 if (bmp != null) return new LoadResult(bmp, 304);
@@ -275,7 +250,7 @@ public class SessionImageLoader {
         if (res.httpCode != 200 || res.data == null || res.data.length == 0) {
             Log.d(TAG, "file fetch failed: " + path + " code=" + res.httpCode);
             // 端点不存在（404）时本地磁盘副本仍可用：老服务器也能看到缓存过的图
-            byte[] data = readBytes(binFile);
+            byte[] data = cacheStore.readBytes(path);
             if (data != null && data.length > 0) {
                 Bitmap bmp = decodeBytes(data, maxPx);
                 if (bmp != null) return new LoadResult(bmp, res.httpCode);
@@ -283,11 +258,7 @@ public class SessionImageLoader {
             return new LoadResult(null, res.httpCode == 0 ? 404 : res.httpCode);
         }
 
-        if (res.etag != null && !res.etag.isEmpty()) {
-            writeText(etagFile, res.etag);
-        }
-        writeBytes(binFile, res.data);
-        trimDiskCache();
+        cacheStore.writeEntry(path, res.data, res.etag);
         return new LoadResult(decodeBytes(res.data, maxPx), 200);
     }
 
@@ -336,94 +307,6 @@ public class SessionImageLoader {
             sample *= 2;
         }
         return sample;
-    }
-
-    // ── 磁盘缓存 ────────────────────────────────────────────────
-
-    private File diskFile(String path, String suffix) {
-        return new File(diskDir, sha256(cacheKeyPrefix + path) + suffix);
-    }
-
-    private static String sha256(String input) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(digest.length * 2);
-            for (byte b : digest) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            // 理论上不会发生（SHA-256 必然存在）；退化成 hashCode 也比崩强
-            return Integer.toHexString(input.hashCode());
-        }
-    }
-
-    private static byte[] readBytes(File file) {
-        if (file == null || !file.exists() || file.length() <= 0) return null;
-        if (file.length() > DISK_CACHE_MAX_BYTES) return null;
-        try (FileInputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                baos.write(buf, 0, n);
-            }
-            return baos.toByteArray();
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static void writeBytes(File file, byte[] data) {
-        try {
-            if (!file.getParentFile().exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                file.getParentFile().mkdirs();
-            }
-            try (FileOutputStream out = new FileOutputStream(file)) {
-                out.write(data);
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "writeBytes failed: " + file, e);
-        }
-    }
-
-    private static String readText(File file) {
-        byte[] data = readBytes(file);
-        if (data == null) return null;
-        return new String(data, StandardCharsets.UTF_8);
-    }
-
-    private static void writeText(File file, String text) {
-        writeBytes(file, text.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /**
-     * 磁盘缓存总量超过上限时，删掉最旧的一部分（按 lastModified 排序）
-     *
-     * 图片缓存目录在 cacheDir 下，系统本身也会在存储紧张时清理，
-     * 所以这里只做一个粗略的容量上限，不做 LRU 索引。
-     */
-    private void trimDiskCache() {
-        File[] files = diskDir.listFiles();
-        if (files == null || files.length == 0) return;
-        long total = 0;
-        for (File f : files) {
-            total += f.length();
-        }
-        if (total <= DISK_CACHE_MAX_BYTES) return;
-
-        java.util.Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
-        long target = total - DISK_CACHE_MAX_BYTES / 2;
-        long freed = 0;
-        for (File f : files) {
-            if (freed >= target) break;
-            long len = f.length();
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
-            freed += len;
-        }
     }
 
     /**
