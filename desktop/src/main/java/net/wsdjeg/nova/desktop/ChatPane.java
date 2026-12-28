@@ -26,7 +26,16 @@ import net.wsdjeg.nova.Session;
  * 复用 :core 的消息层：
  * - GET /messages 拉历史 -> ChatMessageMapper 转 Message
  * - POST / 发送 -> SSE（ChatStreamHelper）渲染未落库的尾部内容
- * - done 之后由历史消息接管，clearBuffer 收尾（与 Android 端同一条路径）
+ *
+ * done 之后的交接（与 Android 端 ChatActivity 同一条路径，见 AGENTS.md
+ * 的 "SSE done Freeze"）：
+ *
+ *   done(complete=true) -> ChatStreamHelper#freezeTail：尾部项保留成最终文本
+ *                          并标记 streamSettled，缓冲不丢
+ *   onStreamCompleted   -> 只触发一次历史刷新，**不** clearBuffer
+ *                          （否则两次网络往返之间整条回复会闪一下消失）
+ *   历史真的落地      -> addedNew && streamingActive -> clearBuffer() 收尾
+ *   complete=false     -> ChatStreamHelper 自己已经把尾部项丢掉，这里只刷新
  */
 final class ChatPane extends BorderPane {
 
@@ -45,6 +54,11 @@ final class ChatPane extends BorderPane {
 
     /** 正在流式渲染的尾部消息（不进入 messages 列表） */
     private Message streamingMessage;
+    /** 尾部项是否存在（对应 Android 的 streamingActive） */
+    private boolean streamingActive;
+
+    /** 上一批历史消息的指纹，用于判断「这次刷新是否真的带回新消息」 */
+    private String lastHistoryFingerprint = "";
 
     ChatPane(DesktopApp app) {
         this.app = app;
@@ -85,6 +99,8 @@ final class ChatPane extends BorderPane {
         this.apiClient = app.apiClient();
         this.messages.clear();
         this.streamingMessage = null;
+        this.streamingActive = false;
+        this.lastHistoryFingerprint = "";
         renderMessages();
 
         if (apiClient == null) {
@@ -120,48 +136,87 @@ final class ChatPane extends BorderPane {
         });
     }
 
+    // ==================== 历史消息 ====================
+
     private void loadMessages() {
+        if (apiClient == null || sessionId == null) {
+            return;
+        }
+        final String requestingSession = sessionId;
         apiClient.getMessages(sessionId, new ApiClient.MessagesCallback() {
             @Override
             public void onSuccess(List<ChatMessage> chatMessages) {
-                messages.clear();
+                // 迟到的响应（已经切到别的会话）直接丢弃
+                if (!requestingSession.equals(sessionId)) {
+                    return;
+                }
+                List<Message> loaded = new ArrayList<>();
                 for (int i = 0; i < chatMessages.size(); i++) {
                     ChatMessage raw = chatMessages.get(i);
                     Message msg = ChatMessageMapper.toMessage(raw, i + 1);
                     if (msg.shouldDisplay()) {
-                        messages.add(msg);
+                        loaded.add(msg);
                     }
+                }
+
+                String fingerprint = historyFingerprint(loaded);
+                boolean addedNew = !fingerprint.equals(lastHistoryFingerprint);
+
+                messages.clear();
+                messages.addAll(loaded);
+                lastHistoryFingerprint = fingerprint;
+
+                // 官方消息已进入历史：这时才释放冻结尾部项。
+                // 反过来（收到 done 就 clearBuffer）会在两次网络往返之间
+                // 让整条回复闪一下消失 —— 见类注释。
+                if (addedNew && streamingActive) {
+                    clearStreamBuffer();
                 }
                 renderMessages();
             }
 
             @Override
             public void onError(String error) {
+                if (!requestingSession.equals(sessionId)) {
+                    return;
+                }
                 app.setStatus("消息加载失败：" + error);
             }
         });
     }
+
+    private static String historyFingerprint(List<Message> list) {
+        if (list.isEmpty()) {
+            return "0";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(list.size());
+        Message last = list.get(list.size() - 1);
+        sb.append('|').append(last.getRole())
+                .append('|').append(last.getCreated())
+                .append('|').append(last.getContent() != null ? last.getContent().length() : 0);
+        return sb.toString();
+    }
+
+    // ==================== SSE ====================
 
     private void startStreamHelper() {
         streamHelper = new ChatStreamHelper(apiClient, sessionId, new ChatStreamHelper.Callback() {
             @Override
             public void onStreamingMessage(Message message) {
                 streamingMessage = message;
+                streamingActive = message != null;
                 renderMessages();
             }
 
             @Override
             public void onStreamCompleted(boolean persisted) {
-                // 已落库：拉一次历史，再释放尾部项（否则回复会闪一下消失）
-                if (persisted) {
-                    loadMessages();
-                    if (streamHelper != null) {
-                        streamHelper.clearBuffer();
-                    }
-                } else {
-                    streamingMessage = null;
-                    renderMessages();
-                }
+                // persisted=true：尾部项已被 ChatStreamHelper 冻结（内容不再增长，
+                // streamSettled=true），这里只刷新历史把正式消息拉进来 ——
+                // 释放尾部项由 loadMessages 的 addedNew 分支负责。
+                // persisted=false：部分文本作废，ChatStreamHelper 已经回调过
+                // onStreamingMessage(null)，这里同样只刷新。
+                loadMessages();
             }
 
             @Override
@@ -178,7 +233,17 @@ final class ChatPane extends BorderPane {
             streamHelper = null;
         }
         streamingMessage = null;
+        streamingActive = false;
     }
+
+    /** 丢弃本地流式缓冲（历史已带回新消息时调用） */
+    private void clearStreamBuffer() {
+        if (streamHelper != null) {
+            streamHelper.clearBuffer();
+        }
+    }
+
+    // ==================== 发送 / 停止 ====================
 
     private void send() {
         if (sessionId == null || apiClient == null) {
@@ -233,6 +298,8 @@ final class ChatPane extends BorderPane {
             }
         });
     }
+
+    // ==================== 渲染 ====================
 
     /** 重建消息区：历史消息 + 流式尾部项 */
     private void renderMessages() {
