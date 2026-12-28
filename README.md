@@ -28,7 +28,6 @@ Continue your AI sessions away from the keyboard.
 
 <!-- vim-markdown-toc GFM -->
 
-- [Screenshots](#screenshots)
 - [Why Nova?](#why-nova)
     - [AI Chat Experience](#ai-chat-experience)
     - [Session Management](#session-management)
@@ -70,41 +69,6 @@ Continue your AI sessions away from the keyboard.
 - [License](#license)
 
 <!-- vim-markdown-toc -->
-
-## Screenshots
-
-The main screenshot is shown above. The rest of the app:
-
-<table align="center">
-  <tr>
-    <th align="center" width="50%">Chat Screen</th>
-    <th align="center" width="50%">Session List</th>
-  </tr>
-  <tr>
-    <td align="center"><img alt="chat screen" src="https://github.com/user-attachments/assets/b05b7ddd-434c-4d7e-9c5f-4b1bb8e96f90" /></td>
-    <td align="center"><img alt="session list" src="https://github.com/user-attachments/assets/71b50d8a-8d85-498e-a966-b324c5bd0b80" /></td>
-  </tr>
-</table>
-
-<table align="center">
-  <tr>
-    <th align="center" width="50%">Account List</th>
-    <th align="center" width="50%">Edit Account</th>
-  </tr>
-  <tr>
-    <td align="center"><img alt="account list" src="https://github.com/user-attachments/assets/102dd9a0-ae93-45c5-88d6-32d716dc35ff" /></td>
-    <td align="center"><img alt="edit account" src="https://github.com/user-attachments/assets/a4f10477-b6eb-40c2-9ced-e2c298b8e69d" width="70%" /></td>
-  </tr>
-</table>
-
-<table align="center">
-  <tr>
-    <th align="center" width="50%">About</th>
-  </tr>
-  <tr>
-    <td align="center"><img alt="about" src="https://github.com/user-attachments/assets/422d42b7-6ed5-4f51-86f3-bb612a04999a" width="70%" /></td>
-  </tr>
-</table>
 
 ## Why Nova?
 
