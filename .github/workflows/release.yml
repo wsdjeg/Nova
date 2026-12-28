@@ -154,6 +154,19 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 1
 
+      # ── 桌面端（JavaFX）分发包 ────────────────────────────────────
+      # 与 APK 一样挂到 release / prerelease 上，桌面用户不用自己编译。
+      # :desktop 用 application 插件，distZip 产出可执行的 bin 脚本 + lib/ 依赖。
+      - name: Build Desktop distribution
+        run: gradle :desktop:distZip --no-daemon --stacktrace
+
+      - name: Upload Desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-desktop
+          path: desktop/build/distributions/Nova-desktop.zip
+          retention-days: 1
+
   pr-check:
     needs: build
     if: github.event_name == 'pull_request'
@@ -175,10 +188,19 @@ jobs:
           name: nova-apk
           path: ./apk
 
-      - name: Rename APK for prerelease
+      - name: Download Desktop distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: nova-desktop
+          path: ./desktop-dist
+
+      - name: Rename assets for prerelease
         env:
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
-        run: mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
+        run: |
+          mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
+          mv ./desktop-dist/Nova-desktop.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop.zip
+          ls -l ./apk ./desktop-dist
 
       - name: Delete old prerelease
         env:
@@ -200,6 +222,7 @@ jobs:
           SHORT_SHA: ${{ needs.build.outputs.short_sha }}
           BUILD_TIME: ${{ needs.build.outputs.build_time }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
+          REPO: ${{ github.repository }}
         run: |
           {
             echo "**版本**: ${VERSION_NAME}"
@@ -207,6 +230,16 @@ jobs:
             echo "**时间**: ${BUILD_TIME}"
             echo ""
             echo "${COMMIT_MSG}"
+            echo ""
+            # 下载链接：页面上的 Assets 列表随发布变化，这里写死固定 URL，
+            # 让「下载」这一步不用先找文件 —— 文件名与 gh release create 传的
+            # 资源名必须一致，改一处就要改另一处。
+            echo "## 下载"
+            echo ""
+            echo "| 平台 | 文件 | 说明 |"
+            echo "|------|------|------|"
+            echo "| Android 7.0+ | [Nova-v${VERSION_NAME}.apk](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}.apk) | Debug 签名，首次安装即可 |"
+            echo "| Windows / macOS / Linux | [Nova-v${VERSION_NAME}-desktop.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop.zip) | 需要 JDK 17+，解压后运行 bin/Nova |"
             echo ""
             echo "> 开发版，可能包含未完成功能"
           } > ./release_notes.md
@@ -223,7 +256,8 @@ jobs:
               --prerelease \
               --title "PreRelease v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
-              ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk
+              ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop.zip
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -243,10 +277,19 @@ jobs:
           name: nova-apk
           path: ./apk
 
-      - name: Rename APK for release
+      - name: Download Desktop distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: nova-desktop
+          path: ./desktop-dist
+
+      - name: Rename assets for release
         env:
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
-        run: mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
+        run: |
+          mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
+          mv ./desktop-dist/Nova-desktop.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop.zip
+          ls -l ./apk ./desktop-dist
 
       - name: Read CHANGELOG
         id: changelog
@@ -273,10 +316,20 @@ jobs:
           VERSION_CODE: ${{ needs.build.outputs.version_code }}
           BUILD_TIME: ${{ needs.build.outputs.build_time }}
           CHANGELOG: ${{ steps.changelog.outputs.CHANGELOG }}
+          REPO: ${{ github.repository }}
         run: |
           {
             echo "**版本**: ${VERSION_NAME} (Build ${VERSION_CODE})"
             echo "**构建时间**: ${BUILD_TIME}"
+            echo ""
+            # 下载链接：tag 名与 gh release create 的 tag 一致（v{version}），
+            # 资源名与下面 gh release create 传的文件名一致，改一处就要改另一处。
+            echo "## 下载"
+            echo ""
+            echo "| 平台 | 文件 | 说明 |"
+            echo "|------|------|------|"
+            echo "| Android 7.0+ | [Nova-v${VERSION_NAME}.apk](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}.apk) | Debug 签名，首次安装即可 |"
+            echo "| Windows / macOS / Linux | [Nova-v${VERSION_NAME}-desktop.zip](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}-desktop.zip) | 需要 JDK 17+，解压后运行 bin/Nova |"
             echo ""
             echo "${CHANGELOG}"
           } > ./release_notes.md
@@ -292,7 +345,8 @@ jobs:
               --target ${{ github.sha }} \
               --title "Release v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
-              ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk
+              ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop.zip
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

@@ -14,6 +14,26 @@ application {
     // 主类不继承 Application：JavaFX 在 classpath 上运行时，
     // 若 main 类继承 Application 会报 "JavaFX runtime components are missing"
     mainClass = 'net.wsdjeg.nova.desktop.Launcher'
+    // 分发包里的启动脚本名（bin/Nova），不用默认的目录名 desktop
+    applicationName = 'Nova'
+}
+
+// ── 分发包命名 ──────────────────────────────────────────────────────
+// CI（.github/workflows/release.yml）把 distZip 的产物挂到 release / prerelease
+// 上，因此文件名必须稳定可知：Nova-desktop.zip。
+// 版本号不放进来（会随发行版变化）—— CI 再按 Nova-v{version}-desktop.zip 重命名，
+// 与 APK 的命名规则保持一致。
+//
+// 注意：distZip 里的 JavaFX jar 是**按构建机器**选的 classifier（见下面
+// javafxClassifier），CI 跑在 ubuntu-latest 上，因此发布出来的包只含 linux-x64
+// 的原生库。Windows / macOS 需要在本机跑 gradle :desktop:installDist 自行打包。
+tasks.named('distZip') {
+    archiveFileName = 'Nova-desktop.zip'
+}
+
+// 没人用 tar 包，不必每次构建都生成一份
+tasks.named('distTar') {
+    enabled = false
 }
 
 // JavaFX 依赖按当前平台选择 classifier（mavenCentral 上的 org.openjfx 构件带平台后缀）。
