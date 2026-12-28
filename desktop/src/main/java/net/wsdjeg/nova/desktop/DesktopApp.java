@@ -60,6 +60,7 @@ public final class DesktopApp extends Application {
     private Label accountLabel;
     private ChatPane chatPane;
     private Stage accountWindow;
+    private Stage settingsWindow;
 
     @Override
     public void init() {
@@ -150,8 +151,11 @@ public final class DesktopApp extends Application {
         }
     }
 
-    /** 会话右键菜单：重命名 / 置顶 / 删除 */
+    /** 会话右键菜单：设置 / 重命名 / 置顶 / 删除 */
     private ContextMenu buildSessionMenu(SessionListCell cell) {
+        MenuItem settings = new MenuItem("会话设置…");
+        settings.setOnAction(e -> openSessionSettings(cell.getItem()));
+
         MenuItem rename = new MenuItem("重命名…");
         rename.setOnAction(e -> sessionActions.rename(cell.getItem()));
 
@@ -161,7 +165,32 @@ public final class DesktopApp extends Application {
         MenuItem delete = new MenuItem("删除…");
         delete.setOnAction(e -> sessionActions.delete(cell.getItem()));
 
-        return new ContextMenu(rename, pin, delete);
+        return new ContextMenu(settings, rename, pin, delete);
+    }
+
+    /**
+     * 打开会话设置窗口（对应 Android 端 SessionSettingsActivity）
+     *
+     * 单实例：重复点击只前置已有窗口；窗口里改的是同一个 session，
+     * 所以换会话时直接复用这扇窗（load 重新拉数据）。
+     */
+    private void openSessionSettings(Session session) {
+        if (session == null) {
+            return;
+        }
+        if (settingsWindow != null && settingsWindow.isShowing()) {
+            settingsWindow.toFront();
+            return;
+        }
+        SessionSettingsPane pane = new SessionSettingsPane(this, session,
+                saved -> refreshSessions());
+        settingsWindow = new Stage();
+        settingsWindow.setTitle("会话设置 · " + session.getTitle());
+        settingsWindow.initOwner(sessionList.getScene().getWindow());
+        settingsWindow.setScene(new Scene(pane, 620, 620));
+        settingsWindow.setOnCloseRequest(e -> settingsWindow = null);
+        settingsWindow.show();
+        pane.load();
     }
 
     private ToolBar buildToolBar() {
