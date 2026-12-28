@@ -1,0 +1,47 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+// 桌面端使用 JavaFX 21（要求 JDK 17+），因此本模块目标是 17；
+// :core 仍是 Java 8 字节码，17 可以直接消费。
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+application {
+    // 主类不继承 Application：JavaFX 在 classpath 上运行时，
+    // 若 main 类继承 Application 会报 "JavaFX runtime components are missing"
+    mainClass = 'net.wsdjeg.nova.desktop.Launcher'
+}
+
+// JavaFX 依赖按当前平台选择 classifier（mavenCentral 上的 org.openjfx 构件带平台后缀）。
+// 不用 org.openjfx.javafxplugin：Android CI（gradle assembleDebug）也会配置本模块，
+// 显式声明依赖可以把构建绑在 mavenCentral 上，不额外依赖插件门户的版本。
+def javafxVersion = '21.0.4'
+
+def javafxClassifier = {
+    String os = System.getProperty('os.name', '').toLowerCase()
+    String arch = System.getProperty('os.arch', '')
+    boolean aarch64 = arch == 'aarch64' || arch == 'arm64'
+    if (os.contains('win')) {
+        return aarch64 ? 'win-aarch64' : 'win'
+    }
+    if (os.contains('mac') || os.contains('darwin')) {
+        return aarch64 ? 'mac-aarch64' : 'mac'
+    }
+    return aarch64 ? 'linux-aarch64' : 'linux'
+}()
+
+dependencies {
+    implementation project(':core')
+
+    // core 对 org.json 只声明 compileOnly（Android 端由平台自带），桌面端必须自带
+    implementation 'org.json:json:20231013'
+
+    implementation "org.openjfx:javafx-base:${javafxVersion}:${javafxClassifier}"
+    implementation "org.openjfx:javafx-graphics:${javafxVersion}:${javafxClassifier}"
+    implementation "org.openjfx:javafx-controls:${javafxVersion}:${javafxClassifier}"
+}
+

@@ -1,0 +1,198 @@
+package net.wsdjeg.nova.desktop;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import javafx.application.Application;
+import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.SplitPane;
+import javafx.scene.control.ToolBar;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+import javafx.stage.Stage;
+
+import net.wsdjeg.nova.Account;
+import net.wsdjeg.nova.ApiClient;
+import net.wsdjeg.nova.Session;
+import net.wsdjeg.nova.core.Labels;
+import net.wsdjeg.nova.core.Platforms;
+import net.wsdjeg.nova.core.SessionStore;
+import net.wsdjeg.nova.core.SettingsStore;
+
+/**
+ * 桌面端主窗口（JavaFX）
+ *
+ * Phase 1 的最小闭环：
+ *   - 注册 Platform / Labels / KeyValueStore 接缝（与 Android 端一一对应）
+ *   - 左侧会话列表（GET /sessions），右侧聊天面板（GET /messages + SSE + POST /）
+ *
+ * 数据层全部复用 :core：AccountStore / SessionStore / SettingsStore / ApiClient /
+ * ChatStreamHelper，两端只有 UI 层不同。
+ *
+ * 注意：JavaFX 控件只能在 FX 线程创建，因此 ListView / Label 等在 {@link #start}
+ * 里 new，而不是做成字段初始化器（字段初始化发生在主线程，早于 FX 线程就绪）。
+ */
+public final class DesktopApp extends Application {
+
+    private DesktopStores stores;
+    private DesktopAccountManager accountManager;
+    private SessionStore sessionStore;
+    private SettingsStore settings;
+
+    private ApiClient apiClient;
+    private Account activeAccount;
+
+    private ListView<Session> sessionList;
+    private Label statusLabel;
+    private ChatPane chatPane;
+
+    @Override
+    public void init() {
+        // 数据目录：~/.local/share/Nova（Linux）/ ~/Library/Application Support/Nova（macOS）
+        // Windows 用 %APPDATA%\Nova；JavaFX 没有跨平台的应用数据 API，这里自己判定
+        stores = new DesktopStores(dataDir());
+
+        accountManager = new DesktopAccountManager(stores.accounts);
+        sessionStore = new SessionStore(stores.sessions, accountManager);
+        accountManager.setSessionHook(sessionStore::deleteAccountSessions);
+        settings = new SettingsStore(stores.settings);
+    }
+
+    private static Path dataDir() {
+        String os = System.getProperty("os.name", "").toLowerCase();
+        String home = System.getProperty("user.home", ".");
+        if (os.contains("win")) {
+            String appData = System.getenv("APPDATA");
+            Path base = Paths.get(appData != null ? appData : home);
+            return base.resolve("Nova");
+        }
+        if (os.contains("mac") || os.contains("darwin")) {
+            return Paths.get(home, "Library", "Application Support", "Nova");
+        }
+        return Paths.get(home, ".local", "share", "Nova");
+    }
+
+    @Override
+    public void start(Stage stage) {
+        // 平台接缝必须在任何 ApiClient 调用之前注册（此时 Toolkit 已就绪）
+        Platforms.set(new JavaFxPlatform());
+        Labels.Holder.set(() -> "New Session");
+
+        activeAccount = accountManager.getActiveAccount();
+        if (activeAccount != null
+                && activeAccount.getUrl() != null && !activeAccount.getUrl().isEmpty()
+                && activeAccount.getApiKey() != null && !activeAccount.getApiKey().isEmpty()) {
+            apiClient = new ApiClient(activeAccount.getUrl(), activeAccount.getApiKey());
+        }
+
+        sessionList = new ListView<>();
+        statusLabel = new Label();
+        chatPane = new ChatPane(this);
+
+        BorderPane root = new BorderPane();
+        root.setTop(buildToolBar());
+        root.setCenter(buildSplitPane());
+        root.setBottom(statusLabel);
+        BorderPane.setMargin(statusLabel, new Insets(4, 8, 4, 8));
+
+        sessionList.setCellFactory(list -> new SessionListCell(accountManager, settings));
+        sessionList.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) -> {
+            if (sel != null) {
+                chatPane.openSession(sel);
+            }
+        });
+
+        Scene scene = new Scene(root, 1080, 720);
+        stage.setTitle("Nova");
+        stage.setScene(scene);
+        stage.setOnCloseRequest(e -> shutdown());
+        stage.show();
+
+        refreshSessions();
+    }
+
+    private ToolBar buildToolBar() {
+        Button refresh = new Button("刷新会话");
+        refresh.setOnAction(e -> refreshSessions());
+
+        Button newSession = new Button("新建会话");
+        newSession.setOnAction(e -> chatPane.createSession());
+
+        String accountText = activeAccount != null
+                ? activeAccount.getDisplayName()
+                : "未配置账号";
+        Label accountLabel = new Label("账号：" + accountText);
+
+        return new ToolBar(refresh, newSession, accountLabel);
+    }
+
+    private SplitPane buildSplitPane() {
+        VBox left = new VBox(sessionList);
+        VBox.setVgrow(sessionList, Priority.ALWAYS);
+
+        SplitPane split = new SplitPane(left, chatPane);
+        split.setOrientation(Orientation.HORIZONTAL);
+        split.setDividerPositions(0.28);
+        return split;
+    }
+
+    /** 拉取当前账号的会话列表 */
+    void refreshSessions() {
+        if (apiClient == null) {
+            setStatus("请先在账号设置里配置服务器地址与 API Key");
+            return;
+        }
+        String accountId = activeAccount != null ? activeAccount.getId() : null;
+        setStatus("加载会话列表…");
+        apiClient.getSessions(accountId, new ApiClient.SessionsCallback() {
+            @Override
+            public void onSuccess(java.util.List<Session> sessions) {
+                sessionList.getItems().setAll(sessions);
+                setStatus("已加载 " + sessions.size() + " 个会话");
+            }
+
+            @Override
+            public void onError(String error) {
+                setStatus("会话列表加载失败：" + error);
+            }
+        });
+    }
+
+    void setStatus(String text) {
+        if (statusLabel != null) {
+            statusLabel.setText(text);
+        }
+    }
+
+    ApiClient apiClient() {
+        return apiClient;
+    }
+
+    Account activeAccount() {
+        return activeAccount;
+    }
+
+    DesktopAccountManager accountManager() {
+        return accountManager;
+    }
+
+    SessionStore sessionStore() {
+        return sessionStore;
+    }
+
+    private void shutdown() {
+        if (chatPane != null) {
+            chatPane.shutdown();
+        }
+        if (stores != null) {
+            stores.flushAll();
+        }
+    }
+}
+
