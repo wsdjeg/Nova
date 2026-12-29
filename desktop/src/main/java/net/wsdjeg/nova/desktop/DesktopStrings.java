@@ -191,6 +191,32 @@ final class DesktopStrings {
         EN.put("识别失败：{0}", "Recognition failed: {0}");
         EN.put("引擎 {0} 不可用，改用服务端默认引擎重试",
                 "Engine {0} is unavailable, retrying with the server default");
+
+        // ── 会话回收站（TrashPane）────────────────────────────
+        EN.put("没有配置账号", "No account configured");
+        EN.put("正在加载回收站…", "Loading trash…");
+        EN.put("回收站加载失败（{0}）：{1}", "Failed to load trash ({0}): {1}");
+        EN.put("回收站共 {0} 条", "{0} snapshots in trash");
+        EN.put("找不到该条目所属的账号", "Could not find the account this snapshot belongs to");
+        EN.put("恢复", "Restore");
+        EN.put("正在恢复…", "Restoring…");
+        EN.put("已恢复会话：{0}", "Session restored: {0}");
+        EN.put("已恢复会话", "Session restored");
+        EN.put("永久删除", "Delete permanently");
+        EN.put("永久删除「{0}」的这份快照？此操作不可撤销。",
+                "Permanently delete this snapshot of \"{0}\"? This cannot be undone.");
+        EN.put("正在删除…", "Deleting…");
+        EN.put("快照已永久删除", "Snapshot deleted permanently");
+        EN.put("回收站里已经没有这条快照", "This snapshot is no longer in the trash");
+        EN.put("同名会话已存在，服务端拒绝覆盖；请先处理那个会话再恢复",
+                "A session with the same name already exists and the server refused to overwrite it; "
+                        + "handle that session first, then restore");
+        EN.put("快照文件存在但内容不可用", "The snapshot file exists but its content is unusable");
+        EN.put("恢复失败：{0}", "Restore failed: {0}");
+        // 「删除失败：{0}」已由 SessionActions 一节提供（同值）
+        EN.put("未知账号", "Unknown account");
+        EN.put("网络异常", "Network error");
+        EN.put("{0} 条消息", "{0} messages");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */

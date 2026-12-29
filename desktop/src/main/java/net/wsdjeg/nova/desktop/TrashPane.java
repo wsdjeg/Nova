@@ -1,7 +1,10 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -45,7 +48,7 @@ final class TrashPane extends BorderPane {
 
     private final ListView<TrashEntry> list = new ListView<>();
     private final Label statusLabel = new Label();
-    private final Button refreshButton = new Button("刷新");
+    private final Button refreshButton = new Button(t("刷新"));
 
     /** 打开面板时的那份账号快照（恢复 / 清除要用它取 ApiClient） */
     private final List<Account> accounts = new ArrayList<>();
@@ -75,10 +78,10 @@ final class TrashPane extends BorderPane {
         accounts.addAll(app.accountManager().getAccounts());
         if (accounts.isEmpty()) {
             list.getItems().clear();
-            statusLabel.setText("没有配置账号");
+            statusLabel.setText(t("没有配置账号"));
             return;
         }
-        statusLabel.setText("正在加载回收站…");
+        statusLabel.setText(t("正在加载回收站…"));
 
         final List<TrashEntry> merged = new ArrayList<>();
         // 每台服务器各拉一次；谁先回来先显示（不等最慢的那台）
@@ -97,8 +100,8 @@ final class TrashPane extends BorderPane {
 
                         @Override
                         public void onError(String error) {
-                            statusLabel.setText("回收站加载失败（"
-                                    + account.getDisplayName() + "）：" + error);
+                            statusLabel.setText(t("回收站加载失败（{0}）：{1}",
+                                    account.getDisplayName(), error));
                         }
                     });
         }
@@ -107,7 +110,7 @@ final class TrashPane extends BorderPane {
     private void applyMerged(List<TrashEntry> merged) {
         merged.sort((a, b) -> Long.compare(b.getDeletedAtMillis(), a.getDeletedAtMillis()));
         list.getItems().setAll(merged);
-        statusLabel.setText("回收站共 " + merged.size() + " 条");
+        statusLabel.setText(t("回收站共 {0} 条", merged.size()));
     }
 
     private Account accountFor(TrashEntry entry) {
@@ -137,19 +140,19 @@ final class TrashPane extends BorderPane {
         }
         final Account account = accountFor(entry);
         if (account == null) {
-            statusLabel.setText("找不到该条目所属的账号");
+            statusLabel.setText(t("找不到该条目所属的账号"));
             return;
         }
         operating = true;
-        statusLabel.setText("正在恢复…");
+        statusLabel.setText(t("正在恢复…"));
         new ApiClient(account.getUrl(), account.getApiKey())
                 .restoreTrash(entry.getTarget(), new ApiClient.TrashRestoreCallback() {
                     @Override
                     public void onSuccess(String sessionId) {
                         operating = false;
                         statusLabel.setText(sessionId != null && !sessionId.isEmpty()
-                                ? "已恢复会话：" + sessionId
-                                : "已恢复会话");
+                                ? t("已恢复会话：{0}", sessionId)
+                                : t("已恢复会话"));
                         list.getItems().remove(entry);
                         app.refreshSessions();
                     }
@@ -165,14 +168,14 @@ final class TrashPane extends BorderPane {
     /** 永久删除一条快照（不可撤销，先确认） */
     private void confirmPurge(TrashEntry entry) {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                "永久删除「" + entry.getDisplayTitle() + "」的这份快照？此操作不可撤销。",
+                t("永久删除「{0}」的这份快照？此操作不可撤销。", entry.getDisplayTitle()),
                 ButtonType.OK, ButtonType.CANCEL);
-        alert.setTitle("永久删除");
+        alert.setTitle(t("永久删除"));
         alert.setHeaderText(null);
         if (app.mainWindow() != null) {
             alert.initOwner(app.mainWindow());
         }
-        java.util.Optional<ButtonType> result = alert.showAndWait();
+        Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
             purge(entry);
         }
@@ -184,17 +187,17 @@ final class TrashPane extends BorderPane {
         }
         final Account account = accountFor(entry);
         if (account == null) {
-            statusLabel.setText("找不到该条目所属的账号");
+            statusLabel.setText(t("找不到该条目所属的账号"));
             return;
         }
         operating = true;
-        statusLabel.setText("正在删除…");
+        statusLabel.setText(t("正在删除…"));
         new ApiClient(account.getUrl(), account.getApiKey())
                 .purgeTrash(entry.getTarget(), new ApiClient.TrashPurgeCallback() {
                     @Override
                     public void onSuccess() {
                         operating = false;
-                        statusLabel.setText("快照已永久删除");
+                        statusLabel.setText(t("快照已永久删除"));
                         list.getItems().remove(entry);
                     }
 
@@ -214,22 +217,22 @@ final class TrashPane extends BorderPane {
      */
     private static String describeRestoreError(int httpCode, String error) {
         if (httpCode == 404) {
-            return "回收站里已经没有这条快照";
+            return t("回收站里已经没有这条快照");
         }
         if (httpCode == 409) {
-            return "同名会话已存在，服务端拒绝覆盖；请先处理那个会话再恢复";
+            return t("同名会话已存在，服务端拒绝覆盖；请先处理那个会话再恢复");
         }
         if (httpCode == 400) {
-            return "快照文件存在但内容不可用";
+            return t("快照文件存在但内容不可用");
         }
-        return "恢复失败：" + fallbackErrorText(httpCode, error);
+        return t("恢复失败：{0}", fallbackErrorText(httpCode, error));
     }
 
     private static String describePurgeError(int httpCode, String error) {
         if (httpCode == 404) {
-            return "回收站里已经没有这条快照";
+            return t("回收站里已经没有这条快照");
         }
-        return "删除失败：" + fallbackErrorText(httpCode, error);
+        return t("删除失败：{0}", fallbackErrorText(httpCode, error));
     }
 
     /** 服务端没给 error 文本时用状态码兜底，避免出现「失败: null」 */
@@ -238,7 +241,7 @@ final class TrashPane extends BorderPane {
             return error.trim();
         }
         if (httpCode == TrashApi.NETWORK_ERROR) {
-            return "网络异常";
+            return t("网络异常");
         }
         return "HTTP " + httpCode;
     }
@@ -279,7 +282,7 @@ final class TrashPane extends BorderPane {
             StringBuilder meta = new StringBuilder();
             meta.append(TimeUtils.formatTime(entry.getDeletedAtMillis()));
             if (entry.getMessageCount() > 0) {
-                meta.append("  ·  ").append(entry.getMessageCount()).append(" 条消息");
+                meta.append("  ·  ").append(t("{0} 条消息", entry.getMessageCount()));
             }
             Label metaLabel = new Label(meta.toString());
             metaLabel.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");
@@ -294,10 +297,10 @@ final class TrashPane extends BorderPane {
             }
             HBox.setHgrow(texts, Priority.ALWAYS);
 
-            Button restore = new Button("恢复");
+            Button restore = new Button(t("恢复"));
             restore.setOnAction(e -> restore(entry));
 
-            Button purge = new Button("永久删除");
+            Button purge = new Button(t("永久删除"));
             purge.setOnAction(e -> confirmPurge(entry));
 
             VBox actions = new VBox(4, restore, purge);
@@ -313,7 +316,7 @@ final class TrashPane extends BorderPane {
 
         private String accountLabel(TrashEntry entry) {
             Account account = accountFor(entry);
-            return account != null ? account.getDisplayName() : "未知账号";
+            return account != null ? account.getDisplayName() : t("未知账号");
         }
     }
 }
