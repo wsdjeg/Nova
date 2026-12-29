@@ -1,9 +1,12 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -46,21 +49,34 @@ final class UsageStatsPane extends BorderPane {
     private static final int WINDOW_30D = 2;
     private static final int WINDOW_TOTAL = 3;
 
-    private static final String[] WINDOW_LABELS = {"最近 24 小时", "最近 7 天", "最近 30 天", "全部"};
+    /** 「全部」的协议侧占位值（不是文案，不翻译） */
     private static final String ALL = "*";
-    private static final String ALL_LABEL = "全部";
 
     private final DesktopApp app;
 
     private final ComboBox<String> windowBox = new ComboBox<>();
     private final ComboBox<String> providerBox = new ComboBox<>();
     private final ComboBox<String> modelBox = new ComboBox<>();
-    private final Button refreshButton = new Button("刷新");
-    private final Button clearButton = new Button("清空统计");
+    private final Button refreshButton = new Button(t("刷新"));
+    private final Button clearButton = new Button(t("清空统计"));
     private final Label summaryLabel = new Label();
     private final Label statusLabel = new Label();
     private final ListView<Entry> list = new ListView<>();
-    private final Label emptyLabel = new Label("该窗口内没有用量记录");
+    private final Label emptyLabel = new Label(t("该窗口内没有用量记录"));
+
+    /**
+     * 窗口下拉框的展示文案（下标与 WINDOW_* 一一对应）
+     *
+     * 在构造时按当前语言算出来 —— 静态字段会在类第一次被碰到时初始化，
+     * 万一早于 DesktopApp#start 的语言设置，文案就会是旧语言。放进实例字段就
+     * 不可能早于面板创建。
+     */
+    private final String[] windowLabels = {
+            t("最近 24 小时"), t("最近 7 天"), t("最近 30 天"), t("全部")
+    };
+
+    /** 下拉框里「全部」这一项的文案（也是判断是否选中的依据） */
+    private final String allLabel = t("全部");
 
     private ApiClient apiClient;
     private UsageStats lastStats;
@@ -89,7 +105,7 @@ final class UsageStatsPane extends BorderPane {
         this.app = app;
         setPadding(new Insets(8));
 
-        windowBox.getItems().setAll(WINDOW_LABELS);
+        windowBox.getItems().setAll(windowLabels);
         windowBox.getSelectionModel().select(WINDOW_TOTAL);
         windowBox.setOnAction(e -> {
             if (suppressSelection) {
@@ -103,25 +119,25 @@ final class UsageStatsPane extends BorderPane {
             load();
         });
 
-        providerBox.getItems().setAll(ALL_LABEL);
+        providerBox.getItems().setAll(allLabel);
         providerBox.getSelectionModel().select(0);
         providerBox.setOnAction(e -> {
             if (suppressSelection) {
                 return;
             }
-            currentProvider = ALL_LABEL.equals(providerBox.getValue())
+            currentProvider = allLabel.equals(providerBox.getValue())
                     ? ALL : providerBox.getValue();
             rebuildModelBox(lastStats, ALL.equals(currentProvider) ? null : currentProvider);
             applyFilter();
         });
 
-        modelBox.getItems().setAll(ALL_LABEL);
+        modelBox.getItems().setAll(allLabel);
         modelBox.getSelectionModel().select(0);
         modelBox.setOnAction(e -> {
             if (suppressSelection) {
                 return;
             }
-            currentModel = ALL_LABEL.equals(modelBox.getValue())
+            currentModel = allLabel.equals(modelBox.getValue())
                     ? ALL : modelBox.getValue();
             applyFilter();
         });
@@ -129,7 +145,8 @@ final class UsageStatsPane extends BorderPane {
         refreshButton.setOnAction(e -> load());
         clearButton.setOnAction(e -> confirmClear());
 
-        HBox top = new HBox(8, new Label("窗口"), windowBox, new Label("Provider"), providerBox,
+        HBox top = new HBox(8, new Label(t("窗口")), windowBox,
+                new Label("Provider"), providerBox,
                 new Label("Model"), modelBox, refreshButton, clearButton);
         top.setAlignment(Pos.CENTER_LEFT);
         top.setPadding(new Insets(0, 0, 6, 0));
@@ -153,7 +170,7 @@ final class UsageStatsPane extends BorderPane {
     void load() {
         apiClient = app.apiClient();
         if (apiClient == null) {
-            statusLabel.setText("未配置账号（服务器地址 + API Key）");
+            statusLabel.setText(t("未配置账号（服务器地址 + API Key）"));
             return;
         }
         int hours = 0;
@@ -165,7 +182,7 @@ final class UsageStatsPane extends BorderPane {
         } else if (currentWindow == WINDOW_30D) {
             days = 30;
         }
-        statusLabel.setText("正在加载用量统计…");
+        statusLabel.setText(t("正在加载用量统计…"));
         apiClient.getUsageStats(hours, days, new ApiClient.UsageStatsCallback() {
             @Override
             public void onSuccess(UsageStats stats) {
@@ -177,7 +194,7 @@ final class UsageStatsPane extends BorderPane {
 
             @Override
             public void onError(String error) {
-                statusLabel.setText("加载失败：" + error);
+                statusLabel.setText(t("加载失败：{0}", error));
             }
         });
     }
@@ -188,7 +205,7 @@ final class UsageStatsPane extends BorderPane {
         currentProvider = ALL;
         currentModel = ALL;
         List<String> names = new ArrayList<>();
-        names.add(ALL_LABEL);
+        names.add(allLabel);
         if (stats != null) {
             names.addAll(stats.getStats().keySet());
         }
@@ -219,7 +236,7 @@ final class UsageStatsPane extends BorderPane {
             }
         }
         List<String> names = new ArrayList<>();
-        names.add(ALL_LABEL);
+        names.add(allLabel);
         names.addAll(seen.keySet());
         modelBox.getItems().setAll(names);
         modelBox.getSelectionModel().select(0);
@@ -266,25 +283,28 @@ final class UsageStatsPane extends BorderPane {
         list.getItems().setAll(entries);
         emptyLabel.setVisible(entries.isEmpty());
 
-        String windowLabel = WINDOW_LABELS[Math.max(0, Math.min(currentWindow, WINDOW_LABELS.length - 1))];
+        String windowLabel = windowLabels[
+                Math.max(0, Math.min(currentWindow, windowLabels.length - 1))];
         if (entries.isEmpty()) {
-            summaryLabel.setText(windowLabel + "：没有用量记录");
+            summaryLabel.setText(t("{0}：没有用量记录", windowLabel));
             return;
         }
 
         // 汇总用服务端 total_tokens 的累加值（= prompt + completion），
         // 不把输入输出再相加一遍，避免与服务器口径不一致时对不上
         StringBuilder sb = new StringBuilder();
-        sb.append(windowLabel).append(" · ").append(entries.size()).append(" 条记录")
-                .append(" · ").append(Session.formatTokens(totalRequests)).append(" 次请求")
-                .append(" · ").append(Session.formatTokens(totalTokens)).append(" tokens")
-                .append("（输入 ").append(Session.formatTokens(totalPrompt))
-                .append(" / 输出 ").append(Session.formatTokens(totalCompletion)).append("）");
+        sb.append(windowLabel).append(" · ")
+                .append(t("{0} 条记录", entries.size())).append(" · ")
+                .append(t("{0} 次请求", Session.formatTokens(totalRequests))).append(" · ")
+                .append(Session.formatTokens(totalTokens)).append(" tokens")
+                .append(t("（输入 {0} / 输出 {1}）",
+                        Session.formatTokens(totalPrompt),
+                        Session.formatTokens(totalCompletion)));
         // cached 为 0（例如该 provider 不用前缀缓存）时省略缓存段，
         // 避免在概要里出现没有信息量的 ⚡0%
         if (totalCached > 0) {
-            sb.append("  ⚡ 缓存命中 ")
-                    .append(Session.cacheHitPercent(totalPrompt, totalCached)).append("%");
+            sb.append(t("  ⚡ 缓存命中 {0}%",
+                    Session.cacheHitPercent(totalPrompt, totalCached)));
         }
         summaryLabel.setText(sb.toString());
     }
@@ -299,14 +319,14 @@ final class UsageStatsPane extends BorderPane {
             return;
         }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                "清空服务端的全部用量统计（total / hourly / daily 三层都会被删掉）？",
+                t("清空服务端的全部用量统计（total / hourly / daily 三层都会被删掉）？"),
                 ButtonType.OK, ButtonType.CANCEL);
-        alert.setTitle("清空用量统计");
+        alert.setTitle(t("清空用量统计"));
         alert.setHeaderText(null);
         if (app.mainWindow() != null) {
             alert.initOwner(app.mainWindow());
         }
-        java.util.Optional<ButtonType> result = alert.showAndWait();
+        Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
             clearUsageStats();
         }
@@ -316,13 +336,13 @@ final class UsageStatsPane extends BorderPane {
         apiClient.clearUsageStats(new ApiClient.ClearUsageStatsCallback() {
             @Override
             public void onSuccess() {
-                statusLabel.setText("用量统计已清空");
+                statusLabel.setText(t("用量统计已清空"));
                 load();
             }
 
             @Override
             public void onError(String error) {
-                statusLabel.setText("清空失败：" + error);
+                statusLabel.setText(t("清空失败：{0}", error));
             }
         });
     }
@@ -343,19 +363,17 @@ final class UsageStatsPane extends BorderPane {
             Label title = new Label(entry.title);
             title.setStyle("-fx-font-weight: bold;");
 
-            Label requests = new Label(entry.record.getRequests() + " 次请求");
+            Label requests = new Label(t("{0} 次请求", entry.record.getRequests()));
             requests.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
 
-            String tokens = Session.formatTokens(entry.record.getTotalTokens()) + " tokens";
-            StringBuilder detail = new StringBuilder();
-            detail.append("输入 ").append(Session.formatTokens(entry.record.getPromptTokens()))
-                    .append(" / 输出 ").append(Session.formatTokens(entry.record.getCompletionTokens()));
+            String tokens = t("{0} tokens（输入 {1} / 输出 {2}）",
+                    Session.formatTokens(entry.record.getTotalTokens()),
+                    Session.formatTokens(entry.record.getPromptTokens()),
+                    Session.formatTokens(entry.record.getCompletionTokens()));
             int hit = Session.cacheHitPercent(entry.record.getPromptTokens(),
                     entry.record.getCachedTokens());
-            if (hit > 0) {
-                detail.append("  ⚡ ").append(hit).append("%");
-            }
-            Label tokenLabel = new Label(tokens + "（" + detail + "）");
+            String detail = hit > 0 ? tokens + t("  ⚡ {0}%", hit) : tokens;
+            Label tokenLabel = new Label(detail);
             tokenLabel.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
 
             VBox texts = new VBox(2, title, tokenLabel);

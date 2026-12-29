@@ -217,6 +217,29 @@ final class DesktopStrings {
         EN.put("未知账号", "Unknown account");
         EN.put("网络异常", "Network error");
         EN.put("{0} 条消息", "{0} messages");
+
+        // ── 用量统计（UsageStatsPane）─────────────────────────
+        EN.put("最近 24 小时", "Last 24 hours");
+        EN.put("最近 7 天", "Last 7 days");
+        EN.put("最近 30 天", "Last 30 days");
+        EN.put("全部", "All");
+        EN.put("窗口", "Window");
+        EN.put("清空统计", "Clear stats");
+        EN.put("该窗口内没有用量记录", "No usage records in this window");
+        EN.put("正在加载用量统计…", "Loading usage stats…");
+        EN.put("{0}：没有用量记录", "{0}: no usage data");
+        EN.put("{0} 条记录", "{0} records");
+        EN.put("（输入 {0} / 输出 {1}）", " (prompt {0} / completion {1})");
+        EN.put("  ⚡ 缓存命中 {0}%", "  ⚡ cache hit {0}%");
+        EN.put("{0} 次请求", "{0} requests");
+        EN.put("{0} tokens（输入 {1} / 输出 {2}）",
+                "{0} tokens (prompt {1} / completion {2})");
+        EN.put("  ⚡ {0}%", "  ⚡ {0}%");
+        EN.put("清空用量统计", "Clear usage stats");
+        EN.put("清空服务端的全部用量统计（total / hourly / daily 三层都会被删掉）？",
+                "Clear all usage statistics on the server (total / hourly / daily will all be wiped)?");
+        EN.put("用量统计已清空", "Usage statistics cleared");
+        EN.put("清空失败：{0}", "Clear failed: {0}");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */
