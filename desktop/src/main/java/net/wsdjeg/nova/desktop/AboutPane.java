@@ -1,0 +1,143 @@
+package net.wsdjeg.nova.desktop;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Scanner;
+
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import net.wsdjeg.nova.core.Log;
+
+/**
+ * 桌面端关于页（对应 Android 的 AboutActivity）
+ *
+ * 只显示不可变的构建信息 + 一个「检查更新」按钮：
+ * - 版本号取自 {@link NovaVersion#VERSION}（与 app/build.gradle 的 versionName 同步）
+ * - 项目主页来自 NovaVersion.REPO_URL
+ * - 「检查更新」走 GitHub Releases API（与 Android 端同一个仓库），
+ *   失败静默降级成一句说明 —— 关于页不该因为网络问题卡住或报错弹窗
+ *
+ * 更新检查没有自动执行：它是一次外网请求，只有用户主动点了才发。
+ */
+final class AboutPane extends VBox {
+
+    private static final String TAG = "AboutPane";
+
+    private final Label updateLabel = new Label();
+    private final Button checkButton = new Button("检查更新");
+
+    AboutPane(DesktopApp app) {
+        super(12);
+        setPadding(new Insets(18));
+        setPrefWidth(460);
+
+        Label title = new Label("Nova");
+        title.setStyle("-fx-font-family: serif; -fx-font-size: 30px; -fx-font-weight: bold;");
+
+        Label subtitle = new Label("桌面端（JavaFX）");
+        subtitle.setStyle("-fx-text-fill: #666666;");
+
+        Label version = new Label("版本 " + NovaVersion.VERSION);
+        version.setStyle("-fx-text-fill: #333333;");
+
+        Label repo = new Label(NovaVersion.REPO_URL);
+        repo.setStyle("-fx-text-fill: #1565C0; -fx-font-family: monospace;"
+                + " -fx-font-size: 11px;");
+
+        Button copyVersion = new Button("复制版本信息");
+        copyVersion.setOnAction(e -> {
+            ClipboardContent content = new ClipboardContent();
+            content.putString("Nova " + NovaVersion.VERSION + " (desktop)");
+            Clipboard.getSystemClipboard().setContent(content);
+            updateLabel.setText("版本信息已复制到剪贴板");
+        });
+
+        updateLabel.setWrapText(true);
+        updateLabel.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+
+        checkButton.setOnAction(e -> checkForUpdates());
+
+        HBox actions = new HBox(8, checkButton, copyVersion);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        Label note = new Label("Nova 与 Neovim 的 chat.nvim 配合使用；"
+                + "所有会话数据保存在服务端，本机只缓存列表与图片。");
+        note.setWrapText(true);
+        note.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");
+
+        getChildren().addAll(title, subtitle, version, repo, actions, updateLabel, note);
+    }
+
+    // ==================== 检查更新 ====================
+
+    private void checkForUpdates() {
+        checkButton.setDisable(true);
+        updateLabel.setText("正在检查更新…");
+        new Thread(() -> {
+            String message;
+            try {
+                message = fetchLatestRelease();
+            } catch (Exception e) {
+                Log.w(TAG, "update check failed", e);
+                message = "检查更新失败：" + e.getMessage();
+            }
+            final String text = message;
+            javafx.application.Platform.runLater(() -> {
+                checkButton.setDisable(false);
+                updateLabel.setText(text);
+            });
+        }, "NovaUpdateCheck").start();
+    }
+
+    /** 读 GitHub Releases API，取最新一条的名字；与当前版本一致就说明已是最新 */
+    private String fetchLatestRelease() throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(NovaVersion.RELEASES_API).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                return "检查更新失败：HTTP " + code;
+            }
+            try (InputStream in = conn.getInputStream();
+                 Scanner scanner = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
+                if (!scanner.hasNext()) {
+                    return "检查更新失败：响应为空";
+                }
+                JSONArray releases = new JSONArray(scanner.next());
+                if (releases.length() == 0) {
+                    return "该仓库还没有发布任何版本";
+                }
+                JSONObject latest = releases.getJSONObject(0);
+                String tag = latest.optString("tag_name", "");
+                String name = latest.optString("name", "");
+                String label = !tag.isEmpty() ? tag : name;
+                if (label.isEmpty()) {
+                    return "检查更新失败：响应里没有版本号";
+                }
+                return label.equals(NovaVersion.VERSION)
+                        ? "已是最新版本（" + label + "）"
+                        : "发现新版本：" + label + "（当前 " + NovaVersion.VERSION + "）";
+            }
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+}
+

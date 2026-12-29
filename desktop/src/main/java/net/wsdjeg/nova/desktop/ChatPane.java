@@ -541,28 +541,43 @@ final class ChatPane extends BorderPane {
         };
     }
 
-    /** 新建会话（cwd / provider / model 走服务端默认） */
+    /**
+     * 新建会话
+     *
+     * provider / model 取设置页的「默认 Provider / Model」；两者留空时传 null，
+     * 由服务端自己选第一个可用模型（与 Android 端一致：设置页的值只是默认值，
+     * 留空绝不在客户端猜一个名字）。
+     */
     void createSession() {
         if (apiClient == null) {
             app.setStatus("请先配置账号（服务器地址 + API Key）");
             return;
         }
         String accountId = app.activeAccount() != null ? app.activeAccount().getId() : null;
+        String provider = AppSettingsPane.defaultProvider(app.settings());
+        String model = AppSettingsPane.defaultModel(app.settings());
+        // provider 为空时 model 也一起丢弃（否则会提交一个没有 provider 的 model）
+        if (provider.isEmpty()) {
+            model = "";
+        }
         app.setStatus("创建会话…");
-        apiClient.createSession(null, null, null, accountId, new ApiClient.CreateSessionCallback() {
-            @Override
-            public void onSuccess(Session session) {
-                app.sessionStore().addOrUpdateSession(session, accountId);
-                app.refreshSessions();
-                app.setStatus("已创建会话 " + session.getSessionId());
-                openSession(session);
-            }
+        apiClient.createSession(null,
+                provider.isEmpty() ? null : provider,
+                model.isEmpty() ? null : model,
+                accountId, new ApiClient.CreateSessionCallback() {
+                    @Override
+                    public void onSuccess(Session session) {
+                        app.sessionStore().addOrUpdateSession(session, accountId);
+                        app.refreshSessions();
+                        app.setStatus("已创建会话 " + session.getSessionId());
+                        openSession(session);
+                    }
 
-            @Override
-            public void onError(String error) {
-                app.setStatus("创建会话失败：" + error);
-            }
-        });
+                    @Override
+                    public void onError(String error) {
+                        app.setStatus("创建会话失败：" + error);
+                    }
+                });
     }
 
     // ==================== 图片上传 ====================

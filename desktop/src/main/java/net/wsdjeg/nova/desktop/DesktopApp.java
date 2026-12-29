@@ -71,6 +71,8 @@ public final class DesktopApp extends Application {
     private Stage trashWindow;
     private Stage usageWindow;
     private Stage serverLogWindow;
+    private Stage appSettingsWindow;
+    private Stage aboutWindow;
 
     /** 数据目录（init 里解析一次；图片缓存目录由它派生） */
     private Path dataDir;
@@ -314,11 +316,48 @@ public final class DesktopApp extends Application {
         Button serverLogs = new Button("服务端日志");
         serverLogs.setOnAction(e -> openServerLogs());
 
+        Button appSettings = new Button("设置");
+        appSettings.setOnAction(e -> openAppSettings());
+
+        Button about = new Button("关于");
+        about.setOnAction(e -> openAbout());
+
         accountLabel = new Label("账号：" + (activeAccount != null
                 ? activeAccount.getDisplayName()
                 : "未配置账号"));
 
-        return new ToolBar(refresh, newSession, accounts, trash, usage, serverLogs, accountLabel);
+        return new ToolBar(refresh, newSession, accounts, trash, usage, serverLogs,
+                appSettings, about, accountLabel);
+    }
+
+    /** 打开应用设置窗口（单实例；主题 / 语言 / 语音识别方式 / 标签色 / 默认 provider·model） */
+    private void openAppSettings() {
+        if (appSettingsWindow != null && appSettingsWindow.isShowing()) {
+            appSettingsWindow.toFront();
+            return;
+        }
+        AppSettingsPane pane = new AppSettingsPane(this);
+        appSettingsWindow = new Stage();
+        appSettingsWindow.setTitle("设置");
+        appSettingsWindow.initOwner(sessionList.getScene().getWindow());
+        appSettingsWindow.setScene(new Scene(pane, 560, 460));
+        appSettingsWindow.setOnCloseRequest(e -> appSettingsWindow = null);
+        appSettingsWindow.show();
+    }
+
+    /** 打开关于窗口（单实例；版本 / 项目地址 / 手动检查更新） */
+    private void openAbout() {
+        if (aboutWindow != null && aboutWindow.isShowing()) {
+            aboutWindow.toFront();
+            return;
+        }
+        AboutPane pane = new AboutPane(this);
+        aboutWindow = new Stage();
+        aboutWindow.setTitle("关于 Nova");
+        aboutWindow.initOwner(sessionList.getScene().getWindow());
+        aboutWindow.setScene(new Scene(pane, 460, 340));
+        aboutWindow.setOnCloseRequest(e -> aboutWindow = null);
+        aboutWindow.show();
     }
 
     /**
