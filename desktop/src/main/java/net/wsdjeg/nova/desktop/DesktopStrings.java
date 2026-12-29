@@ -409,6 +409,50 @@ final class DesktopStrings {
         // ── 图片上传（DesktopUploadHelper）────────────────────
         EN.put("选择图片", "Choose images");
         EN.put("图片", "Images");
+
+        // ── 会话设置（SessionSettingsPane）────────────────────
+        EN.put("会话 ID", "Session ID");
+        EN.put("复制会话 ID", "Copy session ID");
+        EN.put("会话 ID 为空", "Session ID is empty");
+        EN.put("已复制会话 ID", "Session ID copied");
+        EN.put("会话标题", "Session title");
+        EN.put("标题", "Title");
+        EN.put("工作目录（cwd）", "Working directory (cwd)");
+        EN.put("上传路径", "Upload path");
+        EN.put("例如：images/", "e.g. images/");
+        EN.put("思考强度", "Reasoning effort");
+        EN.put("默认", "Default");
+        EN.put("ASR 引擎", "ASR engine");
+        EN.put("跟随服务端默认", "Follow server default");
+        EN.put("（不可用）", " (unavailable)");
+        EN.put("模型加载中…", "Loading models…");
+        EN.put("未配置账号或会话为空", "No account configured, or the session is empty");
+        EN.put("加载会话信息…", "Loading session info…");
+        EN.put("会话信息加载失败：{0}", "Failed to load session info: {0}");
+        EN.put("Token 用量：{0}（输入 {1} / 输出 {2}）",
+                "Token usage: {0} (prompt {1} / completion {2})");
+        EN.put("加载 provider 列表…", "Loading provider list…");
+        EN.put("provider 列表加载失败：{0}", "Failed to load provider list: {0}");
+        EN.put("账户计量", "Account meters");
+        EN.put("配额加载中…（服务端正在刷新）",
+                "Loading quota… (the server is refreshing)");
+        EN.put("集成桥接", "Integration bridge");
+        EN.put("绑定", "Bind");
+        EN.put("解绑", "Unbind");
+        EN.put("解绑全部", "Unbind all");
+        EN.put("（尚无绑定）", "(nothing bound yet)");
+        EN.put("该平台已绑定：{0}", "Already bound to this platform: {0}");
+        EN.put("已绑定：{0}", "Bound: {0}");
+        EN.put("绑定失败：{0}", "Bind failed: {0}");
+        EN.put("已解绑：{0}", "Unbound: {0}");
+        EN.put("解绑失败：{0}", "Unbind failed: {0}");
+        EN.put("已解绑全部集成", "All integrations unbound");
+        EN.put("数据尚未加载完成", "Data has not finished loading");
+        EN.put("请选择 provider", "Select a provider");
+        EN.put("请选择 model", "Select a model");
+        EN.put("保存中…", "Saving…");
+        EN.put("设置已保存", "Settings saved");
+        EN.put("保存失败", "Save failed");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */

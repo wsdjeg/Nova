@@ -1,11 +1,15 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -13,10 +17,16 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
+import javafx.util.StringConverter;
 
 import net.wsdjeg.nova.ApiClient;
 import net.wsdjeg.nova.AsrCapabilities;
@@ -52,18 +62,28 @@ final class SessionSettingsPane extends VBox {
 
     /** 思考强度：UI 文案与 API 取值一一对应，顺序不能乱 */
     private static final String[] EFFORT_TOKENS = {"", "low", "medium", "high"};
-    private static final String[] EFFORT_LABELS = {"默认", "low", "medium", "high"};
 
     private static final String[] BRIDGE_PLATFORMS = {
             "discord", "dingtalk", "lark", "slack", "telegram", "wecom", "weixin"
     };
 
-    /** 模型列表延迟加载时的占位项（保存时视为"未指定 model"） */
-    private static final String MODELS_LOADING = "模型加载中…";
-
     private final DesktopApp app;
     private final Session session;
     private final Listener listener;
+
+    /**
+     * 思考强度的展示文案（下标与 EFFORT_TOKENS 一一对应）
+     *
+     * 只有第 0 项（清除 = 用 provider 默认深度）是给人看的字；low / medium / high
+     * 是 PUT /session/:id/reasoning 的取值，不能翻译。放在实例字段里是因为
+     * 静态字段可能早于 DesktopApp#start 的语言设置初始化。
+     */
+    private final String[] effortLabels = {
+            t("默认"), "low", "medium", "high"
+    };
+
+    /** 模型列表延迟加载时的占位项（保存时视为"未指定 model"） */
+    private final String modelsLoading = t("模型加载中…");
 
     private final TextField titleField = new TextField();
     private final TextField cwdField = new TextField();
@@ -81,10 +101,10 @@ final class SessionSettingsPane extends VBox {
 
     private final Label usageLabel = new Label();
     private final Label statusLabel = new Label();
-    private final Button saveButton = new Button("保存");
+    private final Button saveButton = new Button(t("保存"));
 
     /** 配额手动刷新（force=true 跳过服务端 60s TTL） */
-    private final Button quotaRefreshButton = new Button("刷新");
+    private final Button quotaRefreshButton = new Button(t("刷新"));
 
     private ApiClient apiClient;
 
@@ -119,7 +139,7 @@ final class SessionSettingsPane extends VBox {
      */
     private static final long QUOTA_RETRY_DELAY_MS = 1200L;
     private static final int QUOTA_RETRY_MAX = 4;
-    private javafx.animation.Timeline quotaRetryTimeline;
+    private Timeline quotaRetryTimeline;
     private int quotaRetryCount;
 
     // 本次保存的目标值：5 个 PUT 并发，回调里统一从这些字段收尾
@@ -152,9 +172,9 @@ final class SessionSettingsPane extends VBox {
 
         // 配额区块：标题行（计量 + 刷新按钮）+ 卡片本体
         // 刷新按钮走 force=true 跳过服务端的 60s TTL，用户主动要求时才重取
-        Label quotaTitle = new Label("账户计量");
+        Label quotaTitle = new Label(t("账户计量"));
         quotaTitle.setStyle("-fx-font-weight: bold;");
-        quotaRefreshButton.setText("刷新");
+        quotaRefreshButton.setText(t("刷新"));
         quotaRefreshButton.setStyle("-fx-font-size: 10px; -fx-padding: 0 6 0 6;");
         quotaRefreshButton.setOnAction(e -> {
             String provider = providerBox.getValue();
@@ -165,7 +185,7 @@ final class SessionSettingsPane extends VBox {
             quotaRetryCount = 0;
             loadQuota(provider, true);
         });
-        javafx.scene.layout.Region quotaSpacer = new javafx.scene.layout.Region();
+        Region quotaSpacer = new Region();
         HBox.setHgrow(quotaSpacer, Priority.ALWAYS);
         HBox quotaHeader = new HBox(6, quotaTitle, quotaSpacer, quotaRefreshButton);
         quotaHeader.setAlignment(Pos.CENTER_LEFT);
@@ -190,21 +210,21 @@ final class SessionSettingsPane extends VBox {
         grid.setHgap(8);
         grid.setVgap(8);
 
-        titleField.setPromptText("会话标题");
-        cwdField.setPromptText("工作目录（cwd）");
-        uploadPathField.setPromptText("例如：images/");
+        titleField.setPromptText(t("会话标题"));
+        cwdField.setPromptText(t("工作目录（cwd）"));
+        uploadPathField.setPromptText(t("例如：images/"));
 
         providerBox.setMaxWidth(Double.MAX_VALUE);
         modelBox.setMaxWidth(Double.MAX_VALUE);
         effortBox.setMaxWidth(Double.MAX_VALUE);
         asrEngineBox.setMaxWidth(Double.MAX_VALUE);
 
-        effortBox.getItems().setAll(Arrays.asList(EFFORT_LABELS));
+        effortBox.getItems().setAll(Arrays.asList(effortLabels));
         effortBox.getSelectionModel().select(0);
 
         // provider 的数据是模块名，渲染换成 display_name（模块名始终是主键：
         // 它才是 PUT /session/:id/provider 与 GET /quota?provider= 的取值）
-        providerBox.setConverter(new javafx.util.StringConverter<String>() {
+        providerBox.setConverter(new StringConverter<String>() {
             @Override
             public String toString(String name) {
                 if (name == null || name.isEmpty()) {
@@ -234,11 +254,11 @@ final class SessionSettingsPane extends VBox {
             loadQuota(selected, true);
         });
 
-        asrEngineBox.setConverter(new javafx.util.StringConverter<String>() {
+        asrEngineBox.setConverter(new StringConverter<String>() {
             @Override
             public String toString(String name) {
                 if (name == null || name.isEmpty()) {
-                    return "跟随服务端默认";
+                    return t("跟随服务端默认");
                 }
                 AsrEngine engine = asrCapabilities != null
                         ? asrCapabilities.findEngine(name) : null;
@@ -246,7 +266,7 @@ final class SessionSettingsPane extends VBox {
                     return name;
                 }
                 String label = engine.getDisplayName();
-                return engine.isAvailable() ? label : label + "（不可用）";
+                return engine.isAvailable() ? label : label + t("（不可用）");
             }
 
             @Override
@@ -256,36 +276,35 @@ final class SessionSettingsPane extends VBox {
         });
 
         int row = 0;
-        grid.add(new Label("会话 ID"), 0, row);
+        grid.add(new Label(t("会话 ID")), 0, row);
         Label idLabel = new Label(session != null ? session.getSessionId() : "");
         idLabel.setStyle("-fx-font-family: monospace; -fx-text-fill: #666666;");
         // 会话 ID 是请求其它接口 / 排障时要复制的值，给一个一键复制
-        Button copyIdButton = new Button("复制");
+        Button copyIdButton = new Button(t("复制"));
         copyIdButton.setStyle("-fx-font-size: 10px; -fx-padding: 0 6 0 6;");
-        copyIdButton.setTooltip(new javafx.scene.control.Tooltip("复制会话 ID"));
+        copyIdButton.setTooltip(new Tooltip(t("复制会话 ID")));
         copyIdButton.setOnAction(e -> {
             String id = session != null ? session.getSessionId() : "";
             if (id == null || id.isEmpty()) {
-                statusLabel.setText("会话 ID 为空");
+                statusLabel.setText(t("会话 ID 为空"));
                 return;
             }
-            javafx.scene.input.ClipboardContent content =
-                    new javafx.scene.input.ClipboardContent();
+            ClipboardContent content = new ClipboardContent();
             content.putString(id);
-            javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
-            statusLabel.setText("已复制会话 ID");
+            Clipboard.getSystemClipboard().setContent(content);
+            statusLabel.setText(t("已复制会话 ID"));
         });
         HBox idRow = new HBox(6, idLabel, copyIdButton);
         idRow.setAlignment(Pos.CENTER_LEFT);
         grid.add(idRow, 1, row++);
 
-        grid.add(new Label("标题"), 0, row);
+        grid.add(new Label(t("标题")), 0, row);
         grid.add(titleField, 1, row++);
 
         grid.add(new Label("cwd"), 0, row);
         grid.add(cwdField, 1, row++);
 
-        grid.add(new Label("上传路径"), 0, row);
+        grid.add(new Label(t("上传路径")), 0, row);
         grid.add(uploadPathField, 1, row++);
 
         grid.add(new Label("Provider"), 0, row);
@@ -294,7 +313,7 @@ final class SessionSettingsPane extends VBox {
         grid.add(new Label("Model"), 0, row);
         grid.add(modelBox, 1, row++);
 
-        grid.add(new Label("思考强度"), 0, row);
+        grid.add(new Label(t("思考强度")), 0, row);
         grid.add(effortBox, 1, row++);
 
         GridPane.setHgrow(titleField, Priority.ALWAYS);
@@ -304,7 +323,7 @@ final class SessionSettingsPane extends VBox {
         GridPane.setHgrow(modelBox, Priority.ALWAYS);
         GridPane.setHgrow(effortBox, Priority.ALWAYS);
 
-        asrEngineRow.getChildren().addAll(new Label("ASR 引擎"), asrEngineBox);
+        asrEngineRow.getChildren().addAll(new Label(t("ASR 引擎")), asrEngineBox);
 
         renderBridges();
 
@@ -345,10 +364,10 @@ final class SessionSettingsPane extends VBox {
         apiClient = app.apiClient();
         if (apiClient == null || session == null
                 || session.getSessionId() == null || session.getSessionId().isEmpty()) {
-            statusLabel.setText("未配置账号或会话为空");
+            statusLabel.setText(t("未配置账号或会话为空"));
             return;
         }
-        statusLabel.setText("加载会话信息…");
+        statusLabel.setText(t("加载会话信息…"));
         apiClient.getSession(session.getSessionId(), accountId(), new ApiClient.SessionCallback() {
             @Override
             public void onSuccess(Session fresh) {
@@ -390,7 +409,7 @@ final class SessionSettingsPane extends VBox {
 
             @Override
             public void onError(String error) {
-                statusLabel.setText("会话信息加载失败：" + error);
+                statusLabel.setText(t("会话信息加载失败：{0}", error));
                 loadProviders();
                 loadBridges();
                 loadAsrCapabilities();
@@ -410,13 +429,12 @@ final class SessionSettingsPane extends VBox {
             hide(usageLabel);
             return;
         }
-        StringBuilder sb = new StringBuilder("Token 用量：");
-        sb.append(Session.formatTokens(s.getUsageTotalTokens()))
-                .append("（输入 ").append(Session.formatTokens(s.getUsagePromptTokens()))
-                .append(" / 输出 ").append(Session.formatTokens(s.getUsageCompletionTokens()))
-                .append("）");
+        StringBuilder sb = new StringBuilder(t("Token 用量：{0}（输入 {1} / 输出 {2}）",
+                Session.formatTokens(s.getUsageTotalTokens()),
+                Session.formatTokens(s.getUsagePromptTokens()),
+                Session.formatTokens(s.getUsageCompletionTokens())));
         if (s.getUsageCachedTokens() > 0) {
-            sb.append("  ⚡ 缓存命中 ").append(s.getUsageCacheHitPercent()).append("%");
+            sb.append(t("  ⚡ 缓存命中 {0}%", s.getUsageCacheHitPercent()));
         }
         usageLabel.setText(sb.toString());
         usageLabel.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
@@ -425,7 +443,7 @@ final class SessionSettingsPane extends VBox {
     }
 
     private void loadProviders() {
-        statusLabel.setText("加载 provider 列表…");
+        statusLabel.setText(t("加载 provider 列表…"));
         apiClient.getProviders(new ApiClient.ProvidersCallback() {
             @Override
             public void onSuccess(List<Provider> providers) {
@@ -460,7 +478,7 @@ final class SessionSettingsPane extends VBox {
 
             @Override
             public void onError(String error) {
-                statusLabel.setText("provider 列表加载失败：" + error);
+                statusLabel.setText(t("provider 列表加载失败：{0}", error));
                 providerNames.clear();
                 if (!originalProvider.isEmpty()) {
                     providerNames.add(originalProvider);
@@ -495,8 +513,8 @@ final class SessionSettingsPane extends VBox {
                 modelNames.add(selectModel);
                 refreshModelItems(selectModel);
             } else {
-                modelNames.add(MODELS_LOADING);
-                refreshModelItems(MODELS_LOADING);
+                modelNames.add(modelsLoading);
+                refreshModelItems(modelsLoading);
             }
             return;
         }
@@ -539,7 +557,7 @@ final class SessionSettingsPane extends VBox {
         quotaProvider = provider;
         quotaBox.setVisible(true);
         quotaBox.setManaged(true);
-        quotaCard.showStatus("配额加载中…");
+        quotaCard.showStatus(t("配额加载中…"));
 
         apiClient.getQuota(provider, force, new ApiClient.QuotaCallback() {
             @Override
@@ -559,7 +577,7 @@ final class SessionSettingsPane extends VBox {
                 if (quota.isRefreshing() && !quota.hasData()
                         && quotaRetryCount < QUOTA_RETRY_MAX) {
                     quotaRetryCount++;
-                    quotaCard.showStatus("配额加载中…（服务端正在刷新）");
+                    quotaCard.showStatus(t("配额加载中…（服务端正在刷新）"));
                     scheduleQuotaRetry(provider);
                     return;
                 }
@@ -578,7 +596,7 @@ final class SessionSettingsPane extends VBox {
                     hide(quotaBox);
                     return;
                 }
-                quotaCard.showStatus("配额拉取失败");
+                quotaCard.showStatus(t("配额拉取失败"));
             }
         });
     }
@@ -591,8 +609,8 @@ final class SessionSettingsPane extends VBox {
      */
     private void scheduleQuotaRetry(String provider) {
         cancelQuotaRetry();
-        quotaRetryTimeline = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
-                javafx.util.Duration.millis(QUOTA_RETRY_DELAY_MS), e -> {
+        quotaRetryTimeline = new Timeline(new KeyFrame(
+                Duration.millis(QUOTA_RETRY_DELAY_MS), e -> {
                     if (provider != null && provider.equals(quotaProvider)) {
                         loadQuota(provider, false);
                     }
@@ -637,37 +655,37 @@ final class SessionSettingsPane extends VBox {
         platformBox.getItems().setAll(Arrays.asList(BRIDGE_PLATFORMS));
         platformBox.getSelectionModel().select(0);
 
-        Button addButton = new Button("绑定");
+        Button addButton = new Button(t("绑定"));
         addButton.setOnAction(e -> {
             String platform = platformBox.getValue();
             if (platform == null || apiClient == null) {
                 return;
             }
             if (bridges.contains(platform)) {
-                statusLabel.setText("该平台已绑定：" + platform);
+                statusLabel.setText(t("该平台已绑定：{0}", platform));
                 return;
             }
             doBridge(platform);
         });
 
-        Button clearButton = new Button("解绑全部");
+        Button clearButton = new Button(t("解绑全部"));
         clearButton.setDisable(bridges.isEmpty());
         clearButton.setOnAction(e -> doUnbridgeAll());
 
         bridgeBox.getChildren().addAll(
-                new Label("集成桥接"),
+                new Label(t("集成桥接")),
                 new HBox(8, platformBox, addButton, clearButton));
 
         for (String platform : bridges) {
             Label name = new Label(platform);
-            Button remove = new Button("解绑");
+            Button remove = new Button(t("解绑"));
             remove.setOnAction(e -> doUnbridge(platform));
             HBox row = new HBox(8, name, remove);
             row.setAlignment(Pos.CENTER_LEFT);
             bridgeBox.getChildren().add(row);
         }
         if (bridges.isEmpty()) {
-            Label empty = new Label("（尚无绑定）");
+            Label empty = new Label(t("（尚无绑定）"));
             empty.setStyle("-fx-text-fill: #999999;");
             bridgeBox.getChildren().add(empty);
         }
@@ -685,12 +703,12 @@ final class SessionSettingsPane extends VBox {
                             bridges.add(resultPlatform);
                         }
                         renderBridges();
-                        statusLabel.setText("已绑定：" + resultPlatform);
+                        statusLabel.setText(t("已绑定：{0}", resultPlatform));
                     }
 
                     @Override
                     public void onError(String error) {
-                        statusLabel.setText("绑定失败：" + error);
+                        statusLabel.setText(t("绑定失败：{0}", error));
                     }
                 });
     }
@@ -705,12 +723,12 @@ final class SessionSettingsPane extends VBox {
                     public void onSuccess() {
                         bridges.remove(platform);
                         renderBridges();
-                        statusLabel.setText("已解绑：" + platform);
+                        statusLabel.setText(t("已解绑：{0}", platform));
                     }
 
                     @Override
                     public void onError(String error) {
-                        statusLabel.setText("解绑失败：" + error);
+                        statusLabel.setText(t("解绑失败：{0}", error));
                     }
                 });
     }
@@ -724,12 +742,12 @@ final class SessionSettingsPane extends VBox {
             public void onSuccess() {
                 bridges.clear();
                 renderBridges();
-                statusLabel.setText("已解绑全部集成");
+                statusLabel.setText(t("已解绑全部集成"));
             }
 
             @Override
             public void onError(String error) {
-                statusLabel.setText("解绑失败：" + error);
+                statusLabel.setText(t("解绑失败：{0}", error));
             }
         });
     }
@@ -821,21 +839,21 @@ final class SessionSettingsPane extends VBox {
 
     private void save() {
         if (!providerLoaded) {
-            statusLabel.setText("数据尚未加载完成");
+            statusLabel.setText(t("数据尚未加载完成"));
             return;
         }
         String newProvider = providerBox.getValue();
         if (newProvider == null || newProvider.isEmpty()) {
-            statusLabel.setText("请选择 provider");
+            statusLabel.setText(t("请选择 provider"));
             return;
         }
         String selectedModel = modelBox.getValue();
         if (selectedModel == null) {
-            statusLabel.setText("请选择 model");
+            statusLabel.setText(t("请选择 model"));
             return;
         }
         // 占位项表示服务端的模型列表尚未就绪：只提交 provider，由服务端自动选模型
-        boolean modelAutoSelect = MODELS_LOADING.equals(selectedModel);
+        boolean modelAutoSelect = modelsLoading.equals(selectedModel);
         final String newModel = modelAutoSelect ? "" : selectedModel;
 
         final String newTitle = titleField.getText() != null
@@ -869,14 +887,14 @@ final class SessionSettingsPane extends VBox {
                 + (titleChanged ? 1 : 0) + (effortChanged ? 1 : 0) + (asrChanged ? 1 : 0);
 
         if (apiCalls == 0) {
-            statusLabel.setText("设置已保存");
+            statusLabel.setText(t("设置已保存"));
             if (listener != null) {
                 listener.onSaved(session);
             }
             return;
         }
 
-        statusLabel.setText("保存中…");
+        statusLabel.setText(t("保存中…"));
         saveButton.setDisable(true);
         pendingCalls = apiCalls;
         saveFailed = false;
@@ -986,7 +1004,7 @@ final class SessionSettingsPane extends VBox {
         if (saveFailed) {
             saveFailed = false;
             saveButton.setDisable(false);
-            statusLabel.setText("保存失败");
+            statusLabel.setText(t("保存失败"));
             return;
         }
         if (pendingModelAutoSelect) {
@@ -1018,7 +1036,7 @@ final class SessionSettingsPane extends VBox {
 
     private void finish(String provider, String model) {
         saveButton.setDisable(false);
-        statusLabel.setText("设置已保存");
+        statusLabel.setText(t("设置已保存"));
 
         originalProvider = provider;
         originalModel = model;
