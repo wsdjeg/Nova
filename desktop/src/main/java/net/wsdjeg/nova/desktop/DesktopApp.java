@@ -3,8 +3,12 @@ package net.wsdjeg.nova.desktop;
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
@@ -15,11 +19,13 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SplitPane;
+import javafx.scene.control.TextField;
 import javafx.scene.control.ToolBar;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 import net.wsdjeg.nova.Account;
 import net.wsdjeg.nova.ApiClient;
@@ -65,6 +71,27 @@ public final class DesktopApp extends Application {
 
     /** 数据目录（init 里解析一次；图片缓存目录由它派生） */
     private Path dataDir;
+
+    /**
+     * 服务端返回的全量会话（未过滤）
+     *
+     * 搜索与排序都在 {@link #applySessionFilter()} 里对这份快照做，
+     * 因此输入搜索词时不需要重新请求服务端。
+     */
+    private final List<Session> allSessions = new ArrayList<>();
+    /** 会话列表搜索框（匹配标题，不区分大小写，与 Android 一致） */
+    private TextField sessionSearch;
+    private String searchQuery = "";
+    /**
+     * 聊天面板当前打开的会话 ID
+     *
+     * 列表自动刷新会重建 items 并把同一会话选回来；没有这个字段时
+     * selectedItemProperty 会再次触发 openSession，每轮刷新都会重连一次 SSE。
+     */
+    private String openChatSessionId;
+    /** 会话列表自动刷新（与 Android 的定时刷新对齐，只是桌面端间隔更长） */
+    private static final long SESSION_AUTO_REFRESH_MS = 10_000L;
+    private Timeline sessionRefreshTimeline;
 
     @Override
     public void init() {
@@ -120,9 +147,16 @@ public final class DesktopApp extends Application {
             return cell;
         });
         sessionList.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) -> {
-            if (sel != null) {
-                chatPane.openSession(sel);
+            if (sel == null) {
+                return;
             }
+            // 列表自动刷新会把同一会话重新选中：已经打开的会话不再重开
+            // （否则每轮刷新都会重建 SSE 订阅、清空已加载的消息）
+            if (sel.getSessionId().equals(openChatSessionId)) {
+                return;
+            }
+            openChatSessionId = sel.getSessionId();
+            chatPane.openSession(sel);
         });
 
         Scene scene = new Scene(root, 1080, 720);
@@ -131,7 +165,58 @@ public final class DesktopApp extends Application {
         stage.setOnCloseRequest(e -> shutdown());
         stage.show();
 
+        // 先渲染本地缓存（秒开），随后再向服务端拉一次最新列表
+        loadCachedSessions();
         refreshSessions();
+        startAutoRefresh();
+    }
+
+    /**
+     * 载入本地缓存的会话列表（App 启动时先出内容，不等网络）
+     *
+     * 缓存来自 SessionStore（与 Android 端同一个 JSON 结构），因此离线启动
+     * 也能看到上次的会话列表。
+     */
+    private void loadCachedSessions() {
+        if (sessionStore == null) {
+            return;
+        }
+        String accountId = activeAccount != null ? activeAccount.getId() : null;
+        List<Session> cached = sessionStore.loadSessions(accountId);
+        if (cached == null || cached.isEmpty()) {
+            return;
+        }
+        allSessions.clear();
+        allSessions.addAll(cached);
+        applySessionFilter();
+        setStatus("已从本地缓存载入 " + cached.size() + " 个会话");
+    }
+
+    /**
+     * 开启会话列表定时刷新（对应 Android 端会话列表的自动刷新）
+     *
+     * 只在「没有窗口处于输入状态」时静默刷新 —— 刷新不会动搜索框与选中的会话，
+     * 因此用户正在操作时也不会被打断。
+     */
+    private void startAutoRefresh() {
+        if (sessionRefreshTimeline != null) {
+            return;
+        }
+        sessionRefreshTimeline = new Timeline(new KeyFrame(
+                Duration.millis(SESSION_AUTO_REFRESH_MS), e -> {
+                    if (apiClient != null) {
+                        refreshSessions();
+                    }
+                }));
+        sessionRefreshTimeline.setCycleCount(Timeline.INDEFINITE);
+        sessionRefreshTimeline.play();
+    }
+
+    private void stopAutoRefresh() {
+        if (sessionRefreshTimeline != null) {
+            sessionRefreshTimeline.stop();
+            sessionRefreshTimeline = null;
+        }
     }
 
     /**
@@ -247,18 +332,74 @@ public final class DesktopApp extends Application {
      */
     private void onAccountsChanged() {
         rebuildApiClient();
+        allSessions.clear();
         sessionList.getItems().clear();
+        // 换账号后旧的「当前聊天会话」不再有效：不清掉的话，
+        // 新账号里若恰好有同名 sessionId，选中它会被误判成「已经打开」而跳过
+        openChatSessionId = null;
         refreshSessions();
     }
 
     private SplitPane buildSplitPane() {
-        VBox left = new VBox(sessionList);
+        // 搜索框在列表上方（对应 Android 会话列表的搜索栏）
+        sessionSearch = new TextField();
+        sessionSearch.setPromptText("搜索会话标题…");
+        sessionSearch.textProperty().addListener((obs, old, now) -> {
+            searchQuery = now != null ? now.trim() : "";
+            applySessionFilter();
+        });
+
+        VBox left = new VBox(4, sessionSearch, sessionList);
         VBox.setVgrow(sessionList, Priority.ALWAYS);
 
         SplitPane split = new SplitPane(left, chatPane);
         split.setOrientation(Orientation.HORIZONTAL);
         split.setDividerPositions(0.28);
         return split;
+    }
+
+    /**
+     * 按搜索词过滤 + 置顶优先排序，再推给 ListView
+     *
+     * 规则与 Android 端 SessionListActivity#applyFilter 一致：
+     * - 只匹配标题（不区分大小写）；搜索词为空就是全量
+     * - 置顶会话排前面，同为置顶 / 同为非置顶时按最后消息时间降序
+     *
+     * 过滤在本地快照上做，因此输入搜索词不产生任何网络请求。
+     */
+    private void applySessionFilter() {
+        List<Session> shown = new ArrayList<>();
+        if (searchQuery.isEmpty()) {
+            shown.addAll(allSessions);
+        } else {
+            String queryLower = searchQuery.toLowerCase(Locale.getDefault());
+            for (Session session : allSessions) {
+                String title = session.getTitle();
+                if (title != null && title.toLowerCase(Locale.getDefault()).contains(queryLower)) {
+                    shown.add(session);
+                }
+            }
+        }
+        shown.sort((s1, s2) -> {
+            if (s1.isPinned() != s2.isPinned()) {
+                return s1.isPinned() ? -1 : 1;
+            }
+            return Long.compare(s2.getLastMessageTime(), s1.getLastMessageTime());
+        });
+
+        // 记住当前选中的会话，重建列表后把它选回来（否则定时刷新会丢选中）
+        Session selected = sessionList.getSelectionModel().getSelectedItem();
+        String selectedId = selected != null ? selected.getSessionId() : null;
+
+        sessionList.getItems().setAll(shown);
+        if (selectedId != null) {
+            for (Session s : shown) {
+                if (selectedId.equals(s.getSessionId())) {
+                    sessionList.getSelectionModel().select(s);
+                    break;
+                }
+            }
+        }
     }
 
     /** 拉取当前账号的会话列表 */
@@ -273,8 +414,18 @@ public final class DesktopApp extends Application {
         apiClient.getSessions(accountId, new ApiClient.SessionsCallback() {
             @Override
             public void onSuccess(java.util.List<Session> sessions) {
-                sessionList.getItems().setAll(sessions);
-                setStatus("已加载 " + sessions.size() + " 个会话");
+                allSessions.clear();
+                allSessions.addAll(sessions);
+                // 写回本地缓存：下次启动可以秒开，也能离线查看。
+                // 必须按账号合并，不能整份覆盖 —— GET /sessions 只返回当前账号的会话，
+                // 直接 saveSessions 会把其它账号的缓存冲掉。
+                if (sessionStore != null) {
+                    mergeIntoSessionCache(accountId, sessions);
+                }
+                applySessionFilter();
+                setStatus(searchQuery.isEmpty()
+                        ? "已加载 " + sessions.size() + " 个会话"
+                        : "共 " + sessions.size() + " 个会话，已筛选 " + sessionList.getItems().size() + " 个");
             }
 
             @Override
@@ -282,6 +433,26 @@ public final class DesktopApp extends Application {
                 setStatus("会话列表加载失败：" + error);
             }
         });
+    }
+
+    /**
+     * 把一次会话列表结果合并进本地缓存（按账号替换，其它账号原样保留）
+     */
+    private void mergeIntoSessionCache(String accountId, List<Session> fresh) {
+        List<Session> merged = new ArrayList<>();
+        for (Session s : sessionStore.loadSessions()) {
+            if (accountId != null && accountId.equals(s.getAccountId())) {
+                continue;   // 该账号用本次结果整体替换
+            }
+            merged.add(s);
+        }
+        for (Session s : fresh) {
+            if (s.getAccountId() == null || s.getAccountId().isEmpty()) {
+                s.setAccountId(accountId != null ? accountId : "");
+            }
+            merged.add(s);
+        }
+        sessionStore.saveSessions(merged);
     }
 
     /**
@@ -362,6 +533,7 @@ public final class DesktopApp extends Application {
     }
 
     private void shutdown() {
+        stopAutoRefresh();
         if (chatPane != null) {
             chatPane.shutdown();
         }

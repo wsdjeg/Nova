@@ -3,6 +3,8 @@ package net.wsdjeg.nova.desktop;
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import net.wsdjeg.nova.Session;
@@ -12,7 +14,7 @@ import net.wsdjeg.nova.core.SettingsStore;
  * 会话列表单元格
  *
  * 三行信息，与 Android 端 SessionAdapter 的行结构对齐：
- * - 第 1 行：标题（空会话回退到「新会话」占位文案，由 Session#getTitle 负责）
+ * - 第 1 行：标题（置顶会话在标题前加图钉标记）
  * - 第 2 行：provider · model
  * - 第 3 行：最后消息时间 + token 用量
  *
@@ -40,6 +42,16 @@ final class SessionListCell extends ListCell<Session> {
 
         Label title = new Label(session.getTitle());
         title.setStyle("-fx-font-weight: bold;");
+        HBox.setHgrow(title, Priority.ALWAYS);
+
+        // 置顶标记：排序已把置顶会话排到最前面，这里再给一个可见的图钉，
+        // 否则用户分不清「为什么这一条在最上面」（与 Android 的置顶标记一致）
+        HBox titleRow = new HBox(4, title);
+        if (session.isPinned()) {
+            Label pin = new Label("📌");
+            pin.setStyle("-fx-font-size: 11px;");
+            titleRow.getChildren().add(0, pin);
+        }
 
         String provider = session.getProvider();
         String accountId = session.getAccountId();
@@ -69,7 +81,7 @@ final class SessionListCell extends ListCell<Session> {
         Label tailLabel = new Label(tail.toString());
         tailLabel.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");
 
-        VBox box = new VBox(2, title, metaLabel, tailLabel);
+        VBox box = new VBox(2, titleRow, metaLabel, tailLabel);
         box.setPadding(new Insets(6, 4, 6, 4));
         setText(null);
         setGraphic(box);
