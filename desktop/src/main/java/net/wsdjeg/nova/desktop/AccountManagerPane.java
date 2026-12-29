@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -7,6 +9,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -16,6 +19,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -72,12 +76,12 @@ final class AccountManagerPane extends BorderPane {
 
     private final ListView<Account> list = new ListView<>();
     private final AccountEditorPane editor = new AccountEditorPane();
-    private final Button saveButton = new Button("保存");
-    private final Button setDefaultButton = new Button("设为当前");
-    private final Button deleteButton = new Button("删除");
-    private final Button newButton = new Button("新建");
-    private final Button exportButton = new Button("导出 JSON");
-    private final Button importButton = new Button("导入 JSON");
+    private final Button saveButton = new Button(t("保存"));
+    private final Button setDefaultButton = new Button(t("设为当前"));
+    private final Button deleteButton = new Button(t("删除"));
+    private final Button newButton = new Button(t("新建"));
+    private final Button exportButton = new Button(t("导出 JSON"));
+    private final Button importButton = new Button(t("导入 JSON"));
     private final Label formStatus = new Label();
 
     /** 当前正在编辑的账号；null 表示「新建」模式 */
@@ -117,8 +121,7 @@ final class AccountManagerPane extends BorderPane {
 
         // 编辑器放进滚动容器：编辑模式多出「微信登录 / 飞书用户授权」两节，
         // 窗口高度有限时不能把下面的内容裁掉
-        javafx.scene.control.ScrollPane editorScroll =
-                new javafx.scene.control.ScrollPane(editor);
+        ScrollPane editorScroll = new ScrollPane(editor);
         editorScroll.setFitToWidth(true);
         editorScroll.setStyle("-fx-background-color: transparent;");
         VBox.setVgrow(editorScroll, Priority.ALWAYS);
@@ -224,38 +227,38 @@ final class AccountManagerPane extends BorderPane {
             accountManager.updateAccount(target);
         }
         editing = target;
-        afterChange(target.getId(), isNew ? "账号已添加" : "账号已更新");
+        afterChange(target.getId(), isNew ? t("账号已添加") : t("账号已更新"));
     }
 
     private void setDefault() {
         Account selected = list.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            formStatus.setText("请先选择一个账号");
+            formStatus.setText(t("请先选择一个账号"));
             return;
         }
         accountManager.setDefaultAccount(selected.getId());
-        afterChange(selected.getId(), "已设为当前账号");
+        afterChange(selected.getId(), t("已设为当前账号"));
     }
 
     private void delete() {
         Account selected = list.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            formStatus.setText("请先选择一个账号");
+            formStatus.setText(t("请先选择一个账号"));
             return;
         }
         // 删除不可撤销，且会连带清掉该账号的本地会话（AccountStore -> SessionHook）
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                "删除账号「" + selected.getDisplayName() + "」？该账号的本地会话也会一起删除。",
+                t("删除账号「{0}」？该账号的本地会话也会一起删除。", selected.getDisplayName()),
                 ButtonType.OK, ButtonType.CANCEL);
-        alert.setTitle("删除账号");
+        alert.setTitle(t("删除账号"));
         alert.setHeaderText(null);
-        java.util.Optional<ButtonType> result = alert.showAndWait();
+        Optional<ButtonType> result = alert.showAndWait();
         if (!result.isPresent() || result.get() != ButtonType.OK) {
             return;
         }
         accountManager.deleteAccount(selected.getId());
         editing = null;
-        afterChange(null, "账号已删除");
+        afterChange(null, t("账号已删除"));
     }
 
     // ==================== JSON 导入 / 导出 ====================
@@ -269,11 +272,11 @@ final class AccountManagerPane extends BorderPane {
     private void exportJson() {
         String json = accountManager.toJson();
         if (json == null || json.isEmpty()) {
-            formStatus.setText("导出失败：没有可导出的账号数据");
+            formStatus.setText(t("导出失败：没有可导出的账号数据"));
             return;
         }
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("导出账号");
+        chooser.setTitle(t("导出账号"));
         chooser.setInitialFileName("nova-accounts.json");
         chooser.getExtensionFilters().add(
                 new FileChooser.ExtensionFilter("JSON", "*.json"));
@@ -285,17 +288,17 @@ final class AccountManagerPane extends BorderPane {
             Files.write(file.toPath(), json.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             Log.e("AccountManagerPane", "export failed", e);
-            formStatus.setText("导出失败：" + e.getMessage());
+            formStatus.setText(t("导出失败：{0}", e.getMessage()));
             return;
         }
         Alert alert = new Alert(Alert.AlertType.INFORMATION,
-                "已导出 " + list.getItems().size() + " 个账号到：\n" + file.getAbsolutePath()
-                        + "\n\n注意：文件里包含 API Key，请勿随意分享。",
+                t("已导出 {0} 个账号到：\n{1}\n\n注意：文件里包含 API Key，请勿随意分享。",
+                        list.getItems().size(), file.getAbsolutePath()),
                 ButtonType.OK);
-        alert.setTitle("导出成功");
+        alert.setTitle(t("导出成功"));
         alert.setHeaderText(null);
         alert.showAndWait();
-        formStatus.setText("已导出账号到 " + file.getName());
+        formStatus.setText(t("已导出账号到 {0}", file.getName()));
     }
 
     /**
@@ -305,7 +308,7 @@ final class AccountManagerPane extends BorderPane {
      */
     private void importJson() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("导入账号");
+        chooser.setTitle(t("导入账号"));
         chooser.getExtensionFilters().add(
                 new FileChooser.ExtensionFilter("JSON", "*.json"));
         File file = chooser.showOpenDialog(window());
@@ -317,7 +320,7 @@ final class AccountManagerPane extends BorderPane {
             json = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
         } catch (Exception e) {
             Log.e("AccountManagerPane", "import read failed", e);
-            formStatus.setText("读取文件失败：" + e.getMessage());
+            formStatus.setText(t("读取文件失败：{0}", e.getMessage()));
             return;
         }
         int imported;
@@ -325,14 +328,14 @@ final class AccountManagerPane extends BorderPane {
             imported = accountManager.importFromJson(json);
         } catch (Exception e) {
             Log.e("AccountManagerPane", "import parse failed", e);
-            formStatus.setText("导入失败：" + e.getMessage());
+            formStatus.setText(t("导入失败：{0}", e.getMessage()));
             return;
         }
         if (imported <= 0) {
-            formStatus.setText("没有导入任何账号（可能 host 已存在）");
+            formStatus.setText(t("没有导入任何账号（可能 host 已存在）"));
             return;
         }
-        afterChange(null, "已导入 " + imported + " 个账号");
+        afterChange(null, t("已导入 {0} 个账号", imported));
     }
 
     private javafx.stage.Window window() {
@@ -387,15 +390,15 @@ final class AccountManagerPane extends BorderPane {
             HBox badges = new HBox(4);
             badges.setAlignment(Pos.CENTER_LEFT);
             if (account.isActive()) {
-                badges.getChildren().add(badge("当前", "#1976D2", "#E3F2FD"));
+                badges.getChildren().add(badge(t("当前"), "#1976D2", "#E3F2FD"));
             }
             int status = statusOf(account.getId());
             if (status == STATUS_CHECKING) {
-                badges.getChildren().add(badge("连接中", "#666666", "#EEEEEE"));
+                badges.getChildren().add(badge(t("连接中"), "#666666", "#EEEEEE"));
             } else if (status == STATUS_CONNECTED) {
-                badges.getChildren().add(badge("已连接", "#2E7D32", "#E8F5E9"));
+                badges.getChildren().add(badge(t("已连接"), "#2E7D32", "#E8F5E9"));
             } else if (status == STATUS_ERROR) {
-                badges.getChildren().add(badge("连接失败", "#B00020", "#FFEBEE"));
+                badges.getChildren().add(badge(t("连接失败"), "#B00020", "#FFEBEE"));
             }
             boolean hasBadges = !badges.getChildren().isEmpty();
             badges.setVisible(hasBadges);
@@ -417,14 +420,14 @@ final class AccountManagerPane extends BorderPane {
 
             // 右侧动作：星标（设为当前）/ 铅笔（编辑）/ 垃圾桶（删除）
             Button star = iconButton(account.isActive() ? "★" : "☆",
-                    account.isActive() ? "当前账号" : "设为当前账号");
+                    account.isActive() ? t("当前账号") : t("设为当前账号"));
             star.setDisable(account.isActive());
             star.setOnAction(e -> {
                 accountManager.setDefaultAccount(account.getId());
-                afterChange(account.getId(), "已设为当前账号");
+                afterChange(account.getId(), t("已设为当前账号"));
             });
 
-            Button edit = iconButton("✎", "编辑这个账号");
+            Button edit = iconButton("✎", t("编辑这个账号"));
             edit.setOnAction(e -> {
                 list.getSelectionModel().select(account);
                 editing = account;
@@ -432,7 +435,7 @@ final class AccountManagerPane extends BorderPane {
                 updateButtonState();
             });
 
-            Button remove = iconButton("🗑", "删除这个账号");
+            Button remove = iconButton("🗑", t("删除这个账号"));
             remove.setOnAction(e -> {
                 list.getSelectionModel().select(account);
                 delete();
@@ -478,7 +481,7 @@ final class AccountManagerPane extends BorderPane {
      */
     private static String formatLastUsed(long lastUsedAt) {
         if (lastUsedAt <= 0) {
-            return "从未使用";
+            return t("从未使用");
         }
         long diff = System.currentTimeMillis() - lastUsedAt;
         if (diff < 0) {
@@ -486,14 +489,14 @@ final class AccountManagerPane extends BorderPane {
         }
         long minutes = diff / 60000L;
         if (minutes < 1) {
-            return "刚刚使用";
+            return t("刚刚使用");
         }
         if (minutes < 60) {
-            return minutes + " 分钟前";
+            return t("{0} 分钟前", minutes);
         }
         long hours = minutes / 60;
         if (hours < 24) {
-            return hours + " 小时前";
+            return t("{0} 小时前", hours);
         }
         Calendar cal = Calendar.getInstance();
         cal.setTime(new Date(lastUsedAt));

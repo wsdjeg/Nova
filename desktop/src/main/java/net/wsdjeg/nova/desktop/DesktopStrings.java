@@ -252,6 +252,45 @@ final class DesktopStrings {
                 "Clear the server's runtime log buffer?");
         EN.put("日志已清空", "Logs cleared");
         EN.put("日志详情", "Log detail");
+
+        // ── 账号管理（AccountManagerPane）─────────────────────
+        EN.put("新建", "New");
+        EN.put("设为当前", "Set current");
+        EN.put("请先选择一个账号", "Select an account first");
+        EN.put("账号已添加", "Account added");
+        EN.put("账号已更新", "Account updated");
+        EN.put("账号已删除", "Account deleted");
+        EN.put("已设为当前账号", "Set as current account");
+        EN.put("删除账号", "Delete account");
+        EN.put("删除账号「{0}」？该账号的本地会话也会一起删除。",
+                "Delete account \"{0}\"? Its local sessions will be deleted too.");
+        EN.put("导出 JSON", "Export JSON");
+        EN.put("导入 JSON", "Import JSON");
+        EN.put("导出账号", "Export accounts");
+        EN.put("导出成功", "Export succeeded");
+        EN.put("导出失败：没有可导出的账号数据", "Export failed: no account data to export");
+        EN.put("导出失败：{0}", "Export failed: {0}");
+        EN.put("已导出 {0} 个账号到：\n{1}\n\n注意：文件里包含 API Key，请勿随意分享。",
+                "Exported {0} accounts to:\n{1}\n\nNote: the file contains API keys - do not share it.");
+        EN.put("已导出账号到 {0}", "Accounts exported to {0}");
+        EN.put("导入账号", "Import accounts");
+        EN.put("读取文件失败：{0}", "Failed to read file: {0}");
+        EN.put("导入失败：{0}", "Import failed: {0}");
+        EN.put("没有导入任何账号（可能 host 已存在）",
+                "No account imported (the host may already exist)");
+        EN.put("已导入 {0} 个账号", "Imported {0} accounts");
+        EN.put("当前", "Current");
+        EN.put("连接中", "Connecting");
+        EN.put("已连接", "Connected");
+        EN.put("连接失败", "Failed");
+        EN.put("当前账号", "Current account");
+        EN.put("设为当前账号", "Set as current account");
+        EN.put("编辑这个账号", "Edit this account");
+        EN.put("删除这个账号", "Delete this account");
+        EN.put("从未使用", "Never used");
+        EN.put("刚刚使用", "Used just now");
+        EN.put("{0} 分钟前", "{0} min ago");
+        EN.put("{0} 小时前", "{0} h ago");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */
