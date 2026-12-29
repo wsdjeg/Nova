@@ -88,6 +88,15 @@ final class ChatPane extends BorderPane {
     /** 思考卡片折叠时显示的行数（与 Android 的 COLLAPSED_REASONING_LINES 一致） */
     private static final int COLLAPSED_REASONING_LINES = 2;
 
+    /** 正文墨色（Markdown 渲染与纯文本气泡共用同一色值） */
+    private static final String BODY_TEXT_COLOR = "#1A1A1A";
+
+    /** 错误 / 提示气泡的字色 */
+    private static final String ERROR_TEXT_COLOR = "#B00020";
+
+    /** 正文字号：Markdown 里的标题 / 行内代码都以它为基准 */
+    private static final double BODY_FONT_SIZE = 14;
+
     private final DesktopApp app;
 
     private final VBox messagesBox = new VBox(8);
@@ -2010,7 +2019,11 @@ final class ChatPane extends BorderPane {
      *
      * 折叠用「截断预览」实现（Label 没有 maxLines，桌面端也不必为两行去套
      * 自绘剪裁区域）：折叠态只显示前 N 行 + 省略号，展开态显示全文。
-     * 切换是原地改文本，不触发整个列表重建，滚动位置因此不会跳。
+     * 切换只换正文节点，不触发整个列表重建，滚动位置因此不会跳。
+     *
+     * 正文按 Markdown 渲染（与 Android 端 MessageAdapter 用同一个 Markwon
+     * 实例渲染 reasoning 是同一条规则）：模型在思考里也常用列表 / 序号步骤 /
+     * 代码块，按纯文本显示会把标记符号全露出来。
      */
     private Node buildReasoningCard(ReasoningItem item) {
         final String key = collapseKey(item.stableKey());
@@ -2030,9 +2043,21 @@ final class ChatPane extends BorderPane {
         HBox header = new HBox(6, title, spacer, hint);
         header.setAlignment(Pos.CENTER_LEFT);
 
-        final Label body = new Label(expanded ? reasoning : foldPreview(reasoning));
-        body.setWrapText(true);
-        body.setStyle("-fx-text-fill: #888888; -fx-font-size: 11px;");
+        final VBox card = new VBox(4, header);
+        card.setStyle("-fx-background-color: #F7F7F7; -fx-background-radius: 4;"
+                + " -fx-padding: 6;");
+
+        final Runnable[] rebuildBody = new Runnable[1];
+        rebuildBody[0] = () -> {
+            boolean nowExpanded = expandedReasoning.contains(key);
+            Node body = renderReasoningBody(
+                    nowExpanded ? reasoning : foldPreview(reasoning));
+            if (card.getChildren().size() > 1) {
+                card.getChildren().set(1, body);
+            } else {
+                card.getChildren().add(body);
+            }
+        };
 
         Runnable toggle = () -> {
             if (expandedReasoning.contains(key)) {
@@ -2040,17 +2065,30 @@ final class ChatPane extends BorderPane {
             } else {
                 expandedReasoning.add(key);
             }
-            boolean nowExpanded = expandedReasoning.contains(key);
-            body.setText(nowExpanded ? reasoning : foldPreview(reasoning));
-            hint.setText(nowExpanded ? "收起" : "展开");
+            rebuildBody[0].run();
+            hint.setText(expandedReasoning.contains(key) ? "收起" : "展开");
         };
         hint.setOnMouseClicked(e -> toggle.run());
         header.setOnMouseClicked(e -> toggle.run());
 
-        VBox card = new VBox(4, header, body);
-        card.setStyle("-fx-background-color: #F7F7F7; -fx-background-radius: 4;"
-                + " -fx-padding: 6;");
+        rebuildBody[0].run();
         return card;
+    }
+
+    /**
+     * 思考卡片正文节点（Markdown）
+     *
+     * 思考内容是灰色小字，与正文字号 / 上色都不同，所以这里按 reasoning 的
+     * 字号色值单独渲染一次；渲染不出任何内容时退回空 Label，卡片仍然有高度。
+     */
+    private static Node renderReasoningBody(String text) {
+        Node md = MarkdownRenderer.render(text, "#888888", 11);
+        if (md != null) {
+            return md;
+        }
+        Label empty = new Label("");
+        empty.setStyle("-fx-text-fill: #888888; -fx-font-size: 11px;");
+        return empty;
     }
 
     /** 折叠预览：取前 N 行，并裁掉过长的单行 */
@@ -2208,14 +2246,25 @@ final class ChatPane extends BorderPane {
         }
 
         // 正文：纯图片消息 content 为空时不画空气泡
+        //
+        // 错误 / 提示是「我们自己拼的系统文本」，按纯文本渲染（与 Android 端
+        // MessageAdapter#bindMessageViewHolder 同一条分支）；用户与 AI 的正文
+        // 都按 Markdown 渲染，两端呈现一致。
         String content = msg.getContent();
         if (content != null && !content.isEmpty()) {
-            Label body = new Label(content);
-            body.setWrapText(true);
-            if (msg.isError()) {
-                body.setStyle("-fx-text-fill: #B00020;");
+            if (msg.isError() || msg.isNotice()) {
+                Label body = new Label(content);
+                body.setWrapText(true);
+                if (msg.isError()) {
+                    body.setStyle("-fx-text-fill: " + ERROR_TEXT_COLOR + ";");
+                }
+                box.getChildren().add(body);
+            } else {
+                Node body = MarkdownRenderer.render(content, BODY_TEXT_COLOR, BODY_FONT_SIZE);
+                if (body != null) {
+                    box.getChildren().add(body);
+                }
             }
-            box.getChildren().add(body);
         }
 
         // 没有 tool_calls 的消息：用量徽章直接跟在气泡里
