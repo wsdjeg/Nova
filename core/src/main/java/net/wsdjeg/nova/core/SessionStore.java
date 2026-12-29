@@ -94,6 +94,9 @@ public class SessionStore {
 
         try {
             JSONArray jsonArray = new JSONArray(jsonStr);
+            // 草稿映射只解析一次：放在循环里等于每个会话都重新解析一整份
+            // 草稿 JSON，会话越多越慢（O(N^2)）。列表页 / 切会话都要走这里。
+            Map<String, String> drafts = loadDrafts();
             for (int i = 0; i < jsonArray.length(); i++) {
                 JSONObject json = jsonArray.getJSONObject(i);
                 Session session = new Session(
@@ -119,8 +122,9 @@ public class SessionStore {
                 session.setUsagePromptTokens(json.optLong("usagePromptTokens", 0));
                 session.setUsageCompletionTokens(json.optLong("usageCompletionTokens", 0));
                 session.setUsageCachedTokens(json.optLong("usageCachedTokens", 0));
-                // 加载草稿
-                session.setDraft(getDraft(json.getString("sessionId")));
+                // 加载草稿（复用上面那一次解析结果，不要再调 getDraft）
+                String draft = drafts.get(json.getString("sessionId"));
+                session.setDraft(draft != null ? draft : "");
                 sessions.add(session);
             }
         } catch (JSONException e) {
