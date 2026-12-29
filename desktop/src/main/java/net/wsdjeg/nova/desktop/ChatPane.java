@@ -2,8 +2,11 @@ package net.wsdjeg.nova.desktop;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import javafx.geometry.Insets;
@@ -147,6 +150,69 @@ final class ChatPane extends BorderPane {
     private DesktopUploadHelper uploadHelper;
     private DesktopImageLoader imageLoader;
     private DesktopVoiceHelper voiceHelper;
+
+    /**
+     * 每个会话的图片加载器（按 baseUrl + sessionId 复用，LRU 保留几个）
+     *
+     * 以前换会话就 shutdown() 再 new：内存缩略图缓存与线程池随会话一起丢掉，
+     * 切回看过的会话所有图片都要重新下载 + 解码，是切换卡顿的一大来源。
+     */
+    private static final int IMAGE_LOADER_LIMIT = 4;
+    private final Map<String, DesktopImageLoader> imageLoaders =
+            new LinkedHashMap<String, DesktopImageLoader>(8, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(
+                        Map.Entry<String, DesktopImageLoader> eldest) {
+                    if (size() <= IMAGE_LOADER_LIMIT) {
+                        return false;
+                    }
+                    DesktopImageLoader evicted = eldest.getValue();
+                    if (evicted != null) {
+                        evicted.shutdown();
+                    }
+                    return true;
+                }
+            };
+
+    /**
+     * 会话已加载状态快照（切回看过的会话先画快照，再做一次增量刷新）
+     *
+     * 没有它每次切换都是「两次串行网络往返（GET /sessions/:id ->
+     * GET /messages）期间界面空白」，会话越长体感越卡。
+     */
+    private static final int SNAPSHOT_LIMIT = 5;
+    private final Map<String, SessionSnapshot> snapshots =
+            new LinkedHashMap<String, SessionSnapshot>(8, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(
+                        Map.Entry<String, SessionSnapshot> eldest) {
+                    return size() > SNAPSHOT_LIMIT;
+                }
+            };
+
+    /** 一个会话在某一刻的已加载状态（消息列表 + 分页游标） */
+    private static final class SessionSnapshot {
+        final List<Message> messages;
+        final Set<Integer> loadedServerIndices;
+        final int totalMessageCount;
+        final int currentSince;
+        final int processedServerMessageCount;
+
+        SessionSnapshot(List<Message> messages, Set<Integer> loadedServerIndices,
+                        int totalMessageCount, int currentSince,
+                        int processedServerMessageCount) {
+            this.messages = messages;
+            this.loadedServerIndices = loadedServerIndices;
+            this.totalMessageCount = totalMessageCount;
+            this.currentSince = currentSince;
+            this.processedServerMessageCount = processedServerMessageCount;
+        }
+    }
+
+    /** 上一帧已渲染可见项的 key（判断「还是不是同一项」） */
+    private final List<String> renderedKeys = new ArrayList<>();
+    /** 上一帧已渲染可见项的内容签名（判断「内容有没有变」） */
+    private final List<String> renderedSignatures = new ArrayList<>();
 
     /** 正在流式渲染的尾部消息（不进入 messages 列表） */
     private Message streamingMessage;
@@ -505,6 +571,9 @@ final class ChatPane extends BorderPane {
      * 应用一份会话详情：刷新详情块，并写回本地缓存
      *
      * 会话列表的用量显示与详情块读的是同一份数字，写回缓存让列表也同步更新。
+     *
+     * 只有值真的变了才写：getSession + updateSession 都是「整表 JSON 解析 +
+     * 整表序列化」，切会话时每切一次都要跑，数字没变就是白烧一遍 FX 线程。
      */
     private void applySessionDetail(Session fresh) {
         currentSession = fresh;
@@ -519,16 +588,50 @@ final class ChatPane extends BorderPane {
         if (cached == null) {
             return;
         }
-        cached.setTitle(fresh.getTitle());
-        cached.setProvider(fresh.getProvider());
-        cached.setModel(fresh.getModel());
-        cached.setCwd(fresh.getCwd());
-        cached.setMessageCount(fresh.getMessageCount());
-        cached.setUsageTotalTokens(fresh.getUsageTotalTokens());
-        cached.setUsagePromptTokens(fresh.getUsagePromptTokens());
-        cached.setUsageCompletionTokens(fresh.getUsageCompletionTokens());
-        cached.setUsageCachedTokens(fresh.getUsageCachedTokens());
-        app.sessionStore().updateSession(cached);
+        boolean changed = false;
+        if (!equal(cached.getTitle(), fresh.getTitle())) {
+            cached.setTitle(fresh.getTitle());
+            changed = true;
+        }
+        if (!equal(cached.getProvider(), fresh.getProvider())) {
+            cached.setProvider(fresh.getProvider());
+            changed = true;
+        }
+        if (!equal(cached.getModel(), fresh.getModel())) {
+            cached.setModel(fresh.getModel());
+            changed = true;
+        }
+        if (!equal(cached.getCwd(), fresh.getCwd())) {
+            cached.setCwd(fresh.getCwd());
+            changed = true;
+        }
+        if (cached.getMessageCount() != fresh.getMessageCount()) {
+            cached.setMessageCount(fresh.getMessageCount());
+            changed = true;
+        }
+        if (cached.getUsageTotalTokens() != fresh.getUsageTotalTokens()) {
+            cached.setUsageTotalTokens(fresh.getUsageTotalTokens());
+            changed = true;
+        }
+        if (cached.getUsagePromptTokens() != fresh.getUsagePromptTokens()) {
+            cached.setUsagePromptTokens(fresh.getUsagePromptTokens());
+            changed = true;
+        }
+        if (cached.getUsageCompletionTokens() != fresh.getUsageCompletionTokens()) {
+            cached.setUsageCompletionTokens(fresh.getUsageCompletionTokens());
+            changed = true;
+        }
+        if (cached.getUsageCachedTokens() != fresh.getUsageCachedTokens()) {
+            cached.setUsageCachedTokens(fresh.getUsageCachedTokens());
+            changed = true;
+        }
+        if (changed) {
+            app.sessionStore().updateSession(cached);
+        }
+    }
+
+    private static boolean equal(String a, String b) {
+        return a == null ? b == null : a.equals(b);
     }
 
     /** 判断点击点是否落在某个节点内（用屏幕坐标，避免与局部坐标混用） */
@@ -548,6 +651,9 @@ final class ChatPane extends BorderPane {
         if (session == null) {
             return;
         }
+        // 离开上一个会话前先把它的已加载状态存下来（切回来秒开）
+        stashSnapshot();
+
         stopStreamHelper();
         skillCompleter.hide();
         // 换会话要放掉麦克风，并让在途的识别结果过期（否则会写进新会话的输入框）
@@ -574,7 +680,8 @@ final class ChatPane extends BorderPane {
         updateSessionMetaDisplay();
         applySessionInfoExpanded();
 
-        rebuildImageLoader(session);
+        // 图片加载器按会话复用（内存缩略图缓存跟着一起保住）
+        imageLoader = imageLoaderFor(session);
         skillCompleter.setApiClient(apiClient);
         voiceHelper.setApiClient(apiClient);
         voiceHelper.setSession(session);
@@ -583,28 +690,139 @@ final class ChatPane extends BorderPane {
         uploadHelper.setListener(uploadListener());
 
         renderAttachments();
-        renderMessages();
+
+        // 切回看过的会话：先用快照把界面填上（零等待），再去校验增量
+        boolean restored = restoreSnapshot(session);
+        if (restored) {
+            scrollToBottom();
+        } else {
+            renderMessages();
+        }
 
         if (apiClient == null) {
             app.setStatus("请先配置账号（服务器地址 + API Key）");
             return;
         }
         apiClient.setSession(sessionId);
-        loadInitialPage();
+        if (restored) {
+            // 快照已经在屏幕上：只补增量，别把用户翻出来的旧消息顶掉
+            refreshAfterRestore();
+        } else {
+            loadInitialPage();
+        }
         startStreamHelper();
     }
 
-    /** 每个会话一套图片加载器（缓存键含 baseUrl + sessionId） */
-    private void rebuildImageLoader(Session session) {
-        if (imageLoader != null) {
-            imageLoader.shutdown();
-            imageLoader = null;
-        }
-        if (apiClient == null || session == null || session.getSessionId() == null) {
+    /**
+     * 快照恢复后的刷新：校验服务端状态，只补 processedServerMessageCount 之后的新消息
+     *
+     * 与 loadInitialPage 的区别：那条路会用「最后一页」整份替换列表，
+     * 快照里已经向上翻过的更早消息会被丢掉。这里只在「服务端消息数比本地游标
+     * 还小」（会话被清空 / 服务端重置）时才退回整页重载。
+     */
+    private void refreshAfterRestore() {
+        if (apiClient == null || sessionId == null) {
             return;
         }
-        imageLoader = new DesktopImageLoader(apiClient.getFileApi(),
+        final String requestingSession = sessionId;
+        apiClient.getSession(sessionId, accountId(), new ApiClient.SessionCallback() {
+            @Override
+            public void onSuccess(Session fresh) {
+                if (fresh == null || !requestingSession.equals(sessionId)) {
+                    return;
+                }
+                if (fresh.getMessageCount() < processedServerMessageCount) {
+                    // 服务端的消息数比本地游标还小：快照已经不可信（清空 / 重置）
+                    applySessionDetail(fresh);
+                    reloadMessages();
+                    return;
+                }
+                applySessionDetail(fresh);
+                fetchNewMessages();
+            }
+
+            @Override
+            public void onError(String error) {
+                if (!requestingSession.equals(sessionId)) {
+                    return;
+                }
+                // 详情只是校验：拉不到也要把快照的新消息补上
+                fetchNewMessages();
+            }
+        });
+    }
+
+    // ==================== 会话快照（切会话秒开）====================
+
+    /** 把当前会话的已加载状态存进快照表（切走 / 关闭时调用） */
+    private void stashSnapshot() {
+        if (sessionId == null) {
+            return;
+        }
+        String key = snapshotKey(sessionId);
+        if (messages.isEmpty()) {
+            // 空会话（刚清空 / 一条都没拉到）不能留下旧快照：
+            // 否则切回来时那批已经被清空的消息又会「复活」一次
+            snapshots.remove(key);
+            return;
+        }
+        snapshots.put(key, new SessionSnapshot(
+                new ArrayList<>(messages),
+                new HashSet<>(loadedServerIndices),
+                totalMessageCount, currentSince, processedServerMessageCount));
+    }
+
+    /**
+     * 快照键 = 服务器地址 + 会话 ID
+     *
+     * 会话 ID 只在某个账号的服务器里唯一，换账号后同名会话的消息不能互相串。
+     */
+    private String snapshotKey(String sid) {
+        String base = apiClient != null ? apiClient.getBaseUrl() : "";
+        return base + "|" + sid;
+    }
+
+    /**
+     * 用快照恢复界面（先把界面填上，再走增量刷新）
+     *
+     * 快照可能落后于服务端（切走期间会话又长了几条），所以恢复后只做增量
+     * （since = processedServerMessageCount + 1），**不能**走 loadInitialPage：
+     * 那条路会用「最后一页」整份替换列表，用户已经向上翻出来的旧消息会被丢掉。
+     */
+    private boolean restoreSnapshot(Session session) {
+        SessionSnapshot snap = snapshots.get(snapshotKey(session.getSessionId()));
+        if (snap == null || snap.messages.isEmpty()) {
+            return false;
+        }
+        messages.clear();
+        messages.addAll(snap.messages);
+        loadedServerIndices.clear();
+        loadedServerIndices.addAll(snap.loadedServerIndices);
+        totalMessageCount = snap.totalMessageCount;
+        currentSince = snap.currentSince;
+        processedServerMessageCount = snap.processedServerMessageCount;
+        renderMessages();
+        return true;
+    }
+
+    /**
+     * 取该会话的图片加载器（没有就新建，超出上限的最老一个被 shutdown）
+     *
+     * 缓存键本身含 baseUrl + sessionId，所以复用同一个实例不会串图。
+     */
+    private DesktopImageLoader imageLoaderFor(Session session) {
+        if (apiClient == null || session == null || session.getSessionId() == null) {
+            return null;
+        }
+        String key = apiClient.getBaseUrl() + "|" + session.getSessionId();
+        DesktopImageLoader cached = imageLoaders.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        DesktopImageLoader loader = new DesktopImageLoader(apiClient.getFileApi(),
                 session.getSessionId(), apiClient.getBaseUrl(), app.imageCacheDir());
+        imageLoaders.put(key, loader);
+        return loader;
     }
 
     /** 上传回调（换会话时重新装一次，绑到当前上传辅助） */
@@ -1574,16 +1792,183 @@ final class ChatPane extends BorderPane {
             appendMessageItems(items, streamingMessage, lastTs);
         }
 
-        messagesBox.getChildren().clear();
-        for (Object item : items) {
-            Node node = buildItem(item);
-            if (node != null) {
-                messagesBox.getChildren().add(node);
-            }
+        // 上一帧：key -> 节点、key -> 内容签名。
+        // 没变化的可见项直接复用旧节点 —— 以前这里是 getChildren().clear()
+        // 后整份重建，流式期间每 80ms 就要重建整个会话的控件树。
+        Map<String, Node> oldNodes = new HashMap<>();
+        Map<String, String> oldSignatures = new HashMap<>();
+        List<Node> children = messagesBox.getChildren();
+        for (int i = 0; i < renderedKeys.size() && i < children.size(); i++) {
+            oldNodes.put(renderedKeys.get(i), children.get(i));
+            oldSignatures.put(renderedKeys.get(i), renderedSignatures.get(i));
         }
+
+        // key 带上会话作用域：换会话后留下的旧 key 绝不能命中新会话的节点
+        // （节点的回调闭包捕获的是旧会话的消息，复用会让「删除 / 复制」打到别的会话）
+        String scope = (sessionId != null ? sessionId : "") + "|";
+
+        List<String> newKeys = new ArrayList<>(items.size());
+        List<String> newSignatures = new ArrayList<>(items.size());
+        List<Node> newNodes = new ArrayList<>(items.size());
+        Set<String> usedKeys = new HashSet<>();
+        for (Object item : items) {
+            String key = scope + itemKey(item);
+            String signature = itemSignature(item);
+            Node node = oldNodes.get(key);
+            // 同一个 key 在这一帧里出现第二次：复用会让同一个节点被加进
+            // children 两遍（JavaFX 直接抛 duplicate children），这里强制重建
+            if (node == null || usedKeys.contains(key)
+                    || !signature.equals(oldSignatures.get(key))) {
+                node = buildItem(item);
+            }
+            if (node == null) {
+                continue;
+            }
+            usedKeys.add(key);
+            newKeys.add(key);
+            newSignatures.add(signature);
+            newNodes.add(node);
+        }
+
+        renderedKeys.clear();
+        renderedKeys.addAll(newKeys);
+        renderedSignatures.clear();
+        renderedSignatures.addAll(newSignatures);
+        if (!sameNodes(children, newNodes)) {
+            children.setAll(newNodes);
+        }
+
         // 重建子节点会把滚动位置顶回顶部，这里恢复一次
         // （走 applyVvalue：这是程序性滚动，不能被当成「用户滚到顶」去触发补页）
         applyVvalue(scroll);
+    }
+
+    /** 两个节点列表是否逐项同一个实例（相同就完全不用动子节点） */
+    private static boolean sameNodes(List<Node> a, List<Node> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            if (a.get(i) != b.get(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 可见项的稳定 key（同一项在重绘之间要认出来） */
+    private String itemKey(Object item) {
+        if (item instanceof TimeSeparatorItem) {
+            return ((TimeSeparatorItem) item).stableKey();
+        }
+        if (item instanceof ReasoningItem) {
+            return ((ReasoningItem) item).stableKey();
+        }
+        if (item instanceof ToolCallItem) {
+            return ((ToolCallItem) item).stableKey();
+        }
+        if (item instanceof RoundUsageItem) {
+            return ((RoundUsageItem) item).stableKey();
+        }
+        if (item instanceof Message) {
+            return messageKey((Message) item);
+        }
+        return String.valueOf(item);
+    }
+
+    /**
+     * 消息项的稳定 key
+     *
+     * 有服务端索引的按索引（历史消息唯一且重载后不变）；本地临时的
+     * （pending / error / notice / 流式尾部）用对象身份 —— 它们没有索引，
+     * 按时间戳会和同一秒里的另一条撞上。
+     */
+    private String messageKey(Message msg) {
+        if (msg.isStreaming()) {
+            return "stream:" + msg.getStreamKey();
+        }
+        if (msg.getServerIndex() > 0) {
+            return "msg:" + msg.getServerIndex();
+        }
+        if (msg.isPending()) {
+            return "pending:" + System.identityHashCode(msg);
+        }
+        if (msg.isError()) {
+            return "err:" + System.identityHashCode(msg);
+        }
+        if (msg.isNotice()) {
+            return "notice:" + System.identityHashCode(msg);
+        }
+        return "local:" + System.identityHashCode(msg);
+    }
+
+    /**
+     * 折叠状态的会话作用域 key
+     *
+     * reasoning / tool_call 的 stableKey 里带的是 serverIndex，而 serverIndex
+     * 在每个会话里都从 1 重新计数 —— 不加会话前缀的话，A 会话展开第 3 条思考卡片，
+     * 切到 B 会话时 B 会话的第 3 条也会跟着展开。
+     */
+    private String collapseKey(String stableKey) {
+        return (sessionId != null ? sessionId : "") + "|" + stableKey;
+    }
+
+    /** 可见项的内容签名：只有签名变了才需要重建节点 */
+    private String itemSignature(Object item) {
+        if (item instanceof TimeSeparatorItem) {
+            return ((TimeSeparatorItem) item).getDisplayText();
+        }
+        if (item instanceof ReasoningItem) {
+            ReasoningItem r = (ReasoningItem) item;
+            return (r.isThinking() ? "t" : "-")
+                    + (expandedReasoning.contains(collapseKey(r.stableKey())) ? "e" : "-")
+                    + ":" + hashOf(r.parent.getReasoningContent());
+        }
+        if (item instanceof ToolCallItem) {
+            ToolCallItem t = (ToolCallItem) item;
+            return (expandedToolCalls.contains(collapseKey(t.stableKey())) ? "e" : "-")
+                    + ":" + t.getToolName()
+                    + ":" + hashOf(t.getArguments());
+        }
+        if (item instanceof RoundUsageItem) {
+            MessageUsage usage = ((RoundUsageItem) item).getUsage();
+            return usage == null ? "-" : formatUsageBadge(usage);
+        }
+        if (item instanceof Message) {
+            return messageSignature((Message) item);
+        }
+        return "-";
+    }
+
+    /** 气泡的内容签名（覆盖 buildBubble 读到的每一个字段） */
+    private String messageSignature(Message msg) {
+        StringBuilder sb = new StringBuilder(64);
+        sb.append(msg.isUser() ? 'u' : '-');
+        sb.append(msg.isAssistant() ? 'a' : '-');
+        sb.append(msg.isError() ? 'E' : '-');
+        sb.append(msg.isNotice() ? 'N' : '-');
+        sb.append(msg.isToolMessage() ? 'T' : '-');
+        sb.append(msg.isStreaming() ? 'S' : '-');
+        sb.append(msg.isStreamSettled() ? 'k' : '-');
+        sb.append(msg.isPending() ? 'P' : '-');
+        sb.append(':').append(hashOf(msg.getContent()));
+        sb.append(':').append(hashOf(msg.getError()));
+        sb.append(':').append(hashOf(msg.getNotice()));
+        sb.append(':').append(hashOf(msg.getToolName()));
+        sb.append(':').append(hashOf(msg.getToolError()));
+        sb.append(':').append(ImageRef.joinPaths(msg.getImages()));
+        MessageUsage usage = msg.getUsage();
+        sb.append(':').append(usage == null ? "-" : formatUsageBadge(usage));
+        sb.append(':').append(msg.getTimestamp());
+        return sb.toString();
+    }
+
+    /** 文本的廉价指纹（String#hashCode 有缓存，配上长度避免短串碰撞） */
+    private static String hashOf(String text) {
+        if (text == null) {
+            return "0:0";
+        }
+        return text.hashCode() + ":" + text.length();
     }
 
     private Node buildItem(Object item) {
@@ -1623,7 +2008,7 @@ final class ChatPane extends BorderPane {
      * 切换是原地改文本，不触发整个列表重建，滚动位置因此不会跳。
      */
     private Node buildReasoningCard(ReasoningItem item) {
-        final String key = item.stableKey();
+        final String key = collapseKey(item.stableKey());
         final String reasoning = item.parent.getReasoningContent() != null
                 ? item.parent.getReasoningContent() : "";
         final boolean expanded = expandedReasoning.contains(key);
@@ -1692,7 +2077,7 @@ final class ChatPane extends BorderPane {
 
     /** 工具调用卡片：名称 + 参数，可展开/收起 */
     private Node buildToolCallCard(ToolCallItem item) {
-        final String key = item.stableKey();
+        final String key = collapseKey(item.stableKey());
         final String args = item.getArguments() != null ? item.getArguments() : "";
         final boolean expanded = expandedToolCalls.contains(key);
 
@@ -1912,10 +2297,14 @@ final class ChatPane extends BorderPane {
             // 退出前必须放开麦克风，也避免迟到的识别结果回写已销毁的输入框
             voiceHelper.cancel();
         }
-        if (imageLoader != null) {
-            imageLoader.shutdown();
-            imageLoader = null;
+        // 复用的加载器不止一个（每个会话一个），退出时全部关掉
+        for (DesktopImageLoader loader : imageLoaders.values()) {
+            if (loader != null) {
+                loader.shutdown();
+            }
         }
+        imageLoaders.clear();
+        imageLoader = null;
     }
 }
 
