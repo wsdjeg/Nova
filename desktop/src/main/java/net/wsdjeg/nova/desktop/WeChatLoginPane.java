@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.geometry.Insets;
@@ -53,8 +55,8 @@ final class WeChatLoginPane extends VBox {
     private final Label subStatus = new Label();
     private final Label qrPlaceholder = new Label();
     private final ImageView qrView = new ImageView();
-    private final Label progress = new Label("轮询中…");
-    private final Button startButton = new Button("开始登录");
+    private final Label progress = new Label(t("轮询中…"));
+    private final Button startButton = new Button(t("开始登录"));
     private final Label detail = new Label();
     private final VBox cardQr = new VBox(6);
     private final VBox cardDetail = new VBox(6);
@@ -76,8 +78,9 @@ final class WeChatLoginPane extends VBox {
         setPadding(new Insets(14));
         setPrefWidth(420);
 
-        Label title = new Label("微信登录" + (accountName != null && !accountName.isEmpty()
-                ? " · " + accountName : ""));
+        Label title = new Label(accountName != null && !accountName.isEmpty()
+                ? t("微信登录 · {0}", accountName)
+                : t("微信登录"));
         title.setStyle("-fx-font-weight: bold; -fx-font-size: 14px;");
 
         // ── 状态卡片 ──
@@ -111,7 +114,7 @@ final class WeChatLoginPane extends VBox {
         // ── 凭证卡片 ──
         detail.setWrapText(true);
         detail.setStyle("-fx-text-fill: #333333; -fx-font-size: 11px;");
-        cardDetail.getChildren().addAll(new Label("已保存的凭证"), detail);
+        cardDetail.getChildren().addAll(new Label(t("已保存的凭证")), detail);
         cardDetail.setPadding(new Insets(10));
         cardDetail.setStyle("-fx-background-color: #FAFAFA; -fx-background-radius: 4;"
                 + " -fx-border-color: #DDDDDD; -fx-border-radius: 4;");
@@ -188,8 +191,8 @@ final class WeChatLoginPane extends VBox {
     /** 启动扫码登录流程（第一次 status 调用会让服务端启动流程） */
     private void startLoginFlow() {
         if (apiClient == null) {
-            setBadge("未配置", "#666666", "#EEEEEE");
-            status.setText("请先保存账号（服务器地址 + API Key）");
+            setBadge(t("未配置"), "#666666", "#EEEEEE");
+            status.setText(t("请先保存账号（服务器地址 + API Key）"));
             subStatus.setText("");
             hide(cardQr);
             setDetail("");
@@ -201,13 +204,13 @@ final class WeChatLoginPane extends VBox {
         currentQrUrl = "";
         connected = false;
         polling = true;
-        startButton.setText("停止轮询");
+        startButton.setText(t("停止轮询"));
         startButton.setDisable(false);
-        progress.setText("轮询中…");
-        setBadge("启动中", "#666666", "#EEEEEE");
-        status.setText("正在启动微信登录流程…");
+        progress.setText(t("轮询中…"));
+        setBadge(t("启动中"), "#666666", "#EEEEEE");
+        status.setText(t("正在启动微信登录流程…"));
         subStatus.setText("");
-        showQrPlaceholder("正在获取二维码…");
+        showQrPlaceholder(t("正在获取二维码…"));
         setDetail("");
         pollLoginStatus();
     }
@@ -221,7 +224,7 @@ final class WeChatLoginPane extends VBox {
         }
         progress.setText("");
         if (!keepState) {
-            startButton.setText(connected ? "重新登录" : "开始登录");
+            startButton.setText(connected ? t("重新登录") : t("开始登录"));
         }
     }
 
@@ -237,9 +240,9 @@ final class WeChatLoginPane extends VBox {
             return;
         }
         startButton.setDisable(true);
-        progress.setText("清除凭证中…");
-        setBadge("清除中", "#666666", "#EEEEEE");
-        status.setText("正在清除已保存的微信凭证…");
+        progress.setText(t("清除凭证中…"));
+        setBadge(t("清除中"), "#666666", "#EEEEEE");
+        status.setText(t("正在清除已保存的微信凭证…"));
         subStatus.setText("");
         setDetail("");
 
@@ -254,10 +257,10 @@ final class WeChatLoginPane extends VBox {
             public void onError(String error) {
                 startButton.setDisable(false);
                 progress.setText("");
-                setBadge("失败", "#B00020", "#FFEBEE");
-                status.setText("清除凭证失败");
+                setBadge(t("失败"), "#B00020", "#FFEBEE");
+                status.setText(t("清除凭证失败"));
                 subStatus.setText(error);
-                startButton.setText("重新登录");
+                startButton.setText(t("重新登录"));
             }
         });
     }
@@ -269,9 +272,9 @@ final class WeChatLoginPane extends VBox {
         if (pollCount >= MAX_POLL_COUNT) {
             polling = false;
             progress.setText("");
-            startButton.setText("开始登录");
-            setBadge("失败", "#B00020", "#FFEBEE");
-            status.setText("轮询超时，请重新开始");
+            startButton.setText(t("开始登录"));
+            setBadge(t("失败"), "#B00020", "#FFEBEE");
+            status.setText(t("轮询超时，请重新开始"));
             subStatus.setText("");
             return;
         }
@@ -292,8 +295,8 @@ final class WeChatLoginPane extends VBox {
                 }
                 Log.e(TAG, "poll error: " + error);
                 // 出错不是终态：徽标标红、正文写原因，继续轮询等网络恢复
-                setBadge("失败", "#B00020", "#FFEBEE");
-                status.setText("轮询出错");
+                setBadge(t("失败"), "#B00020", "#FFEBEE");
+                status.setText(t("轮询出错"));
                 subStatus.setText(error);
                 scheduleNextPoll();
             }
@@ -328,40 +331,40 @@ final class WeChatLoginPane extends VBox {
             polling = false;
             connected = true;
             progress.setText("");
-            startButton.setText("重新登录");
-            setBadge("已连接", "#2E7D32", "#E8F5E9");
-            status.setText("该账号已经登录过微信");
-            subStatus.setText("凭证已保存在服务端，无需重新扫码");
+            startButton.setText(t("重新登录"));
+            setBadge(t("已连接"), "#2E7D32", "#E8F5E9");
+            status.setText(t("该账号已经登录过微信"));
+            subStatus.setText(t("凭证已保存在服务端，无需重新扫码"));
             // 已有凭证：没有要扫的码
             hide(cardQr);
             setDetail(buildDetail(result));
 
         } else if (result.isInit()) {
-            setBadge("启动中", "#666666", "#EEEEEE");
-            status.setText("登录流程已启动，正在获取二维码");
+            setBadge(t("启动中"), "#666666", "#EEEEEE");
+            status.setText(t("登录流程已启动，正在获取二维码"));
             subStatus.setText("");
-            showQrPlaceholder("正在获取二维码…");
+            showQrPlaceholder(t("正在获取二维码…"));
             scheduleNextPoll();
 
         } else if (result.isWaiting()) {
-            setBadge("等待扫码", "#666666", "#EEEEEE");
-            status.setText("请用手机微信扫描二维码");
-            subStatus.setText("扫码后在手机上确认登录");
+            setBadge(t("等待扫码"), "#666666", "#EEEEEE");
+            status.setText(t("请用手机微信扫描二维码"));
+            subStatus.setText(t("扫码后在手机上确认登录"));
             progress.setText("");
             if (!result.qrcodeUrl.isEmpty() && !result.qrcodeUrl.equals(currentQrUrl)) {
                 currentQrUrl = result.qrcodeUrl;
                 loadQrImage(result.qrcodeUrl);
             } else if (currentQrUrl.isEmpty()) {
-                showQrPlaceholder("正在获取二维码…");
+                showQrPlaceholder(t("正在获取二维码…"));
             }
             scheduleNextPoll();
 
         } else if (result.isScanned()) {
             // 已扫码、等确认：确认在手机上完成，二维码不用再显示
-            setBadge("已扫码", "#666666", "#EEEEEE");
-            status.setText("已扫码，请在手机上确认登录");
-            subStatus.setText("确认后本页会自动刷新");
-            progress.setText("等待确认…");
+            setBadge(t("已扫码"), "#666666", "#EEEEEE");
+            status.setText(t("已扫码，请在手机上确认登录"));
+            subStatus.setText(t("确认后本页会自动刷新"));
+            progress.setText(t("等待确认…"));
             hide(cardQr);
             scheduleNextPoll();
 
@@ -369,26 +372,26 @@ final class WeChatLoginPane extends VBox {
             polling = false;
             connected = true;
             progress.setText("");
-            startButton.setText("重新登录");
-            setBadge("已连接", "#2E7D32", "#E8F5E9");
-            status.setText("微信登录成功");
-            subStatus.setText("凭证已保存到服务端");
+            startButton.setText(t("重新登录"));
+            setBadge(t("已连接"), "#2E7D32", "#E8F5E9");
+            status.setText(t("微信登录成功"));
+            subStatus.setText(t("凭证已保存到服务端"));
             hide(cardQr);
             setDetail(buildDetail(result));
 
         } else if (result.isExpired()) {
             // 二维码过期，服务端自动换新码：清掉旧码继续轮询
-            setBadge("刷新中", "#666666", "#EEEEEE");
-            status.setText("二维码已过期，正在换新码");
-            subStatus.setText("稍等片刻会看到新的二维码");
-            progress.setText("刷新中…");
+            setBadge(t("刷新中"), "#666666", "#EEEEEE");
+            status.setText(t("二维码已过期，正在换新码"));
+            subStatus.setText(t("稍等片刻会看到新的二维码"));
+            progress.setText(t("刷新中…"));
             currentQrUrl = "";
-            showQrPlaceholder("二维码已过期，正在换新码…");
+            showQrPlaceholder(t("二维码已过期，正在换新码…"));
             scheduleNextPoll();
 
         } else {
-            setBadge("未知", "#666666", "#EEEEEE");
-            status.setText("未识别的状态：" + result.status);
+            setBadge(t("未知"), "#666666", "#EEEEEE");
+            status.setText(t("未识别的状态：{0}", result.status));
             subStatus.setText("");
             scheduleNextPoll();
         }
@@ -429,7 +432,7 @@ final class WeChatLoginPane extends VBox {
                     showQrImage(image);
                 } else {
                     Log.e(TAG, "QR generation failed, length=" + qrUrl.length());
-                    showQrPlaceholder("二维码生成失败，稍后会自动重试");
+                    showQrPlaceholder(t("二维码生成失败，稍后会自动重试"));
                 }
             });
         }, "NovaQrCode").start();

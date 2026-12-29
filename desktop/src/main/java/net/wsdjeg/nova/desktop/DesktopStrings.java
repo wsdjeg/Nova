@@ -291,6 +291,52 @@ final class DesktopStrings {
         EN.put("刚刚使用", "Used just now");
         EN.put("{0} 分钟前", "{0} min ago");
         EN.put("{0} 小时前", "{0} h ago");
+
+        // ── 微信扫码登录（WeChatLoginPane）────────────────────
+        EN.put("微信登录", "WeChat login");
+        EN.put("微信登录 · {0}", "WeChat login · {0}");
+        EN.put("已保存的凭证", "Saved credentials");
+        EN.put("未配置", "Not configured");
+        EN.put("请先保存账号（服务器地址 + API Key）",
+                "Save the account first (server URL + API key)");
+        EN.put("轮询中…", "Polling…");
+        EN.put("开始登录", "Start login");
+        EN.put("重新登录", "Log in again");
+        EN.put("停止轮询", "Stop polling");
+        EN.put("启动中", "Starting");
+        EN.put("等待扫码", "Waiting for scan");
+        EN.put("已扫码", "Scanned");
+        EN.put("刷新中", "Refreshing");
+        EN.put("刷新中…", "Refreshing…");
+        EN.put("失败", "Failed");
+        EN.put("未知", "Unknown");
+        EN.put("正在启动微信登录流程…", "Starting the WeChat login flow…");
+        EN.put("正在获取二维码…", "Fetching QR code…");
+        EN.put("清除中", "Clearing");
+        EN.put("清除凭证中…", "Clearing credentials…");
+        EN.put("正在清除已保存的微信凭证…", "Clearing the saved WeChat credentials…");
+        EN.put("清除凭证失败", "Failed to clear credentials");
+        EN.put("轮询超时，请重新开始", "Polling timed out, please start again");
+        EN.put("轮询出错", "Polling error");
+        EN.put("该账号已经登录过微信", "This account is already logged in to WeChat");
+        EN.put("凭证已保存在服务端，无需重新扫码",
+                "Credentials are saved on the server; no need to scan again");
+        EN.put("登录流程已启动，正在获取二维码",
+                "Login flow started; fetching the QR code");
+        EN.put("请用手机微信扫描二维码", "Scan the QR code with WeChat on your phone");
+        EN.put("扫码后在手机上确认登录", "Confirm the login on your phone after scanning");
+        EN.put("已扫码，请在手机上确认登录",
+                "Scanned; confirm the login on your phone");
+        EN.put("确认后本页会自动刷新", "This page refreshes automatically after confirming");
+        EN.put("等待确认…", "Waiting for confirmation…");
+        EN.put("微信登录成功", "WeChat login succeeded");
+        EN.put("凭证已保存到服务端", "Credentials saved on the server");
+        EN.put("二维码已过期，正在换新码", "QR code expired; fetching a new one");
+        EN.put("稍等片刻会看到新的二维码", "A new QR code will appear in a moment");
+        EN.put("二维码已过期，正在换新码…", "QR code expired; fetching a new one…");
+        EN.put("未识别的状态：{0}", "Unknown status: {0}");
+        EN.put("二维码生成失败，稍后会自动重试",
+                "Failed to generate the QR code; will retry shortly");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */
