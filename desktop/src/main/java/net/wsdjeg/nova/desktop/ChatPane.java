@@ -102,6 +102,27 @@ final class ChatPane extends BorderPane {
     /** 当前会话（会话设置 / 重试 / 删除等操作要用到 cwd、标题） */
     private Session currentSession;
 
+    // ── 可折叠的会话信息（对应 Android 聊天页 Toolbar 里的标题 + 详情块）──
+    // 折叠态只显示标题一行；详情块（provider·model / cwd / token 用量）默认隐藏，
+    // 点标题行展开，点别处收起。展开状态不持久化（每个界面一个字段）。
+
+    /** 标题行（唯一始终可见的一行，只承载标题，不允许塞别的东西） */
+    private final HBox sessionTitleRow = new HBox(6);
+    private final Label tvSessionTitle = new Label();
+    /** 详情块（GONE by default） */
+    private final VBox llSessionDetail = new VBox(2);
+    private final HBox llSessionMeta = new HBox(4);
+    private final Label tvSessionProvider = new Label();
+    private final Label tvSessionMetaSep = new Label("·");
+    private final Label tvSessionInfo = new Label();
+    private final Label tvSessionPath = new Label();
+    private final HBox llSessionUsage = new HBox(8);
+    private final Label tvSessionUsageTokens = new Label();
+    private final Label tvSessionCacheHit = new Label();
+
+    /** 详情块是否展开（not persisted：默认折叠就是设计） */
+    private boolean sessionInfoExpanded;
+
     /**
      * 折叠状态（按稳定 key）。SSE 每 80ms 就会重建一次视图，
      * 折叠状态若放在节点上会随之丢失 —— 与 Android 的 expandedReasoning /
@@ -133,7 +154,15 @@ final class ChatPane extends BorderPane {
         scrollPane.setFitToWidth(true);
         setCenter(scrollPane);
 
-        setTop(buildActionBar());
+        setTop(buildHeader());
+
+        // 点标题行以外的任何地方都收起详情块（不消费事件，
+        // 所以「点输入框」在收起的同时还能聚焦输入 —— 与 Android 一致）
+        addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
+            if (sessionInfoExpanded && !isPointInsideView(sessionTitleRow, e)) {
+                setSessionInfoExpanded(false);
+            }
+        });
 
         input.setPromptText("输入消息，Ctrl+Enter 发送；输入 / 触发 skill 补全");
         input.setPrefRowCount(3);
@@ -169,6 +198,68 @@ final class ChatPane extends BorderPane {
     }
 
     /**
+     * 头部：可折叠的会话信息 + 会话级动作栏
+     *
+     * 与 Android 聊天页的 Toolbar 结构一一对应（见 AGENTS.md 的
+     * "Chat Toolbar Session Info (collapsible)"）：
+     *
+     *   ll_session_summary_row   标题（唯一始终可见的行，只放标题）
+     *   ll_session_detail        默认折叠：
+     *     ll_session_meta        provider · model
+     *     tv_session_path        cwd
+     *     ll_session_usage       token 用量 + ⚡缓存命中率
+     *
+     * 点标题行展开；点别处收起。没有展开箭头 —— 唯一反馈是详情块本身
+     * 与标题字号（展开时 16sp 加粗）。
+     */
+    private Node buildHeader() {
+        tvSessionTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 16px;"
+                + " -fx-text-fill: #222222;");
+        tvSessionTitle.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(tvSessionTitle, Priority.ALWAYS);
+
+        // 标题行只承载标题：不允许把用量 / 按钮 / 箭头塞进这一行
+        sessionTitleRow.getChildren().add(tvSessionTitle);
+        sessionTitleRow.setAlignment(Pos.CENTER_LEFT);
+        sessionTitleRow.setStyle("-fx-cursor: hand;");
+        sessionTitleRow.setOnMouseClicked(e -> toggleSessionInfoExpanded());
+
+        // ── 详情块 ──
+        tvSessionProvider.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+        tvSessionMetaSep.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");
+        tvSessionInfo.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+        // provider 是 wrap_content（展示名短），model 吃掉剩余宽度并尾部省略
+        tvSessionInfo.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(tvSessionInfo, Priority.ALWAYS);
+        llSessionMeta.getChildren().addAll(tvSessionProvider, tvSessionMetaSep, tvSessionInfo);
+        llSessionMeta.setAlignment(Pos.CENTER_LEFT);
+
+        tvSessionPath.setStyle("-fx-text-fill: #888888; -fx-font-size: 11px;");
+        tvSessionPath.setMaxWidth(Double.MAX_VALUE);
+
+        tvSessionUsageTokens.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+        tvSessionCacheHit.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+        llSessionUsage.getChildren().addAll(tvSessionUsageTokens, tvSessionCacheHit);
+        llSessionUsage.setAlignment(Pos.CENTER_LEFT);
+
+        llSessionDetail.getChildren().addAll(llSessionMeta, tvSessionPath, llSessionUsage);
+        llSessionDetail.setPadding(new Insets(0, 0, 6, 0));
+
+        hide(llSessionDetail);
+        hide(llSessionUsage);
+        // 折叠态默认：0% 的缓存命中用 INVISIBLE 而不是 GONE，
+        // 这样 token 位数变化时 ⚡ 那一列不会左右跳
+        tvSessionCacheHit.setVisible(false);
+
+        // 标题行在最上方（最重要的信息），详情块紧随其后，动作栏单独一行放在最后。
+        // 动作栏绝不塞进标题行 —— 标题行只承载标题。
+        VBox header = new VBox(sessionTitleRow, llSessionDetail, buildActionBar());
+        // 初始即「折叠」状态：字号与可见性都走同一个入口，避免两处样式漂移
+        applySessionInfoExpanded();
+        return header;
+    }
+
+    /**
      * 会话级动作栏：重试 / 清空 / 预览 / 会话设置
      *
      * 对应 Android 聊天页右上角菜单里的同名项（chat_menu.xml）：
@@ -194,10 +285,157 @@ final class ChatPane extends BorderPane {
             }
         });
 
-        HBox bar = new HBox(8, retry, clear, preview, settings);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.setPadding(new Insets(0, 0, 6, 0));
+        HBox bar = new HBox(6, retry, clear, preview, settings);
+        bar.setAlignment(Pos.CENTER_RIGHT);
+        // 动作按钮的点击不应该顺带展开/收起详情块
+        bar.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
+                javafx.event.Event::consume);
         return bar;
+    }
+
+    // ==================== 可折叠的会话信息 ====================
+
+    private void toggleSessionInfoExpanded() {
+        setSessionInfoExpanded(!sessionInfoExpanded);
+    }
+
+    /** 展开 / 收起详情块（只切可见性，不重新拉数据） */
+    private void setSessionInfoExpanded(boolean expanded) {
+        this.sessionInfoExpanded = expanded;
+        applySessionInfoExpanded();
+    }
+
+    private void applySessionInfoExpanded() {
+        llSessionDetail.setVisible(sessionInfoExpanded);
+        llSessionDetail.setManaged(sessionInfoExpanded);
+        applySessionTitleAppearance();
+    }
+
+    /**
+     * 标题字号随展开状态变化
+     *
+     * 折叠（默认）时与 Android 其它页面 Toolbar 标题一致，展开时回到本页
+     * 原来的 16sp 加粗 —— 这一对必须成对修改，不要单独改一个。
+     */
+    private void applySessionTitleAppearance() {
+        if (sessionInfoExpanded) {
+            tvSessionTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 16px;"
+                    + " -fx-text-fill: #222222;");
+        } else {
+            tvSessionTitle.setStyle("-fx-font-weight: normal; -fx-font-size: 13px;"
+                    + " -fx-text-fill: #333333;");
+        }
+    }
+
+    /**
+     * 刷新详情块内容（与展开状态无关，始终最新）
+     *
+     * provider 走 SettingsStore 的展示名缓存 —— 模块名仍是所有接口的主键，
+     * 这里只改渲染文字。
+     */
+    private void updateSessionMetaDisplay() {
+        Session s = currentSession;
+        if (s == null) {
+            tvSessionTitle.setText("");
+            hide(llSessionMeta);
+            hide(tvSessionPath);
+            hide(llSessionUsage);
+            return;
+        }
+        tvSessionTitle.setText(s.getTitle());
+
+        String provider = s.getProvider() != null ? s.getProvider() : "";
+        String accountId = s.getAccountId() != null && !s.getAccountId().isEmpty()
+                ? s.getAccountId()
+                : (app.activeAccount() != null ? app.activeAccount().getId() : "");
+        String providerLabel = provider.isEmpty()
+                ? ""
+                : app.settings().getProviderDisplayName(accountId, provider);
+        String model = s.getModel() != null ? s.getModel() : "";
+
+        boolean hasMeta = !providerLabel.isEmpty() || !model.isEmpty();
+        tvSessionProvider.setText(providerLabel);
+        tvSessionInfo.setText(model);
+        tvSessionMetaSep.setVisible(!providerLabel.isEmpty() && !model.isEmpty());
+        tvSessionMetaSep.setManaged(!providerLabel.isEmpty() && !model.isEmpty());
+        llSessionMeta.setVisible(hasMeta);
+        llSessionMeta.setManaged(hasMeta);
+
+        String cwd = s.getCwd() != null ? s.getCwd() : "";
+        tvSessionPath.setText(cwd);
+        tvSessionPath.setVisible(!cwd.isEmpty());
+        tvSessionPath.setManaged(!cwd.isEmpty());
+
+        // 用量：总量为 0 时整块 GONE（新会话 / 服务端没回数据）；
+        // 缓存命中率 0% 时保留占位的 INVISIBLE，避免数字位数变化时左右跳
+        if (s.getUsageTotalTokens() <= 0) {
+            llSessionUsage.setVisible(false);
+            llSessionUsage.setManaged(false);
+        } else {
+            llSessionUsage.setVisible(true);
+            llSessionUsage.setManaged(true);
+            tvSessionUsageTokens.setText(Session.formatTokens(s.getUsageTotalTokens()) + " tok");
+            int hit = s.getUsageCacheHitPercent();
+            tvSessionCacheHit.setText("⚡ " + hit + "%");
+            tvSessionCacheHit.setVisible(hit > 0);
+        }
+    }
+
+    /**
+     * 从服务端重取会话详情（token 累计值、provider·model、cwd 只有服务端知道）
+     *
+     * 只在「历史里出现了新消息」时调一次 —— 展开 / 收起详情块不触发任何请求
+     * （展开只是 visibility 变化，见 AGENTS.md 的 "Chat toolbar session info"）。
+     */
+    private void refreshSessionDetail() {
+        if (apiClient == null || sessionId == null) {
+            return;
+        }
+        final String requestingSession = sessionId;
+        apiClient.getSession(sessionId,
+                app.activeAccount() != null ? app.activeAccount().getId() : null,
+                new ApiClient.SessionCallback() {
+                    @Override
+                    public void onSuccess(Session fresh) {
+                        if (fresh == null || !requestingSession.equals(sessionId)) {
+                            return;
+                        }
+                        currentSession = fresh;
+                        updateSessionMetaDisplay();
+                        // 顺手写回本地缓存，会话列表的用量显示同步更新
+                        if (app.sessionStore() != null) {
+                            Session cached = app.sessionStore().getSession(fresh.getSessionId());
+                            if (cached != null) {
+                                cached.setTitle(fresh.getTitle());
+                                cached.setProvider(fresh.getProvider());
+                                cached.setModel(fresh.getModel());
+                                cached.setCwd(fresh.getCwd());
+                                cached.setUsageTotalTokens(fresh.getUsageTotalTokens());
+                                cached.setUsagePromptTokens(fresh.getUsagePromptTokens());
+                                cached.setUsageCompletionTokens(fresh.getUsageCompletionTokens());
+                                cached.setUsageCachedTokens(fresh.getUsageCachedTokens());
+                                app.sessionStore().updateSession(cached);
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        // 详情块是辅助信息：拉不到就保留上一次的值，不打扰用户
+                    }
+                });
+    }
+
+    /** 判断点击点是否落在某个节点内（用屏幕坐标，避免与局部坐标混用） */
+    private static boolean isPointInsideView(Node node, javafx.scene.input.MouseEvent e) {
+        if (node == null || node.getScene() == null) {
+            return false;
+        }
+        javafx.geometry.Bounds bounds = node.localToScreen(node.getBoundsInLocal());
+        if (bounds == null) {
+            return false;
+        }
+        return bounds.contains(e.getScreenX(), e.getScreenY());
     }
 
     /** 打开一个会话：拉历史消息并建立 SSE 订阅 */
@@ -216,6 +454,11 @@ final class ChatPane extends BorderPane {
         this.streamingMessage = null;
         this.streamingActive = false;
         this.lastHistoryFingerprint = "";
+
+        // 换会话：详情块回到默认折叠，内容按新会话重画（与展开状态无关地保持最新）
+        sessionInfoExpanded = false;
+        updateSessionMetaDisplay();
+        applySessionInfoExpanded();
 
         rebuildImageLoader(session);
         skillCompleter.setApiClient(apiClient);
@@ -377,6 +620,12 @@ final class ChatPane extends BorderPane {
                     clearStreamBuffer();
                 }
                 renderMessages();
+
+                // 新消息进来后 token 用量 / provider·model 都可能变了：
+                // 详情块折叠与否都要保持最新（展开时绝不显示旧数字）
+                if (addedNew) {
+                    refreshSessionDetail();
+                }
             }
 
             @Override
