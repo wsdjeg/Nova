@@ -71,6 +71,7 @@ public final class DesktopApp extends Application {
     private Label statusLabel;
     private Label accountLabel;
     private ChatPane chatPane;
+    private SplitPane splitPane;
     private Stage accountWindow;
     private Stage settingsWindow;
     private Stage trashWindow;
@@ -102,6 +103,28 @@ public final class DesktopApp extends Application {
     /** 会话列表自动刷新（与 Android 的定时刷新对齐，只是桌面端间隔更长） */
     private static final long SESSION_AUTO_REFRESH_MS = 10_000L;
     private Timeline sessionRefreshTimeline;
+
+    /**
+     * 左侧会话列表的宽度比例：窗口宽度的 0.30（落在 1/4 ~ 1/3 之间）
+     *
+     * 直接用 setDividerPositions(0.28) 只在建场景那一刻有效：SplitPane 的
+     * 分隔条位置是「像素」账，最大化 / 全屏后 SplitPane 把多出来的宽度按比例
+     * 摊给两个面板，左右会各占一半 —— 会话列表撑到屏幕一半宽很难看。
+     * 所以在 {@link #applySidebarWidth()} 里按当前宽度重算（见那里的 clamp）。
+     */
+    private static final double SIDEBAR_RATIO = 0.30;
+    /** 会话列表下限（窄窗口 / 小屏）：不让标题挤成一两个字符 */
+    private static final double SIDEBAR_MIN_WIDTH = 240;
+    /**
+     * 会话列表上限（宽屏 / 全屏）：比例算下来再大也只给这么多
+     *
+     * 2560px 的全屏 * 0.30 = 768px，列表用不到那么宽，剩下的应该留给聊天区。
+     */
+    private static final double SIDEBAR_MAX_WIDTH = 420;
+    /** 宽度档位（px）：拖窗口边框时 width 每帧都在变，跨档才重算分隔条 */
+    private static final int SIDEBAR_WIDTH_BUCKET_PX = 8;
+    /** 上一帧的宽度档位（-1 = 还没算过） */
+    private int sidebarWidthBucket = -1;
 
     @Override
     public void init() {
@@ -180,6 +203,9 @@ public final class DesktopApp extends Application {
         stage.setScene(scene);
         stage.setOnCloseRequest(e -> shutdown());
         stage.show();
+
+        // 首帧的真正宽度要等 stage.show() 之后的布局才有，这里补算一次
+        applySidebarWidth();
 
         // 先渲染本地缓存（秒开），随后再向服务端拉一次最新列表
         loadCachedSessions();
@@ -474,10 +500,57 @@ public final class DesktopApp extends Application {
         VBox left = new VBox(4, sessionSearch, sessionList);
         VBox.setVgrow(sessionList, Priority.ALWAYS);
 
-        SplitPane split = new SplitPane(left, chatPane);
-        split.setOrientation(Orientation.HORIZONTAL);
-        split.setDividerPositions(0.28);
-        return split;
+        splitPane = new SplitPane(left, chatPane);
+        splitPane.setOrientation(Orientation.HORIZONTAL);
+        // 建场景这一刻还没有真实宽度，先按比例给一个初值；
+        // 之后的每次宽度变化（最大化 / 全屏 / 拖边框）由监听重算
+        splitPane.setDividerPositions(SIDEBAR_RATIO);
+        splitPane.widthProperty().addListener((obs, old, now) -> applySidebarWidth());
+        return splitPane;
+    }
+
+    /**
+     * 按窗口当前宽度重算左侧会话列表的分隔条位置
+     *
+     * 只在「宽度档位」跨档时动分隔条：拖动窗口边框时 width 每帧都在变，
+     * 每帧 setDividerPositions 会和用户拖动分隔条打架。
+     * 宽度还 <= 0 说明控件尚未布局，此时什么都不做（保留 SIDEBAR_RATIO 的初值）。
+     *
+     * 手动拖动分隔条的结果会保留到下一次窗口尺寸变化为止 ——
+     * 那时按新宽度重新自动分配，符合「跟着窗口走」的语义。
+     */
+    private void applySidebarWidth() {
+        if (splitPane == null) {
+            return;
+        }
+        double total = splitPane.getWidth();
+        if (total <= 0) {
+            return;
+        }
+        int bucket = (int) (total / SIDEBAR_WIDTH_BUCKET_PX);
+        if (bucket == sidebarWidthBucket) {
+            return;
+        }
+        sidebarWidthBucket = bucket;
+        splitPane.setDividerPositions(sidebarWidth(total) / total);
+    }
+
+    /**
+     * 左侧会话列表的目标宽度（px）
+     *
+     * 窗口宽的 {@link #SIDEBAR_RATIO}（1/4 ~ 1/3 之间），再夹进
+     * {@link #SIDEBAR_MIN_WIDTH} ~ {@link #SIDEBAR_MAX_WIDTH}；
+     * 上下限本身也不允许越过窗口宽的 1/3，否则窄窗口里列表会占掉半屏。
+     */
+    private static double sidebarWidth(double totalWidth) {
+        double third = totalWidth / 3;
+        double min = Math.min(SIDEBAR_MIN_WIDTH, third);
+        double max = Math.min(SIDEBAR_MAX_WIDTH, third);
+        double wanted = totalWidth * SIDEBAR_RATIO;
+        if (wanted < min) {
+            return min;
+        }
+        return Math.min(wanted, max);
     }
 
     /**
