@@ -134,8 +134,7 @@ final class NovaIcons {
      * TextFlow 里的一段文字（颜色 / 字号显式给）
      *
      * 长文本要跟着容器宽度折行时用 TextFlow（Label 的 wrapText 里塞不进图标），
-     * 图标作为嵌入节点跟文字共用同一条基线（见 {@link Icon} 构造里的
-     * setBaselineOffset）。
+     * 图标作为嵌入节点跟文字共用同一条基线（见 {@link Icon#getBaselineOffset}）。
      */
     static Text text(String s, double fontSize, String color) {
         Text text = new Text(s == null ? "" : s);
@@ -182,12 +181,20 @@ final class NovaIcons {
             setMaxSize(size, size);
             // 图标是装饰：鼠标事件必须落到父容器（卡片 / 提示行 / 按钮）上
             setMouseTransparent(true);
-            // TextFlow 把非 Text 子节点当「嵌入对象」，按各自的 baselineOffset
-            // 对齐到文字基线；Region 默认返回 BASELINE_OFFSET_SAME_AS_HEIGHT，
-            // 那样图标会整个沉到基线下方。取 0.8 * size 让图标大致以文字中线
-            // 居中（与文字混排时最不突兀）。
-            setBaselineOffset(size * 0.8);
             setPath(path);
+        }
+
+        /**
+         * TextFlow 把非 Text 子节点当「嵌入对象」，按各自的 baselineOffset 对齐
+         * 到文字基线。{@code Node} 上没有 setter（setBaselineOffset 并不存在），
+         * 唯一的口子就是重写 {@code Parent#getBaselineOffset()} —— 默认实现返回
+         * {@link #BASELINE_OFFSET_SAME_AS_HEIGHT}，那样图标会整个沉到基线下方。
+         *
+         * 取 0.8 * size 让图标大致以文字中线居中（与文字混排时最不突兀）。
+         */
+        @Override
+        public double getBaselineOffset() {
+            return size * 0.8;
         }
 
         /** 换成另一条路径（同一 viewport），尺寸与居中自动重算 */

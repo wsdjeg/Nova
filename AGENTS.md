@@ -1513,8 +1513,12 @@ icon.setPath(NovaIcons.CHEVRON_UP)                      // swap the glyph in pla
   so its **longest bbox edge** equals `size` and then translated to the centre.
   Icons are `mouseTransparent` so clicks reach the card / hint / button.
 - Icons inside a `TextFlow` (`UsageStatsPane`, `SessionSettingsPane`) rely on
-  `Icon#setBaselineOffset(size * 0.8)`; the default
+  `Icon#getBaselineOffset()` returning `size * 0.8`; the default
   `BASELINE_OFFSET_SAME_AS_HEIGHT` drops them below the baseline.
+  **There is no `setBaselineOffset(double)` on `Node` / `Region` / `Pane`** -
+  `getBaselineOffset()` is declared on `Parent` and is the only extension point,
+  so `NovaIcons.Icon` (a `Pane` subclass) overrides it. Do not try to "fix" it by
+  calling a setter.
 - An icon that changes shape must be an `Icon` mutation (`setPath`), never a
   rebuilt node: the fold toggle in `ChatPane` closes over the node it first
   created.
