@@ -83,6 +83,9 @@ final class SessionSettingsPane extends VBox {
     private final Label statusLabel = new Label();
     private final Button saveButton = new Button("保存");
 
+    /** 配额手动刷新（force=true 跳过服务端 60s TTL） */
+    private final Button quotaRefreshButton = new Button("刷新");
+
     private ApiClient apiClient;
 
     // 服务端当前值（保存时与它们比较，判断哪些字段需要发请求）
@@ -106,6 +109,18 @@ final class SessionSettingsPane extends VBox {
 
     /** 当前正在查询配额的 provider（迟到的响应用它判过期） */
     private String quotaProvider;
+
+    /**
+     * refreshing 状态下的短延迟重试
+     *
+     * 服务端是异步拉上游的，首次请求经常回 refreshing=true 且 meters=null：
+     * 这不是错误，稍后重试一次就能拿到数值。重试次数有上限（
+     * QUOTA_RETRY_MAX），避免上游长期不可用时无限轮询。
+     */
+    private static final long QUOTA_RETRY_DELAY_MS = 1200L;
+    private static final int QUOTA_RETRY_MAX = 4;
+    private javafx.animation.Timeline quotaRetryTimeline;
+    private int quotaRetryCount;
 
     // 本次保存的目标值：5 个 PUT 并发，回调里统一从这些字段收尾
     private String pendingProvider = "";
@@ -135,7 +150,27 @@ final class SessionSettingsPane extends VBox {
 
         saveButton.setOnAction(e -> save());
 
-        quotaBox.getChildren().add(quotaCard);
+        // 配额区块：标题行（计量 + 刷新按钮）+ 卡片本体
+        // 刷新按钮走 force=true 跳过服务端的 60s TTL，用户主动要求时才重取
+        Label quotaTitle = new Label("账户计量");
+        quotaTitle.setStyle("-fx-font-weight: bold;");
+        quotaRefreshButton.setText("刷新");
+        quotaRefreshButton.setStyle("-fx-font-size: 10px; -fx-padding: 0 6 0 6;");
+        quotaRefreshButton.setOnAction(e -> {
+            String provider = providerBox.getValue();
+            if (provider == null || provider.isEmpty()) {
+                return;
+            }
+            // 用户主动刷新：重置重试计数，并以 force=true 跳过服务端 TTL
+            quotaRetryCount = 0;
+            loadQuota(provider, true);
+        });
+        javafx.scene.layout.Region quotaSpacer = new javafx.scene.layout.Region();
+        HBox.setHgrow(quotaSpacer, Priority.ALWAYS);
+        HBox quotaHeader = new HBox(6, quotaTitle, quotaSpacer, quotaRefreshButton);
+        quotaHeader.setAlignment(Pos.CENTER_LEFT);
+
+        quotaBox.getChildren().addAll(quotaHeader, quotaCard);
         hide(quotaBox);
         hide(asrEngineRow);
         hide(usageLabel);
@@ -224,7 +259,25 @@ final class SessionSettingsPane extends VBox {
         grid.add(new Label("会话 ID"), 0, row);
         Label idLabel = new Label(session != null ? session.getSessionId() : "");
         idLabel.setStyle("-fx-font-family: monospace; -fx-text-fill: #666666;");
-        grid.add(idLabel, 1, row++);
+        // 会话 ID 是请求其它接口 / 排障时要复制的值，给一个一键复制
+        Button copyIdButton = new Button("复制");
+        copyIdButton.setStyle("-fx-font-size: 10px; -fx-padding: 0 6 0 6;");
+        copyIdButton.setTooltip(new javafx.scene.control.Tooltip("复制会话 ID"));
+        copyIdButton.setOnAction(e -> {
+            String id = session != null ? session.getSessionId() : "";
+            if (id == null || id.isEmpty()) {
+                statusLabel.setText("会话 ID 为空");
+                return;
+            }
+            javafx.scene.input.ClipboardContent content =
+                    new javafx.scene.input.ClipboardContent();
+            content.putString(id);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
+            statusLabel.setText("已复制会话 ID");
+        });
+        HBox idRow = new HBox(6, idLabel, copyIdButton);
+        idRow.setAlignment(Pos.CENTER_LEFT);
+        grid.add(idRow, 1, row++);
 
         grid.add(new Label("标题"), 0, row);
         grid.add(titleField, 1, row++);
@@ -468,13 +521,20 @@ final class SessionSettingsPane extends VBox {
     /**
      * 拉取并渲染某个 provider 的配额快照
      *
-     * 只在两个时机调用：进入本页（当前 provider）与用户切换 provider。
+     * 三个时机调用：进入本页（当前 provider）、用户切换 provider、
+     * 用户点「刷新」（那时 force=true 跳过服务端的 60s TTL）。
      * 响应迟到时按 quotaProvider 判过期，过期结果直接丢弃，不覆盖当前界面。
      */
     private void loadQuota(String provider, boolean force) {
         if (apiClient == null || provider == null || provider.isEmpty()) {
             hide(quotaBox);
             return;
+        }
+        // 换 provider（或用户手动刷新）时重置重试计数：
+        // 否则上一个 provider 用掉的重试名额会让新 provider 一次都不重试
+        if (force || !provider.equals(quotaProvider)) {
+            quotaRetryCount = 0;
+            cancelQuotaRetry();
         }
         quotaProvider = provider;
         quotaBox.setVisible(true);
@@ -490,9 +550,20 @@ final class SessionSettingsPane extends VBox {
                 ProviderQuota quota = quotas.get(provider);
                 if (quota == null || !quota.isSupported()) {
                     // 服务端未声明 usage / balance：整块隐藏，不当成错误
+                    cancelQuotaRetry();
                     hide(quotaBox);
                     return;
                 }
+                // 服务端异步拉上游：首次常回 refreshing=true 且还没有数值，
+                // 这不是错误 —— 短延迟再问一次（次数有上限，不无限轮询）
+                if (quota.isRefreshing() && !quota.hasData()
+                        && quotaRetryCount < QUOTA_RETRY_MAX) {
+                    quotaRetryCount++;
+                    quotaCard.showStatus("配额加载中…（服务端正在刷新）");
+                    scheduleQuotaRetry(provider);
+                    return;
+                }
+                cancelQuotaRetry();
                 quotaCard.render(quota);
             }
 
@@ -501,6 +572,7 @@ final class SessionSettingsPane extends VBox {
                 if (!provider.equals(quotaProvider)) {
                     return;
                 }
+                cancelQuotaRetry();
                 if (error != null && error.contains("404")) {
                     // 旧版服务端没有 /quota：不显示配额区块，避免误报错误
                     hide(quotaBox);
@@ -509,6 +581,31 @@ final class SessionSettingsPane extends VBox {
                 quotaCard.showStatus("配额拉取失败");
             }
         });
+    }
+
+    /**
+     * 安排一次配额重试（refreshing 状态专用）
+     *
+     * 重试用 force=false：服务端 60s TTL 之内它自己会继续异步刷新，
+     * 客户端不该每 1.2s 就强推上游一次（force=true 只留给用户手动点刷新）。
+     */
+    private void scheduleQuotaRetry(String provider) {
+        cancelQuotaRetry();
+        quotaRetryTimeline = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
+                javafx.util.Duration.millis(QUOTA_RETRY_DELAY_MS), e -> {
+                    if (provider != null && provider.equals(quotaProvider)) {
+                        loadQuota(provider, false);
+                    }
+                }));
+        quotaRetryTimeline.setCycleCount(1);
+        quotaRetryTimeline.play();
+    }
+
+    private void cancelQuotaRetry() {
+        if (quotaRetryTimeline != null) {
+            quotaRetryTimeline.stop();
+            quotaRetryTimeline = null;
+        }
     }
 
     // ==================== 集成桥接 ====================
