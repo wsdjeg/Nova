@@ -1951,6 +1951,10 @@ final class ChatPane extends BorderPane {
         sb.append(msg.isStreaming() ? 'S' : '-');
         sb.append(msg.isStreamSettled() ? 'k' : '-');
         sb.append(msg.isPending() ? 'P' : '-');
+        // hasToolCalls 决定用量徽章画在气泡里还是单独成项，hasImages 决定图片行
+        // 存不存在 —— 两个都会改 buildBubble 的输出，必须进签名
+        sb.append(msg.hasToolCalls() ? 'C' : '-');
+        sb.append(msg.hasImages() ? 'I' : '-');
         sb.append(':').append(hashOf(msg.getContent()));
         sb.append(':').append(hashOf(msg.getError()));
         sb.append(':').append(hashOf(msg.getNotice()));
