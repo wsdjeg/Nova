@@ -1309,9 +1309,9 @@ When starting a new development cycle:
 
 The desktop client is a second UI on top of the same `:core` layer: it reuses
 `AccountStore` / `SessionStore` / `SettingsStore` / `ApiClient` /
-`ChatStreamHelper` / `ImageCacheStore` / `WavEncoder`, so both ends speak to
-chat.nvim identically and only the presentation differs. **Business rules live
-in `:core`; never fork them into `desktop/`.**
+`ChatStreamHelper` / `ImageCacheStore` / `WavEncoder` / `CodeTokenizer`, so both
+ends speak to chat.nvim identically and only the presentation differs.
+**Business rules live in `:core`; never fork them into `desktop/`.**
 
 ```
 desktop/src/main/java/net/wsdjeg/nova/desktop/
@@ -1323,6 +1323,7 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
 ├── DesktopAccountManager.java    # AccountStore + "delete account's sessions" hook
 ├── ChatPane.java                 # chat: SSE tail, visible items, images, actions, skills, voice
 ├── ChatMessageMapper.java        # ChatMessage -> Message (same rules as Android)
+├── MarkdownRenderer.java         # Markdown -> JavaFX nodes (bubbles + reasoning, no Markwon)
 ├── SessionListCell.java          # session row (pin mark, provider display name, usage)
 ├── SessionActions.java           # rename / pin / delete
 ├── SessionSettingsPane.java      # session settings window (+ quota card, bridge, ASR engine)
@@ -1362,11 +1363,31 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `TimeSeparatorItem` / `ReasoningItem` / `ToolCallItem` / `RoundUsageItem` /
   `Message`, with the same 5-minute separator gap and the same stable keys.
   Fold state lives in `ChatPane` fields keyed by stable key, so an SSE refresh
-  never loses an expansion.
+  never loses an expansion. Those keys are **scoped by session id**
+  (`ChatPane#collapseKey`): reasoning / tool-call stable keys contain the
+  server index, which restarts at 1 per session, so an unscoped key leaks an
+  expansion from one session into the same index of another. Render keys are
+  scoped the same way (`sessionId + "|" + itemKey`), so a node cached for one
+  session can never be reused for another (its callbacks close over the old
+  session's messages - a reused node would delete / copy the wrong message).
+- **Rendering reuses nodes.** `renderMessages()` runs every 80 ms while a reply
+  streams, so it never clears and rebuilds the whole tree: each visible item has
+  a stable key + content signature (`itemSignature` / `messageSignature`), and
+  an item whose signature is unchanged hands back its previous `Node`. The
+  signature must cover **every field the builder reads** - missing
+  `hasToolCalls` / `hasImages` (or the still-thinking flag for a reasoning card)
+  makes a stale node survive a change. Never reuse a node whose key appears
+  twice in the same frame (`usedKeys` guard: JavaFX throws on duplicate
+  children); `sameNodes()` then skips `setAll` entirely when nothing changed.
 - **History paging.** `ChatPane` never calls `getMessages()` (full history).
-  Opening a session first reads `GET /session/:id` for `message_count`, then
-  fetches only the last page (`since = max(1, message_count - PAGE_SIZE + 1)`,
-  `PAGE_SIZE = 50`, same as Android). Scrolling to the top appends one older
+  Opening a session reads `GET /session/:id` for `message_count`, then fetches
+  only the last page (`since = max(1, message_count - PAGE_SIZE + 1)`,
+  `PAGE_SIZE = 50`, same as Android). The session list's `Session` already
+  carries `message_count`, so the page request is issued **in parallel** with
+  the detail request (`loadInitialPage`) and the detail response only validates
+  the count (a mismatch - the session grew meanwhile - refetches); a `replace`
+  request that a newer replace request overtook is dropped via
+  `messagesRequestSeq`. Scrolling to the top appends one older
   page (`loadOlderMessages`, throttled by `MIN_LOAD_INTERVAL_MS = 300`), SSE
   `done` / retry only fetch the delta
   (`since = processedServerMessageCount + 1`), and deleting a message reloads
@@ -1411,6 +1432,99 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
 - **Version.** `NovaVersion.VERSION` must be bumped together with
   `app/build.gradle#versionName` on release; the desktop module has no resource
   filtering on purpose.
+
+### Desktop Markdown Rendering (`MarkdownRenderer`)
+
+The desktop module has **no Markwon and no resource step**, so message bodies and
+reasoning cards are rendered by a small JavaFX-only renderer: `Markdown` string
+-> JavaFX node tree. Business rules stay in `:core`; the tokenizer it calls is
+`:core`'s `CodeTokenizer` (the same language rules and the same O(n) single pass
+Android uses - see "Code Block Syntax Highlight" above), so both ends highlight
+code identically.
+
+```
+ChatPane#buildBubble            ─► MarkdownRenderer#render(content, BODY_TEXT_COLOR, 14)
+ChatPane#buildReasoningCard     ─► MarkdownRenderer#render(text, "#888888", 11)
+        error / notice bubble   ─► plain Label (system text, never Markdown)
+```
+
+Blocks supported: headings / fenced code blocks (highlighted via
+`CodeTokenizer.Token` + a per-token-class color map) / unordered, ordered and
+task lists / quotes / GFM tables / rules / paragraphs. Inline: bold, italic,
+strikethrough, inline code, links.
+
+Rules to keep when touching this code path:
+
+- **Never let an unterminated marker eat the rest of the text.** A half-streamed
+  `**` or backtick is the normal state while a reply is in flight: when a closing
+  marker is missing, the marker character is emitted literally and the scan
+  continues. Streaming text therefore renders as an exact prefix of the finished
+  output.
+- The renderer is **single pass with no regex backtracking** (it is rebuilt every
+  80 ms during streaming, like the Android path). `isTableSeparator` is the only
+  place using a regex, and only per cell against a bounded `-+` shape.
+- `_` italics needs the `snake_case` boundary check (`boundaryOk`): an identifier
+  like `foo_bar_baz` must not become italic. `*` skips the check on purpose.
+- Soft-wrapped lines inside one paragraph merge with a space **only when both
+  sides are ASCII**; a CJK side joins with no separator (`joinSoft`).
+- Table cells are fixed width (`200` pref/max) so a long cell wraps instead of
+  stretching the bubble into a horizontal scroll — same intent as Android's
+  ZWSP insertion in `MarkdownUtils#preprocessMarkdown`.
+- `MarkdownRenderer#render` returns `null` for empty input or when nothing is
+  visible; callers skip adding a node (a pure-image / empty-assistant bubble
+  stays bubble-less). `renderReasoningBody` still falls back to an empty `Label`
+  so the reasoning card keeps its height.
+- Reasoning text is rendered with the AI message's renderer at the reasoning font
+  size / gray ink, matching Android's "same Markwon instance for reasoning".
+- Colors are constants in the class (`BODY_TEXT_COLOR`, `ERROR_TEXT_COLOR`,
+  `CODE_BG` ...); the desktop module has no `colors.xml` to read.
+
+### Desktop Session Switch Caching (`ChatPane`)
+
+Switching sessions used to cost two serial round trips plus a full re-render.
+`ChatPane` now keeps three caches; each has its own invalidation rule.
+
+| Cache | Key | Holds | Invalidated by |
+|-------|-----|-------|----------------|
+| `snapshots` (`SNAPSHOT_LIMIT = 5`, LRU) | `baseUrl + "|" + sessionId` | messages, paging cursors, and the rendered node list | session emptied (`messages.isEmpty()` removes the entry) |
+| `imageLoaders` (`IMAGE_LOADER_LIMIT = 4`, LRU) | `baseUrl + "|" + sessionId` | `DesktopImageLoader` (memory thumbnails + pool) | LRU eviction (`shutdown()`), `shutdown()` on close |
+| `lastListSignature` in `DesktopApp` | - | the session list's visible content signature | account change (`onAccountsChanged`) |
+
+Rules to keep when touching this code path:
+
+- A snapshot stores **rendered nodes as well as messages**. Render keys are
+  session-scoped, so without the nodes a revisit still misses every key and
+  rebuilds the whole tree (each message through `MarkdownRenderer`).
+- A snapshot stores **only the history prefix** (`renderedHistoryCount`): the
+  suffix is the streaming tail item, which is a transient state for the round in
+  flight. Store it and the same content renders twice (tail bubble + history
+  bubble) once the incremental refresh has pulled it into history.
+- Restoring a snapshot must **not** run `loadInitialPage()`: that path replaces
+  the list with the last page and would drop messages the user already paged
+  up to. Use `refreshAfterRestore()` (detail check -> `fetchNewMessages()`), and
+  fall back to `reloadMessages()` only when the server's `message_count` is
+  smaller than the local cursor (cleared / reset session).
+- `stashSnapshot()` runs at the **start** of `openSession()`, so the snapshot
+  still holds the session being left. An empty message list removes the entry
+  instead of saving one, so a cleared session cannot resurrect its old messages.
+- Paging state is restored together with the messages (`currentSince`,
+  `processedServerMessageCount`, `loadedServerIndices`); restoring only the
+  message list would make the next incremental fetch re-pull or mis-window.
+- `messagesRequestSeq` picks the winner among concurrent `replace` requests (the
+  cold-switch path issues the last page in parallel with the detail request).
+  Incremental (`replace=false`) requests never take a sequence number - a late
+  append is harmless.
+- `applySessionDetail()` writes back to `SessionStore` only when a field really
+  differs: `getSession` + `updateSession` are a full JSON parse **and**
+  serialize, and it ran on every switch.
+- `DesktopApp#applySessionFilter` compares `listSignature(shown)` before
+  `setAll`: `Session` has no `equals()`, so a 10 s auto refresh would otherwise
+  tear down every `ListCell` (each re-reading the provider display-name JSON).
+  The signature covers exactly what `SessionListCell` renders, and is reset to
+  `null` on account change (an empty-list frame must not look "unchanged").
+- `StreamSubscription#stop()` must **not** call `disconnect()` on the FX thread:
+  it blocks while the worker is inside `readLine`. `stop()` only sets the flag
+  and interrupts; the disconnect runs on a short-lived daemon thread.
 
 ### Desktop Packaging (`jpackage --type app-image`)
 
