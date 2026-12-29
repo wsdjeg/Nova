@@ -61,6 +61,7 @@ Continue your AI sessions away from the keyboard.
     - [WeChat login](#wechat-login)
     - [Lark login](#lark-login)
     - [App settings](#app-settings)
+- [Desktop client](#desktop-client)
 - [Build from source](#build-from-source)
 - [Tech stack](#tech-stack)
 - [Contributing](#contributing)
@@ -212,6 +213,7 @@ flowchart LR
 | --------- | ----------- |
 | Server | [chat.nvim](https://github.com/wsdjeg/chat.nvim) with the HTTP Server enabled |
 | Device | Android 7.0 (API 24) or newer, reachable from the server's network |
+| Desktop | Any JDK 17+ machine (Windows / macOS / Linux) - see [Desktop client](#desktop-client) |
 | API key | Required - the HTTP Server refuses to start without `http.api_key` |
 
 ### Configure the chat.nvim HTTP Server
@@ -659,6 +661,45 @@ No configuration file is needed - everything is set up inside the app.
 | Account tag color | Auto (by account ID) or a fixed color from the unified five-color palette |
 | Voice input mode | Auto (server first) / Server only (chat.nvim `/asr`) / Local only (Vosk / system) |
 
+## Desktop client
+
+The same Nova is also a **JavaFX desktop app** (`:desktop` module, JDK 17+). It
+reuses the whole `:core` layer - `AccountStore`, `SessionStore`, `SettingsStore`,
+`ApiClient`, `ChatStreamHelper`, `ImageCacheStore`, `WavEncoder` - so both ends
+talk to chat.nvim the same way, and only the UI differs.
+
+| Area | What the desktop client does |
+| ---- | ---------------------------- |
+| Session list | Search box (title match), pin-first sorting, local cache shown instantly and refreshed from the server, 10 s auto refresh |
+| Chat | SSE streaming with the frozen-tail hand-over, reasoning / tool cards (collapsible), per-round token badge, time separators, collapsible session info (title → provider·model → cwd → token usage) |
+| Messages | Copy / delete (server index) with a right-click menu, per-session retry / clear / HTML preview |
+| Images | Pick → `POST /session/:id/upload` → attachments collect as chips → send as `images: [{path}]`; bubbles load thumbnails from `GET /session/:id/file` through the shared `ImageCacheStore` |
+| Voice | `POST /asr` with a 16 kHz mono WAV captured via Java Sound (`TargetDataLine`); the same Auto / Server-only / Local-only preference |
+| Slash commands | Typing `/` opens the skill list from `GET /skills` (5 min cache) and inserts `/name ` |
+| Session settings | Title, cwd, upload dir, provider, model, reasoning effort, per-session ASR engine, account meters with manual refresh, bridge, token usage |
+| Accounts | Color bar, connection probe, last-used time, row actions, JSON import / export, per-account **WeChat** QR login and **Lark** user authorization |
+| Other windows | Session trash (cross-account, restore / purge), usage stats, server runtime logs (`/logs` cursor polling), app settings, about with update check |
+
+### Run it
+
+```bash
+# run from the Gradle distribution
+./gradlew :desktop:run
+
+# or build a self-contained distribution (bin/Nova + lib/)
+./gradlew :desktop:installDist
+./gradlew :desktop:distZip      # -> desktop/build/distributions/Nova-desktop.zip
+```
+
+Data lives in the per-platform application directory -
+`~/.local/share/Nova` (Linux), `~/Library/Application Support/Nova` (macOS),
+`%APPDATA%\Nova` (Windows) - using the same JSON structures as the Android
+stores, plus a `cache/img_cache` directory for bubble thumbnails.
+
+> The zip produced by CI contains the JavaFX natives for **linux-x64** only.
+> On Windows / macOS run `./gradlew :desktop:installDist` locally to get a
+> distribution with the right natives.
+
 ## Build from source
 
 ```bash
@@ -684,6 +725,7 @@ Open the project in Android Studio, let Gradle sync, then press **Run**
 | QR Code | ZXing Core 3.5.3 (local QR code generation) |
 | JSON | org.json |
 | NDK ABI | armeabi-v7a, arm64-v8a, x86_64, x86 |
+| Desktop (`:desktop`) | JavaFX 21 (base / graphics / controls), JDK 17+, Java Sound capture, ZXing Core 3.5.3 |
 
 ## Contributing
 

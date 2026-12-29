@@ -1305,6 +1305,99 @@ When starting a new development cycle:
 
 ---
 
+## Desktop Module (`:desktop`)
+
+The desktop client is a second UI on top of the same `:core` layer: it reuses
+`AccountStore` / `SessionStore` / `SettingsStore` / `ApiClient` /
+`ChatStreamHelper` / `ImageCacheStore` / `WavEncoder`, so both ends speak to
+chat.nvim identically and only the presentation differs. **Business rules live
+in `:core`; never fork them into `desktop/`.**
+
+```
+desktop/src/main/java/net/wsdjeg/nova/desktop/
+├── Launcher.java                 # main() - does NOT extend Application (JavaFX on classpath)
+├── DesktopApp.java               # main window, windows/stages, session list, auto refresh
+├── JavaFxPlatform.java           # core Platform seam: post -> Platform.runLater, timers, stderr log
+├── PropertiesStore.java          # KeyValueStore on a .properties file (async flush)
+├── DesktopStores.java            # the three stores (accounts / sessions / settings)
+├── DesktopAccountManager.java    # AccountStore + "delete account's sessions" hook
+├── ChatPane.java                 # chat: SSE tail, visible items, images, actions, skills, voice
+├── ChatMessageMapper.java        # ChatMessage -> Message (same rules as Android)
+├── SessionListCell.java          # session row (pin mark, provider display name, usage)
+├── SessionActions.java           # rename / pin / delete
+├── SessionSettingsPane.java      # session settings window (+ quota card, bridge, ASR engine)
+├── QuotaCard.java                # meters + balance rendering
+├── ProviderCache.java            # GET /providers + display-name cache refresh
+├── DesktopImageLoader.java       # bubble thumbnails (FileApi + ImageCacheStore + LRU)
+├── DesktopUploadHelper.java      # FileChooser -> POST /session/:id/upload -> path
+├── DesktopVoiceRecorder.java     # Java Sound TargetDataLine -> WAV
+├── DesktopVoiceHelper.java       # POST /asr (+ 404 memo / 400 retry / 503 surface)
+├── SkillCompleter.java           # slash-command popup (GET /skills, 5 min cache)
+├── TrashPane.java                # session trash (cross-account, restore / purge)
+├── UsageStatsPane.java           # usage stats (window + provider/model filters)
+├── ServerLogPane.java            # server runtime logs (/logs cursor polling)
+├── AppSettingsPane.java          # theme / language / voice mode / tag color / default provider·model
+├── AboutPane.java                # version, repo link, manual update check
+├── NovaVersion.java              # VERSION (mirrors app/build.gradle versionName) + repo URLs
+├── WeChatLoginPane.java          # WeChat QR login (per account)
+├── LarkLoginPane.java            # Lark user authorization (authorize_url + code)
+├── DesktopQrCode.java            # ZXing -> JavaFX image
+├── AccountManagerPane.java       # account list (color bar, probe badges, import / export)
+└── AccountEditorPane.java        # account form (+ per-account WeChat / Lark entries)
+```
+
+### Desktop UI conventions
+
+- **Threading.** Every JavaFX node is created on the FX thread; `DesktopApp`
+  builds controls inside `start()`, never in field initializers. Callbacks from
+  `:core` already land on the FX thread via `JavaFxPlatform`.
+- **Windows.** Secondary screens are single-instance `Stage`s owned by the main
+  window (`openTrash` / `openUsageStats` / `openServerLogs` / `openAppSettings` /
+  `openAbout`): repeated clicks only `toFront()`. Anything that starts a timer
+  must stop it on close - `ServerLogPane#stop`, `WeChatLoginPane#stop`,
+  `LarkLoginPane#stop`.
+- **Visible items.** `ChatPane` mirrors Android's `MessageAdapter#visibleItems`:
+  `TimeSeparatorItem` / `ReasoningItem` / `ToolCallItem` / `RoundUsageItem` /
+  `Message`, with the same 5-minute separator gap and the same stable keys.
+  Fold state lives in `ChatPane` fields keyed by stable key, so an SSE refresh
+  never loses an expansion.
+- **Session info block.** Collapsed by default, title row carries the title
+  only, detail block holds provider·model → cwd → token usage in that fixed
+  order. Expanding is "tap the title row", collapsing is "tap anything else"
+  (`MOUSE_PRESSED` filter, the event is never consumed). Nothing in the detail
+  block triggers a request; `refreshSessionDetail()` runs only when history
+  gained a message.
+- **Images.** Same rule as Android: upload first, send the returned path in
+  `images`, thumbnail from `GET /session/:id/file` with the file-name chip as
+  placeholder / fallback. The attachment bar is its own row above the input
+  row and is `GONE` when empty, and sending is refused while
+  `DesktopUploadHelper#isUploading()`.
+- **Voice.** `DesktopVoiceHelper` reads `getVoiceInputMode()` on every tap
+  (never cached), treats 404 as "old server" (memo per `baseUrl`, ignored in
+  `VOICE_SERVER`), surfaces 503 verbatim, and retries once with the server
+  default on 400 unknown engine. Recording *and* waiting for the reply both
+  count as "listening", so a second tap during the wait is a no-op.
+- **Accounts.** Row structure follows Android's "Account Row Layout" (4 dp color
+  bar, name + badge group, URL, last-used). Connection status is **not**
+  persisted: `reload()` probes every account with `ApiClient#testConnection` and
+  pushes `STATUS_*` into the cell. `AccountStore#getAccountColor` needs the
+  global `SettingsStore` (passing `null` NPEs for accounts without a custom
+  color).
+- **Per-account integrations.** WeChat / Lark entries live in
+  `AccountEditorPane` and are hidden in "add account" mode (no saved server to
+  log in against). Both build their `ApiClient` from the **form's** host + key,
+  not from the active account.
+- **Lark / WeChat state machines** are copied 1:1 from the Android screens:
+  same status words, same badge/text/subtitle split, `is_fresh=false` drops the
+  cached `authorize_url`, `202` on `/lark/login/code` only means "accepted"
+  (resume polling), and `DELETE /lark/credentials` is described as clearing the
+  **user** authorization (the bot token is unaffected).
+- **Version.** `NovaVersion.VERSION` must be bumped together with
+  `app/build.gradle#versionName` on release; the desktop module has no resource
+  filtering on purpose.
+
+---
+
 ## Notes
 
 1. versionCode/versionName are in `app/build.gradle`.
