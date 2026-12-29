@@ -69,6 +69,7 @@ public final class DesktopApp extends Application {
     private Stage accountWindow;
     private Stage settingsWindow;
     private Stage trashWindow;
+    private Stage usageWindow;
 
     /** 数据目录（init 里解析一次；图片缓存目录由它派生） */
     private Path dataDir;
@@ -306,11 +307,30 @@ public final class DesktopApp extends Application {
         Button trash = new Button("回收站");
         trash.setOnAction(e -> openTrash());
 
+        Button usage = new Button("用量统计");
+        usage.setOnAction(e -> openUsageStats());
+
         accountLabel = new Label("账号：" + (activeAccount != null
                 ? activeAccount.getDisplayName()
                 : "未配置账号"));
 
-        return new ToolBar(refresh, newSession, accounts, trash, accountLabel);
+        return new ToolBar(refresh, newSession, accounts, trash, usage, accountLabel);
+    }
+
+    /** 打开用量统计窗口（单实例；GET /usage-stats 按窗口 + provider/model 筛选） */
+    private void openUsageStats() {
+        if (usageWindow != null && usageWindow.isShowing()) {
+            usageWindow.toFront();
+            return;
+        }
+        UsageStatsPane pane = new UsageStatsPane(this);
+        usageWindow = new Stage();
+        usageWindow.setTitle("用量统计");
+        usageWindow.initOwner(sessionList.getScene().getWindow());
+        usageWindow.setScene(new Scene(pane, 760, 520));
+        usageWindow.setOnCloseRequest(e -> usageWindow = null);
+        usageWindow.show();
+        pane.load();
     }
 
     /** 打开会话回收站窗口（单实例；跨账号聚合，恢复 / 永久清除） */
