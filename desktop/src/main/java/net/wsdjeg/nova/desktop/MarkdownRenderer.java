@@ -62,6 +62,14 @@ final class MarkdownRenderer {
     /** 缓存一次默认字族：每次造 Font 都去问会多一次查表 */
     private static final String BASE_FAMILY = Font.getDefault().getFamily();
 
+    /**
+     * 表格单元格的兜底宽度（调用方没给可用宽度时用）
+     *
+     * 这是自适应宽度之前的固定值：宽度未知（第一帧还没布局）时退回它，
+     * 而不是拿屏幕尺寸去猜一个。
+     */
+    private static final double TABLE_CELL_DEFAULT_WIDTH = 200;
+
     private MarkdownRenderer() {
     }
 
@@ -74,7 +82,7 @@ final class MarkdownRenderer {
      * @return 渲染结果；markdown 为空或没有任何可见内容时返回 null（调用方跳过）
      */
     static Node render(String markdown, String color, double size) {
-        return render(markdown, color, size, false);
+        return render(markdown, color, size, false, 0);
     }
 
     /**
@@ -86,6 +94,20 @@ final class MarkdownRenderer {
      *               user_code_block_bg + syntax_user_* 调色板）同一条规则。
      */
     static Node render(String markdown, String color, double size, boolean accent) {
+        return render(markdown, color, size, accent, 0);
+    }
+
+    /**
+     * 渲染一段 Markdown（表格单元格宽度跟随气泡可用宽度）
+     *
+     * @param contentWidth 气泡里留给正文的可用宽度（px）。0 表示未知（还没布局），
+     *                     退回默认的 200px 单元格。Android 端没有对应入口 —— 那边
+     *                     靠 MarkdownUtils 给长词插 ZWSP 让 TextView 自己折行，
+     *                     桌面端没有这个环节，所以单元格宽度只能由调用方按当前
+     *                     窗口宽度算好再传进来（见 ChatPane 的自适应上限）。
+     */
+    static Node render(String markdown, String color, double size, boolean accent,
+                       double contentWidth) {
         if (markdown == null || markdown.isEmpty()) {
             return null;
         }
@@ -150,7 +172,7 @@ final class MarkdownRenderer {
                     rows.add(lines.get(j));
                     j++;
                 }
-                root.getChildren().add(table(rows, base));
+                root.getChildren().add(table(rows, base, contentWidth));
                 i = j;
                 continue;
             }
@@ -315,11 +337,15 @@ final class MarkdownRenderer {
     /**
      * GFM 表格：GridPane + 每格一个 TextFlow
      *
-     * 每格宽度固定，长单元格靠 TextFlow 自己换行 —— 与 Android 端
-     * MarkdownUtils#preprocessMarkdown 里给长词插 ZWSP 是同一条思路：
-     * 宁可换行，也不要把整条消息撑成一条横向滚动条。
+     * 每格宽度固定（按气泡可用宽度均分），长单元格靠 TextFlow 自己换行 ——
+     * 与 Android 端 MarkdownUtils#preprocessMarkdown 里给长词插 ZWSP 是同一条
+     * 思路：宁可换行，也不要把整条消息撑成一条横向滚动条。
+     *
+     * 宽度来自 {@code contentWidth}（调用方按当前窗口算好传进来），不再是写死的
+     * 200：气泡随窗口变宽之后还按 200 一列，表格会挤在左半边一小块里。宽度未知
+     * （0，第一帧还没布局）时退回原来的 200 —— 不要自己拿屏幕尺寸去猜。
      */
-    private static Node table(List<String> rows, Style st) {
+    private static Node table(List<String> rows, Style st, double contentWidth) {
         GridPane grid = new GridPane();
         grid.setHgap(0);
         grid.setVgap(0);
@@ -335,6 +361,11 @@ final class MarkdownRenderer {
             colCount = Math.max(colCount, cs.size());
         }
 
+        // 均分气泡可用宽度；列数越多每列越窄（宁可窄也要保证整张表不超宽）
+        final double cellWidth = contentWidth > 0
+                ? contentWidth / Math.max(1, colCount)
+                : TABLE_CELL_DEFAULT_WIDTH;
+
         String border = st.accent ? CODE_BORDER_ACCENT : CODE_BORDER;
         String headerBg = st.accent ? CODE_BG_ACCENT : "#F6F8FA";
         for (int r = 0; r < cells.size(); r++) {
@@ -344,8 +375,8 @@ final class MarkdownRenderer {
                 String cell = c < cs.size() ? cs.get(c) : "";
                 TextFlow flow = new TextFlow();
                 flow.setLineSpacing(2);
-                flow.setPrefWidth(200);
-                flow.setMaxWidth(200);
+                flow.setPrefWidth(cellWidth);
+                flow.setMaxWidth(cellWidth);
                 flow.setPadding(new Insets(4, 8, 4, 8));
                 flow.setStyle("-fx-border-color: " + border
                         + "; -fx-border-width: 0 1 1 0;"

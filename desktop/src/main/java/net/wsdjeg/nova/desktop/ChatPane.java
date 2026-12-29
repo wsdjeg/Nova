@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javafx.animation.PauseTransition;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -35,6 +36,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
+import javafx.util.Duration;
 
 import net.wsdjeg.nova.ApiClient;
 import net.wsdjeg.nova.ChatMessage;
@@ -141,17 +143,50 @@ final class ChatPane extends BorderPane {
     private static final String BODY_FAMILY =
             javafx.scene.text.Font.getDefault().getFamily();
 
-    /**
-     * 折行测量的宽度上限（Android 用 maxWidth 296dp 约束 TextView 折行，
-     * 桌面端按像素给一个等价上限）
-     */
-    private static final double REASONING_MAX_WIDTH = 300;
-    private static final double TOOL_CONTENT_MAX_WIDTH = 420;
+    // ── 自适应宽度（按滚动区可用宽度实时算，见 adaptiveWidth）──
+    // 这几个上限以前是写死的像素常量：默认 1080 宽看着刚好，放大 / 全屏之后气泡
+    // 仍停在 520，右边空出一大片，表格单元格更是死守 200 一列。现在上下限都来自
+    // 视口宽度：下限就是从前那个固定值，所以窄窗口下的表现与以前完全一致，
+    // 只有窗口更宽时才跟着变宽（上限防止超宽屏上一行拉得太长读不下去）。
 
-    /** 气泡最大宽度（Android 的 maxWidth 320dp，按像素给等价上限） */
-    private static final double BUBBLE_MAX_WIDTH = 520;
-    /** 错误 / 提示气泡最大宽度（Android 的 maxWidth 280dp） */
-    private static final double SYSTEM_BUBBLE_MAX_WIDTH = 460;
+    /** 气泡最大宽度：滚动区可用宽度的比例 + 下限 / 上限 */
+    private static final double BUBBLE_WIDTH_RATIO = 0.78;
+    private static final double BUBBLE_MIN_WIDTH = 520;
+    private static final double BUBBLE_MAX_WIDTH = 1100;
+
+    /** 错误 / 提示气泡：更窄一些（与原来的 460 : 520 同一个比例） */
+    private static final double SYSTEM_BUBBLE_WIDTH_RATIO = 0.68;
+    private static final double SYSTEM_BUBBLE_MIN_WIDTH = 460;
+    private static final double SYSTEM_BUBBLE_MAX_WIDTH = 900;
+
+    /** 工具卡片正文 / 思考卡片折行测量：同样按气泡宽度等比放大 */
+    private static final double TOOL_CONTENT_WIDTH_RATIO = 0.80;
+    private static final double TOOL_CONTENT_MIN_WIDTH = 420;
+    private static final double TOOL_CONTENT_MAX_WIDTH = 880;
+    private static final double REASONING_WIDTH_RATIO = 0.58;
+    private static final double REASONING_MIN_WIDTH = 300;
+    private static final double REASONING_MAX_WIDTH = 640;
+
+    /** 气泡内边距（正文可用宽度 = 气泡宽度 - 两侧内边距） */
+    private static final double BUBBLE_PADDING = 12;
+    /** messagesBox 两侧内边距之和（算可用宽度时要先扣掉） */
+    private static final double MESSAGES_H_PADDING = 16;
+
+    /** 宽度变化的重绘防抖：拖动窗口边框时 viewportBounds 每帧都在变 */
+    private static final int RESIZE_DEBOUNCE_MS = 180;
+    /** 宽度档位粒度：宽度按这个像素数取整，桶没变就不重建任何节点 */
+    private static final int WIDTH_BUCKET_PX = 8;
+
+    /**
+     * 当前宽度档位（viewport 宽 / WIDTH_BUCKET_PX），-1 表示还没算过
+     *
+     * 档位进每个可见项的内容签名（见 itemSignature），所以它一变所有依赖宽度的
+     * 节点就会重建；档位没变则一个节点都不动 —— 拖动窗口时不会每帧重画整棵树。
+     */
+    private int widthBucket = -1;
+    /** 宽度变化防抖（见构造函数里的 viewportBoundsProperty 监听） */
+    private final PauseTransition resizeDebounce =
+            new PauseTransition(Duration.millis(RESIZE_DEBOUNCE_MS));
 
     private final DesktopApp app;
 
@@ -378,6 +413,18 @@ final class ChatPane extends BorderPane {
         scrollPane.setFitToWidth(true);
         setCenter(scrollPane);
 
+        // 窗口宽度变化 -> 重算自适应宽度档位（气泡 / 表格单元格跟着变）
+        //
+        // viewportBoundsProperty 在拖动窗口边框时每帧都在变，所以这里挂防抖：
+        // 停顿 RESIZE_DEBOUNCE_MS 之后才比较档位，档位真变了才重绘（不是每帧）。
+        scrollPane.viewportBoundsProperty().addListener((obs, old, bounds) -> {
+            if (bounds == null || bounds.getWidth() <= 0) {
+                return;
+            }
+            resizeDebounce.setOnFinished(e -> applyWidthIfChanged());
+            resizeDebounce.playFromStart();
+        });
+
         // 滚到顶部自动补拉更早的一页：对应 Android 的 onScrollStateChanged ->
         // triggerLoadOlder，同样带 300ms 节流（滚动事件很密，不节流会把同一页
         // 反复请求多次）。这里只在已经接近顶部（vvalue <= 0.001）时触发。
@@ -452,6 +499,92 @@ final class ChatPane extends BorderPane {
                 voiceButton.setText(listening ? t("停止录音") : t("语音"));
             }
         }, app.settings());
+    }
+
+    // ==================== 自适应宽度 ====================
+
+    /**
+     * 滚动区可用宽度（视口宽度扣掉 messagesBox 两侧内边距）
+     *
+     * 还没布局（viewport 宽为 0）时返回 0 —— 所有调用方都把它当成
+     * 「宽度未知」，退回各自的下限常量，绝不用屏幕尺寸去猜。
+     */
+    private double availableWidth() {
+        if (scrollPane == null) {
+            return 0;
+        }
+        javafx.geometry.Bounds bounds = scrollPane.getViewportBounds();
+        if (bounds == null || bounds.getWidth() <= 0) {
+            return 0;
+        }
+        return Math.max(0, bounds.getWidth() - MESSAGES_H_PADDING);
+    }
+
+    /**
+     * 按当前可用宽度算一个区间内的宽度（比例 -> 夹在 [min, max]）
+     *
+     * 可用宽度未知（0）时返回 min —— 也就是自适应之前的那个固定值，
+     * 所以窄窗口 / 第一帧的表现与从前完全一致。
+     */
+    private double adaptiveWidth(double ratio, double min, double max) {
+        double avail = availableWidth();
+        if (avail <= 0) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, avail * ratio));
+    }
+
+    /** 气泡最大宽度（正文气泡） */
+    private double bubbleMaxWidth() {
+        return adaptiveWidth(BUBBLE_WIDTH_RATIO, BUBBLE_MIN_WIDTH, BUBBLE_MAX_WIDTH);
+    }
+
+    /** 气泡内留给正文的宽度（表格单元格按它均分） */
+    private double bubbleContentWidth() {
+        return Math.max(0, bubbleMaxWidth() - BUBBLE_PADDING * 2);
+    }
+
+    /** 错误 / 提示气泡的最大宽度 */
+    private double systemBubbleMaxWidth() {
+        return adaptiveWidth(SYSTEM_BUBBLE_WIDTH_RATIO, SYSTEM_BUBBLE_MIN_WIDTH,
+                SYSTEM_BUBBLE_MAX_WIDTH);
+    }
+
+    /** 工具卡片正文的宽度上限（折行测量与 Label 宽度共用同一个值） */
+    private double toolContentWidth() {
+        return adaptiveWidth(TOOL_CONTENT_WIDTH_RATIO, TOOL_CONTENT_MIN_WIDTH,
+                TOOL_CONTENT_MAX_WIDTH);
+    }
+
+    /** 思考卡片正文的宽度上限（折行测量用） */
+    private double reasoningWidth() {
+        return adaptiveWidth(REASONING_WIDTH_RATIO, REASONING_MIN_WIDTH, REASONING_MAX_WIDTH);
+    }
+
+    /**
+     * 宽度档位（8px 一档）
+     *
+     * 只有档位真的变了才重绘 —— 拖动窗口边框时 viewport 宽度每帧都在跳，
+     * 每帧重建整棵控件树比渲染慢得多。
+     */
+    private int currentWidthBucket() {
+        return (int) (availableWidth() / WIDTH_BUCKET_PX);
+    }
+
+    /**
+     * 宽度档位变了就重绘一次（viewport 监听 + 防抖后调用）
+     *
+     * 重绘走 renderMessages()：档位进了每个可见项的签名，所以档位一变
+     * 依赖宽度的节点（气泡 / 表格 / 工具卡片 / 思考卡片）自动重建，
+     * 档位没变则一个节点都不动。
+     */
+    private void applyWidthIfChanged() {
+        int bucket = currentWidthBucket();
+        if (bucket == widthBucket) {
+            return;
+        }
+        widthBucket = bucket;
+        renderMessages();
     }
 
     /**
@@ -1984,6 +2117,10 @@ final class ChatPane extends BorderPane {
     /** 重建消息区：历史消息 + 流式尾部项（内部按可见项展开） */
     private void renderMessages() {
         double scroll = scrollPane.getVvalue();
+        // 先把当前宽度档位同步进来：档位进 itemSignature，所以第一次渲染
+        // （窗口已布局）就要用真实档位，否则首帧签名是 -1 那一档，
+        // 防抖一结束又整棵树重建一次。
+        widthBucket = currentWidthBucket();
 
         List<Object> items = new ArrayList<>();
         long lastTs = Long.MIN_VALUE;
@@ -2126,20 +2263,30 @@ final class ChatPane extends BorderPane {
         return (sessionId != null ? sessionId : "") + "|" + stableKey;
     }
 
-    /** 可见项的内容签名：只有签名变了才需要重建节点 */
+    /**
+     * 可见项的内容签名：只有签名变了才需要重建节点
+     *
+     * 宽度档位是签名的一部分：气泡宽度上限、表格单元格宽度、工具 / 思考卡片的
+     * 折行测量全部来自视口宽度。窗口变宽后如果不把档位算进签名，renderMessages()
+     * 会认为「内容没变」而把所有节点原样复用，气泡宽度永远停在旧值。
+     * 档位按 8px 取整，所以拖动窗口时只有真的跨档才重建。
+     */
     private String itemSignature(Object item) {
+        String bucket = widthBucket + "|";
         if (item instanceof TimeSeparatorItem) {
             return ((TimeSeparatorItem) item).getDisplayText();
         }
         if (item instanceof ReasoningItem) {
             ReasoningItem r = (ReasoningItem) item;
-            return (r.isThinking() ? "t" : "-")
+            return bucket
+                    + (r.isThinking() ? "t" : "-")
                     + (expandedReasoning.contains(collapseKey(r.stableKey())) ? "e" : "-")
                     + ":" + hashOf(r.parent.getReasoningContent());
         }
         if (item instanceof ToolCallItem) {
             ToolCallItem t = (ToolCallItem) item;
-            return (expandedToolCalls.contains(collapseKey(t.stableKey())) ? "e" : "-")
+            return bucket
+                    + (expandedToolCalls.contains(collapseKey(t.stableKey())) ? "e" : "-")
                     + ":" + t.getToolName()
                     + ":" + hashOf(t.getArguments());
         }
@@ -2148,7 +2295,7 @@ final class ChatPane extends BorderPane {
             return usage == null ? "-" : usageSignature(usage);
         }
         if (item instanceof Message) {
-            return messageSignature((Message) item);
+            return bucket + messageSignature((Message) item);
         }
         return "-";
     }
@@ -2297,8 +2444,9 @@ final class ChatPane extends BorderPane {
         rebuildBody[0].run();
 
         // 内容不足折叠行数时没有可折叠的内容，不显示按钮（Android 同规则）
+        // 折行宽度跟着窗口走（自适应），不再是写死的 300
         boolean foldable = measureWrappedLines(reasoning,
-                Font.font(BODY_FAMILY, 12), REASONING_MAX_WIDTH) > COLLAPSED_REASONING_LINES;
+                Font.font(BODY_FAMILY, 12), reasoningWidth()) > COLLAPSED_REASONING_LINES;
         if (foldable) {
             card.getChildren().add(hintRow);
         }
@@ -2311,9 +2459,12 @@ final class ChatPane extends BorderPane {
      * 思考内容是灰色小字（text_secondary），与正文字号不同 —— 与 Android 的
      * reasoningText（12sp / text_secondary）一致；渲染不出任何内容时退回空
      * Label，卡片仍然有高度。
+     *
+     * 表格单元格宽度跟着思考卡片的宽度上限走（与气泡同一条规则）：
+     * 传 reasoningWidth() 而不是写死在气泡宽度上。
      */
-    private static Node renderReasoningBody(String text) {
-        Node md = MarkdownRenderer.render(text, TEXT_SECONDARY, 12);
+    private Node renderReasoningBody(String text) {
+        Node md = MarkdownRenderer.render(text, TEXT_SECONDARY, 12, false, reasoningWidth());
         if (md != null) {
             return md;
         }
@@ -2423,13 +2574,15 @@ final class ChatPane extends BorderPane {
         });
 
         final Font monoFont = Font.font(MONO_FAMILY, 11);
-        final int lineCount = measureWrappedLines(content, monoFont, TOOL_CONTENT_MAX_WIDTH);
+        // 折行测量与 Label 上限用同一个自适应宽度（以前两边各读一个写死的 420）
+        final double contentWidth = toolContentWidth();
+        final int lineCount = measureWrappedLines(content, monoFont, contentWidth);
         final boolean foldable = lineCount > COLLAPSED_TOOL_LINES;
         hint.setVisible(foldable);
         hint.setManaged(foldable);
 
         final Runnable rebuildBody = () -> rebuildToolBody(card, content, monoFont, lineCount,
-                expandedSet.contains(key));
+                contentWidth, expandedSet.contains(key));
 
         if (foldable) {
             Runnable toggle = () -> {
@@ -2439,7 +2592,8 @@ final class ChatPane extends BorderPane {
                     expandedSet.add(key);
                 }
                 hint.setExpanded(expandedSet.contains(key));
-                rebuildToolBody(card, content, monoFont, lineCount, expandedSet.contains(key));
+                rebuildToolBody(card, content, monoFont, lineCount, contentWidth,
+                        expandedSet.contains(key));
             };
             // hint 是 header 的子节点：不消费事件的话，点它会被 hint 和
             // header 各处理一次（toggle 两遍 = 看起来没反应）
@@ -2461,17 +2615,17 @@ final class ChatPane extends BorderPane {
      * 卡片的点击回调（闭包里的 expandedSet 状态）因此不会失效。
      */
     private void rebuildToolBody(VBox card, String content, Font monoFont, int lineCount,
-                                 boolean expanded) {
+                                 double contentWidth, boolean expanded) {
         Node body;
         if (content.isEmpty()) {
             body = null;
         } else if (!expanded && lineCount > COLLAPSED_TOOL_LINES) {
             // 折叠：只留第一行（Android 固定 1 行高度，隐藏溢出）
-            body = toolTextNode(firstVisualLine(content, monoFont, TOOL_CONTENT_MAX_WIDTH));
+            body = toolTextNode(firstVisualLine(content, monoFont, contentWidth), contentWidth);
         } else if (expanded && lineCount > EXPANDED_TOOL_LINES) {
             // 展开但超高：固定 10 行高度 + 内部滚动（等价 Android 的
             // ToolContentScrollView 固定高度 + 允许内部滚动）
-            Label label = toolTextNode(content);
+            Label label = toolTextNode(content, contentWidth);
             ScrollPane scroll = new ScrollPane(label);
             scroll.setFitToWidth(true);
             scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -2483,7 +2637,7 @@ final class ChatPane extends BorderPane {
                     + " -fx-background-radius: 4; -fx-padding: 0;");
             body = scroll;
         } else {
-            body = toolTextNode(content);
+            body = toolTextNode(content, contentWidth);
         }
 
         if (card.getChildren().size() > 1) {
@@ -2498,10 +2652,10 @@ final class ChatPane extends BorderPane {
     }
 
     /** 工具卡片正文 Label：等宽 11sp / text_secondary，底色 code_block_bg */
-    private static Label toolTextNode(String text) {
+    private static Label toolTextNode(String text, double maxWidth) {
         Label label = new Label(text);
         label.setWrapText(true);
-        label.setMaxWidth(TOOL_CONTENT_MAX_WIDTH);
+        label.setMaxWidth(maxWidth);
         label.setStyle("-fx-font-family: " + MONO_FAMILY + "; -fx-font-size: 11px;"
                 + " -fx-text-fill: " + TEXT_SECONDARY + ";"
                 + " -fx-background-color: " + TOOL_CONTENT_BG + ";"
@@ -2751,17 +2905,20 @@ final class ChatPane extends BorderPane {
         final String content = msg.getContent();
 
         // 气泡本体：背景 + 16dp 圆角 + 12dp 内边距（Android 两个气泡 drawable）
+        // 宽度上限按当前窗口可用宽度实时算（自适应），不再是写死的 520
         VBox bubble = new VBox(4);
         bubble.setStyle("-fx-background-color: "
                 + (isUser ? USER_BUBBLE_BG : AI_BUBBLE_BG) + ";"
                 + " -fx-background-radius: 16;"
                 + " -fx-padding: 12;");
-        bubble.setMaxWidth(BUBBLE_MAX_WIDTH);
+        bubble.setMaxWidth(bubbleMaxWidth());
 
         // 正文：纯图片消息 content 为空时不画空气泡
         if (content != null && !content.trim().isEmpty()) {
+            // 表格单元格宽度跟气泡保持一致（否则气泡变宽了表格还挤在 200 一列）
             Node body = MarkdownRenderer.render(content,
-                    isUser ? USER_TEXT_COLOR : AI_TEXT_COLOR, BODY_FONT_SIZE, isUser);
+                    isUser ? USER_TEXT_COLOR : AI_TEXT_COLOR, BODY_FONT_SIZE, isUser,
+                    bubbleContentWidth());
             if (body != null) {
                 bubble.getChildren().add(body);
             }
@@ -2809,7 +2966,7 @@ final class ChatPane extends BorderPane {
 
         Label body = new Label(text == null ? "" : text);
         body.setWrapText(true);
-        body.setMaxWidth(SYSTEM_BUBBLE_MAX_WIDTH);
+        body.setMaxWidth(systemBubbleMaxWidth());
         body.setStyle("-fx-font-size: " + (int) BODY_FONT_SIZE + "px;"
                 + " -fx-text-fill: " + (error ? ERROR_TEXT_COLOR : NOTICE_TEXT_COLOR) + ";"
                 + " -fx-background-color: " + (error ? ERROR_BG_COLOR : NOTICE_BG_COLOR) + ";"
@@ -2931,6 +3088,8 @@ final class ChatPane extends BorderPane {
     }
 
     void shutdown() {
+        // 停掉宽度防抖：窗口关掉后它若还在跑，会去碰已经销毁的控件
+        resizeDebounce.stop();
         stopStreamHelper();
         if (voiceHelper != null) {
             // 退出前必须放开麦克风，也避免迟到的识别结果回写已销毁的输入框

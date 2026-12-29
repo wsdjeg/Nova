@@ -1609,11 +1609,17 @@ Android uses - see "Code Block Syntax Highlight" above), so both ends highlight
 code identically.
 
 ```
-ChatPane#buildBubble            ─► MarkdownRenderer#render(content, USER_TEXT_COLOR|AI_TEXT_COLOR, 14, isUser)
-ChatPane#buildReasoningCard     ─► MarkdownRenderer#render(text, TEXT_SECONDARY, 12)
+ChatPane#buildBubble            ─► MarkdownRenderer#render(content, USER_TEXT_COLOR|AI_TEXT_COLOR, 14,
+                                                            isUser, bubbleContentWidth())
+ChatPane#buildReasoningCard     ─► MarkdownRenderer#render(text, TEXT_SECONDARY, 12, false,
+                                                            reasoningWidth())
         error / notice bubble   ─► plain Label (system text, never Markdown)
         tool call / tool result ─► plain monospace Label (never Markdown)
 ```
+
+The trailing `contentWidth` argument is the usable width inside the bubble
+(px), i.e. `bubbleMaxWidth() - 2 * BUBBLE_PADDING` for bubbles and
+`reasoningWidth()` for reasoning cards — see "Desktop Adaptive Width" below.
 
 Blocks supported: headings / fenced code blocks (highlighted via
 `CodeTokenizer.Token` + a per-token-class color map) / unordered, ordered and
@@ -1634,9 +1640,17 @@ Rules to keep when touching this code path:
   like `foo_bar_baz` must not become italic. `*` skips the check on purpose.
 - Soft-wrapped lines inside one paragraph merge with a space **only when both
   sides are ASCII**; a CJK side joins with no separator (`joinSoft`).
-- Table cells are fixed width (`200` pref/max) so a long cell wraps instead of
+- Table cells are a fixed width per render so a long cell wraps instead of
   stretching the bubble into a horizontal scroll — same intent as Android's
-  ZWSP insertion in `MarkdownUtils#preprocessMarkdown`.
+  ZWSP insertion in `MarkdownUtils#preprocessMarkdown`. The width is
+  `contentWidth / columnCount` when the caller passes a bubble's usable width
+  (`MarkdownRenderer#render(..., contentWidth)`), and falls back to
+  `TABLE_CELL_DEFAULT_WIDTH` (200) when the width is unknown (0) — never guess
+  from screen size. `ChatPane` passes `bubbleContentWidth()` for bubbles and
+  `reasoningWidth()` for reasoning cards.
+- **The optional `contentWidth` argument must stay optional.** `render(md, color,
+  size)` / `render(md, color, size, accent)` still exist and pass `0`, so the
+  default 200px cell keeps working for any other caller.
 - `MarkdownRenderer#render` returns `null` for empty input or when nothing is
   visible; callers skip adding a node (a pure-image / empty-assistant bubble
   stays bubble-less). `renderReasoningBody` still falls back to an empty `Label`
@@ -1651,6 +1665,72 @@ Rules to keep when touching this code path:
   `TEXT_SECONDARY`, matching Android's "same Markwon instance for reasoning".
 - Colors are constants in the class (`CODE_BG`, `CODE_BORDER`, `RULE_COLOR`,
   `CODE_*_ACCENT` ...); the desktop module has no `colors.xml` to read.
+
+### Desktop Adaptive Width (`ChatPane`)
+
+Bubble / card widths used to be **hardcoded pixel constants** (`BUBBLE_MAX_WIDTH
+= 520`, `SYSTEM_BUBBLE_MAX_WIDTH = 460`, `TOOL_CONTENT_MAX_WIDTH = 420`,
+`REASONING_MAX_WIDTH = 300`). At the default 1080x720 window that looked fine,
+but once the window was maximized / fullscreen the scroll pane stretched while
+the bubbles stayed at 520 — half the width went unused, and table cells were
+still pinned to 200px.
+
+The widths are now derived from the **viewport width** on every render:
+
+```
+availableWidth()  = scrollPane.getViewportBounds().getWidth() - MESSAGES_H_PADDING
+adaptiveWidth(r, min, max) = clamp(availableWidth() * r, min, max)
+      availableWidth() <= 0 (not laid out yet)  -> min  (the old fixed value)
+
+bubbleMaxWidth()      = adaptiveWidth(0.78, 520, 1100)
+bubbleContentWidth()  = bubbleMaxWidth() - 2 * BUBBLE_PADDING  -> table cells
+systemBubbleMaxWidth()= adaptiveWidth(0.68, 460, 900)
+toolContentWidth()    = adaptiveWidth(0.80, 420, 880)
+reasoningWidth()      = adaptiveWidth(0.58, 300, 640)
+```
+
+```
+scrollPane.viewportBoundsProperty() ─► resizeDebounce (180 ms PauseTransition)
+                                          │
+                       applyWidthIfChanged(): currentWidthBucket() != widthBucket?
+                                          │ yes
+                       widthBucket = bucket; renderMessages()
+                                          │
+                       itemSignature(item) starts with widthBucket + "|"
+                       -> every width-dependent node is rebuilt, unchanged ones reused
+```
+
+Rules to keep when touching this code path:
+
+- **`widthBucket` must be part of `itemSignature`.** Without it `renderMessages()`
+  would judge every item "unchanged" and hand back the cached node, so the bubble
+  width would stay frozen at the old value forever after the window grew. The
+  bucket is `availableWidth() / WIDTH_BUCKET_PX` (8 px) so a drag only rebuilds
+  when it really crosses a bucket.
+- `renderMessages()` assigns `widthBucket = currentWidthBucket()` at its start.
+  The first paint therefore already uses the real bucket; leaving it at the
+  initial `-1` would make the debounce fire one extra full rebuild right after the
+  first layout.
+- **Never introduce a bare pixel constant again** for a bubble / card / table
+  width. Add a ratio + `MIN` (equals the pre-adaptive value) + `MAX` triple and
+  call `adaptiveWidth(...)`. `MIN` is what keeps a narrow window looking exactly
+  like it did before.
+- `availableWidth() <= 0` means "not laid out yet" (first bind, view not measured)
+  and every helper returns its `MIN`. Never fall back to display metrics or
+  `maxWidth` — that would lay out to a wrong width.
+- The resize listener is debounced with `PauseTransition` (`RESIZE_DEBOUNCE_MS =
+  180`) because `viewportBoundsProperty` fires on **every frame** while the border
+  is dragged; rebuilding the whole tree per frame is far slower than the render.
+  `shutdown()` stops the debounce (it would otherwise touch a destroyed control).
+- Width-dependent *measurements* must use the same helper as the widget:
+  `measureWrappedLines(content, monoFont, toolContentWidth())` and
+  `toolTextNode(content, contentWidth)` share one value — reading two different
+  constants (the pre-fix state) makes the fold hint disagree with the label.
+- `MarkdownRenderer#table` divides `contentWidth` by the column count, so a wide
+  bubble gets wider table cells and a new column count re-divides them. Passing
+  `0` (width unknown) falls back to `TABLE_CELL_DEFAULT_WIDTH` (200).
+- This touches layout only: no content, span, theme or `TableTheme` value changes,
+  and the fold rules (`COLLAPSED_*` / `EXPANDED_*`) stay as they are.
 
 ### Desktop Session Switch Caching (`ChatPane`)
 
