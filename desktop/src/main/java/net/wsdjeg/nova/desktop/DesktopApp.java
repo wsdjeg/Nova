@@ -70,6 +70,7 @@ public final class DesktopApp extends Application {
     private Stage settingsWindow;
     private Stage trashWindow;
     private Stage usageWindow;
+    private Stage serverLogWindow;
 
     /** 数据目录（init 里解析一次；图片缓存目录由它派生） */
     private Path dataDir;
@@ -310,11 +311,37 @@ public final class DesktopApp extends Application {
         Button usage = new Button("用量统计");
         usage.setOnAction(e -> openUsageStats());
 
+        Button serverLogs = new Button("服务端日志");
+        serverLogs.setOnAction(e -> openServerLogs());
+
         accountLabel = new Label("账号：" + (activeAccount != null
                 ? activeAccount.getDisplayName()
                 : "未配置账号"));
 
-        return new ToolBar(refresh, newSession, accounts, trash, usage, accountLabel);
+        return new ToolBar(refresh, newSession, accounts, trash, usage, serverLogs, accountLabel);
+    }
+
+    /**
+     * 打开服务端运行日志窗口（单实例；GET /logs 游标增量轮询）
+     *
+     * 关窗时必须 stop() 掉自动刷新 —— 否则关了窗口还在每 3 秒打服务端。
+     */
+    private void openServerLogs() {
+        if (serverLogWindow != null && serverLogWindow.isShowing()) {
+            serverLogWindow.toFront();
+            return;
+        }
+        ServerLogPane pane = new ServerLogPane(this);
+        serverLogWindow = new Stage();
+        serverLogWindow.setTitle("服务端运行日志");
+        serverLogWindow.initOwner(sessionList.getScene().getWindow());
+        serverLogWindow.setScene(new Scene(pane, 900, 540));
+        serverLogWindow.setOnCloseRequest(e -> {
+            pane.stop();
+            serverLogWindow = null;
+        });
+        serverLogWindow.show();
+        pane.start();
     }
 
     /** 打开用量统计窗口（单实例；GET /usage-stats 按窗口 + provider/model 筛选） */
