@@ -1324,7 +1324,7 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
 ├── ChatPane.java                 # chat: SSE tail, visible items, images, actions, skills, voice
 ├── ChatMessageMapper.java        # ChatMessage -> Message (same rules as Android)
 ├── MarkdownRenderer.java         # Markdown -> JavaFX nodes (bubbles + reasoning, no Markwon)
-├── SessionListCell.java          # session row (pin mark, provider display name, usage)
+├── SessionListCell.java          # session row (pin mark, account tag, provider display name, usage)
 ├── SessionActions.java           # rename / pin / delete
 ├── SessionSettingsPane.java      # session settings window (+ quota card, bridge, ASR engine)
 ├── QuotaCard.java                # meters + balance rendering
@@ -1421,6 +1421,20 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   pushes `STATUS_*` into the cell. `AccountStore#getAccountColor` needs the
   global `SettingsStore` (passing `null` NPEs for accounts without a custom
   color).
+- **Session list account tag.** The account name belongs to the **row**, not to
+  the window: `SessionListCell` line 1 renders pin → account tag → title (the
+  same constraint chain as Android's `item_session.xml`: `imagePin` →
+  `textAccount` → `textSessionTitle`), because the list aggregates sessions of
+  every account and a global "账号：PC" label cannot tell which row belongs to
+  whom. `DesktopApp#buildToolBar` therefore carries action buttons only - do not
+  add an account label back to the toolbar (nor to the status line). The tag
+  color comes from `AccountStore#getAccountColor(account, settings)` (custom
+  color > global setting) with the Android contrast algorithm
+  (`SessionAdapter#getContrastColor`) picking black or white text. A session
+  whose account cannot be resolved draws **no** tag (Android sets `textAccount`
+  to `GONE`) - never a placeholder like "未配置账号". `listSignature` includes
+  `session.getAccountId()` for the same reason: without it the 10 s auto refresh
+  judges the list unchanged and skips `setAll` when a session moves accounts.
 - **Per-account integrations.** WeChat / Lark entries live in
   `AccountEditorPane` and are hidden in "add account" mode (no saved server to
   log in against). Both build their `ApiClient` from the **form's** host + key,

@@ -61,7 +61,6 @@ final class DesktopStrings {
         EN.put("已复制到剪贴板", "Copied to clipboard");
 
         // ── 主窗口（DesktopApp）───────────────────────────────
-        EN.put("账号：{0}", "Account: {0}");
         EN.put("刷新会话", "Refresh");
         EN.put("新建会话", "New session");
         EN.put("账号", "Accounts");

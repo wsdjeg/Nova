@@ -69,7 +69,6 @@ public final class DesktopApp extends Application {
 
     private ListView<Session> sessionList;
     private Label statusLabel;
-    private Label accountLabel;
     private ChatPane chatPane;
     private SplitPane splitPane;
     private Stage accountWindow;
@@ -290,11 +289,6 @@ public final class DesktopApp extends Application {
         } else {
             apiClient = null;
         }
-        if (accountLabel != null) {
-            accountLabel.setText(t("账号：{0}", activeAccount != null
-                    ? activeAccount.getDisplayName()
-                    : t("未配置账号")));
-        }
     }
 
     /** 会话右键菜单：设置 / 重命名 / 置顶 / 删除 */
@@ -371,12 +365,10 @@ public final class DesktopApp extends Application {
         Button about = new Button(t("关于"));
         about.setOnAction(e -> openAbout());
 
-        accountLabel = new Label(t("账号：{0}", activeAccount != null
-                ? activeAccount.getDisplayName()
-                : t("未配置账号")));
-
+        // 工具栏上不再挂「账号：xxx」标签：账号属于每一行会话（列表是跨账号聚合的），
+        // SessionListCell 里的账号标签才是与 Android 一致的位置，工具栏只放操作按钮
         return new ToolBar(refresh, newSession, accounts, trash, usage, serverLogs,
-                appSettings, about, accountLabel);
+                appSettings, about);
     }
 
     /** 打开应用设置窗口（单实例；主题 / 语言 / 语音识别方式 / 标签色 / 默认 provider·model） */
@@ -617,8 +609,9 @@ public final class DesktopApp extends Application {
     /**
      * 会话列表的内容签名：顺序 + 每行的可见字段
      *
-     * SessionListCell 只渲染标题 / 置顶 / provider·model / 时间 / 用量 / 生成中，
-     * 因此签名只覆盖这些字段 —— 覆盖不到的差异本来就不会改变界面。
+     * SessionListCell 只渲染标题 / 置顶 / 账号标签 / provider·model / 时间 / 用量 /
+     * 生成中，因此签名只覆盖这些字段 —— 覆盖不到的差异本来就不会改变界面。
+     * accountId 必须算进来：账号标签（第 1 行的彩色小胶囊）就是按它查出来的。
      */
     private static String listSignature(List<Session> shown) {
         StringBuilder sb = new StringBuilder(shown.size() * 32);
@@ -626,6 +619,7 @@ public final class DesktopApp extends Application {
             sb.append(s.getSessionId()).append('|')
                     .append(s.isPinned() ? 'P' : '-')
                     .append(s.isInProgress() ? 'G' : '-')
+                    .append('|').append(s.getAccountId())
                     .append('|').append(s.getTitle())
                     .append('|').append(s.getProvider())
                     .append('|').append(s.getModel())
