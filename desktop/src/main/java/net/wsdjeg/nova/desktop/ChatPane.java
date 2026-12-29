@@ -38,6 +38,7 @@ import net.wsdjeg.nova.MessageUsage;
 import net.wsdjeg.nova.Session;
 import net.wsdjeg.nova.TimeUtils;
 import net.wsdjeg.nova.ToolCall;
+import net.wsdjeg.nova.VoiceTextNormalizer;
 
 /**
  * 聊天面板（JavaFX）
@@ -83,6 +84,7 @@ final class ChatPane extends BorderPane {
     private final Button sendButton = new Button("发送");
     private final Button stopButton = new Button("停止");
     private final Button attachButton = new Button("图片");
+    private final Button voiceButton = new Button("语音");
 
     /** 附件条：先于输入行单独一行，空时 GONE，保证输入区高度不变 */
     private final FlowPane attachmentsBox = new FlowPane(6, 6);
@@ -136,6 +138,7 @@ final class ChatPane extends BorderPane {
     private ChatStreamHelper streamHelper;
     private DesktopUploadHelper uploadHelper;
     private DesktopImageLoader imageLoader;
+    private DesktopVoiceHelper voiceHelper;
 
     /** 正在流式渲染的尾部消息（不进入 messages 列表） */
     private Message streamingMessage;
@@ -179,13 +182,14 @@ final class ChatPane extends BorderPane {
         stopButton.setDisable(true);
 
         attachButton.setOnAction(e -> pickImages());
+        voiceButton.setOnAction(e -> voiceHelper.startVoiceInput());
 
         attachmentsBox.setPadding(new Insets(4, 0, 4, 0));
         hide(attachmentsBox);
 
         HBox.setHgrow(input, Priority.ALWAYS);
         HBox inputRow = new HBox(8, input,
-                new VBox(4, attachButton, sendButton, stopButton));
+                new VBox(4, attachButton, voiceButton, sendButton, stopButton));
         inputRow.setAlignment(Pos.CENTER_LEFT);
         inputRow.setPadding(new Insets(8, 0, 0, 0));
 
@@ -195,6 +199,26 @@ final class ChatPane extends BorderPane {
 
         uploadHelper = new DesktopUploadHelper(null, app.settings());
         uploadHelper.setListener(uploadListener());
+        voiceHelper = new DesktopVoiceHelper(new DesktopVoiceHelper.Callback() {
+            @Override
+            public void onTextRecognized(String text) {
+                // 与 Vosk 同一条路径：先归一化再 join，中文之间不插空格
+                String merged = VoiceTextNormalizer.join(input.getText(), text);
+                input.setText(merged);
+                input.positionCaret(merged.length());
+                input.requestFocus();
+            }
+
+            @Override
+            public void onStatus(String message) {
+                app.setStatus(message);
+            }
+
+            @Override
+            public void onListeningChanged(boolean listening) {
+                voiceButton.setText(listening ? "停止录音" : "语音");
+            }
+        }, app.settings());
     }
 
     /**
@@ -445,6 +469,8 @@ final class ChatPane extends BorderPane {
         }
         stopStreamHelper();
         skillCompleter.hide();
+        // 换会话要放掉麦克风，并让在途的识别结果过期（否则会写进新会话的输入框）
+        voiceHelper.cancel();
 
         this.currentSession = session;
         this.sessionId = session.getSessionId();
@@ -462,6 +488,8 @@ final class ChatPane extends BorderPane {
 
         rebuildImageLoader(session);
         skillCompleter.setApiClient(apiClient);
+        voiceHelper.setApiClient(apiClient);
+        voiceHelper.setSession(session);
         uploadHelper = new DesktopUploadHelper(apiClient, app.settings());
         uploadHelper.setSessionId(sessionId);
         uploadHelper.setListener(uploadListener());
@@ -1443,6 +1471,10 @@ final class ChatPane extends BorderPane {
 
     void shutdown() {
         stopStreamHelper();
+        if (voiceHelper != null) {
+            // 退出前必须放开麦克风，也避免迟到的识别结果回写已销毁的输入框
+            voiceHelper.cancel();
+        }
         if (imageLoader != null) {
             imageLoader.shutdown();
             imageLoader = null;
