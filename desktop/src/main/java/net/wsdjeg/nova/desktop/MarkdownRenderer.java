@@ -47,6 +47,18 @@ final class MarkdownRenderer {
     private static final String CODE_BORDER = "#D0D7DE";
     private static final String RULE_COLOR = "#DDDDDD";
 
+    // 用户气泡是蓝底白字（Android 的 user_message_bg + user_message_text），
+    // 代码块 / 边框 / 链接 / 列表标号都要换成浅色墨 —— 深色墨在蓝底上看不清。
+    // 配色取自 Android colors.xml 的 syntax_user_* 那组「蓝底上的浅色墨」。
+    private static final String LINK_COLOR_ACCENT = "#E3F2FD";
+    private static final String CODE_BG_ACCENT = "#1976D2";
+    private static final String CODE_BORDER_ACCENT = "#64B5F6";
+    private static final String RULE_COLOR_ACCENT = "#64B5F6";
+    private static final String LIST_MARKER_COLOR = "#666666";
+    private static final String LIST_MARKER_COLOR_ACCENT = "#E3F2FD";
+    private static final String CODE_INK = "#24292E";
+    private static final String CODE_INK_ACCENT = "#FFFFFF";
+
     /** 缓存一次默认字族：每次造 Font 都去问会多一次查表 */
     private static final String BASE_FAMILY = Font.getDefault().getFamily();
 
@@ -54,7 +66,7 @@ final class MarkdownRenderer {
     }
 
     /**
-     * 渲染一段 Markdown
+     * 渲染一段 Markdown（气泡 / 思考卡片用 AI 侧的浅色底调色板）
      *
      * @param markdown 原始 Markdown（可为 null / 空）
      * @param color    正文字色（错误消息用红色，其余用默认墨色）
@@ -62,12 +74,24 @@ final class MarkdownRenderer {
      * @return 渲染结果；markdown 为空或没有任何可见内容时返回 null（调用方跳过）
      */
     static Node render(String markdown, String color, double size) {
+        return render(markdown, color, size, false);
+    }
+
+    /**
+     * 渲染一段 Markdown
+     *
+     * @param accent true 表示渲染目标是用户气泡（蓝底白字）—— 代码块底色、
+     *               边框、分隔线、列表标号、链接色都要换成浅色墨，否则深色墨
+     *               在蓝底上看不清。与 Android 端两套 Markwon（userMarkwon 用
+     *               user_code_block_bg + syntax_user_* 调色板）同一条规则。
+     */
+    static Node render(String markdown, String color, double size, boolean accent) {
         if (markdown == null || markdown.isEmpty()) {
             return null;
         }
 
         List<String> lines = splitLines(markdown);
-        Style base = new Style(size, false, false, false, false, color);
+        Style base = new Style(size, false, false, false, false, color, accent);
 
         VBox root = new VBox(6);
         int i = 0;
@@ -96,7 +120,7 @@ final class MarkdownRenderer {
                 if (i < n) {
                     i++; // 跳过收尾围栏
                 }
-                root.getChildren().add(codeBlock(info, code.toString(), size));
+                root.getChildren().add(codeBlock(info, code.toString(), size, accent));
                 continue;
             }
 
@@ -112,7 +136,7 @@ final class MarkdownRenderer {
 
             // ── 分隔线
             if (isRule(trimmed)) {
-                root.getChildren().add(rule());
+                root.getChildren().add(rule(accent));
                 i++;
                 continue;
             }
@@ -199,35 +223,42 @@ final class MarkdownRenderer {
     }
 
     /** 围栏代码块：底色 + 内边距 + 逐 token 上色 */
-    private static Node codeBlock(String info, String code, double size) {
+    private static Node codeBlock(String info, String code, double size, boolean accent) {
         TextFlow flow = new TextFlow();
         flow.setLineSpacing(2);
 
         double monoSize = Math.max(size - 1, 10);
-        List<CodeTokenizer.Token> tokens = CodeTokenizer.tokenize(info, code);
+        // 蓝底气泡上的代码块不能再叠一层深墨：整块改用白色等宽字（不再逐 token
+        // 上色），否则 syntax_* 那套深色墨在蓝底上一个字都看不清。
+        // 与 Android 端 userMarkwon 用 syntax_user_* 浅色调色板是同一条规则。
+        String ink = accent ? CODE_INK_ACCENT : CODE_INK;
+        List<CodeTokenizer.Token> tokens =
+                accent ? java.util.Collections.emptyList() : CodeTokenizer.tokenize(info, code);
         if (tokens.isEmpty()) {
             // 无 info 或未登记的语言：原样输出（不猜语言，与 Markwon 的默认行为一致）
-            flow.getChildren().add(mono(code, monoSize, "#24292E"));
+            flow.getChildren().add(mono(code, monoSize, ink));
         } else {
             int pos = 0;
             for (CodeTokenizer.Token token : tokens) {
                 if (token.start > pos) {
                     flow.getChildren().add(
-                            mono(code.substring(pos, token.start), monoSize, "#24292E"));
+                            mono(code.substring(pos, token.start), monoSize, ink));
                 }
                 String color = tokenColor(token.kind);
                 flow.getChildren().add(mono(code.substring(token.start, token.end), monoSize,
-                        color != null ? color : "#24292E"));
+                        color != null ? color : ink));
                 pos = token.end;
             }
             if (pos < code.length()) {
-                flow.getChildren().add(mono(code.substring(pos), monoSize, "#24292E"));
+                flow.getChildren().add(mono(code.substring(pos), monoSize, ink));
             }
         }
 
         VBox box = new VBox(flow);
-        box.setStyle("-fx-background-color: " + CODE_BG + "; -fx-background-radius: 4;"
-                + " -fx-border-color: " + CODE_BORDER + "; -fx-border-radius: 4;"
+        box.setStyle("-fx-background-color: " + (accent ? CODE_BG_ACCENT : CODE_BG)
+                + "; -fx-background-radius: 4;"
+                + " -fx-border-color: " + (accent ? CODE_BORDER_ACCENT : CODE_BORDER)
+                + "; -fx-border-radius: 4;"
                 + " -fx-padding: 8 10 8 10;");
         return box;
     }
@@ -235,7 +266,8 @@ final class MarkdownRenderer {
     /** 引用块：左侧竖条 + 斜体正文 */
     private static Node quote(String text, Style st) {
         Region bar = new Region();
-        bar.setStyle("-fx-background-color: " + RULE_COLOR + ";");
+        bar.setStyle("-fx-background-color: "
+                + (st.accent ? RULE_COLOR_ACCENT : RULE_COLOR) + ";");
         bar.setMinWidth(3);
         bar.setPrefWidth(3);
         bar.setMaxWidth(3);
@@ -251,9 +283,10 @@ final class MarkdownRenderer {
         return row;
     }
 
-    private static Node rule() {
+    private static Node rule(boolean accent) {
         Region line = new Region();
-        line.setStyle("-fx-background-color: " + RULE_COLOR + ";");
+        line.setStyle("-fx-background-color: "
+                + (accent ? RULE_COLOR_ACCENT : RULE_COLOR) + ";");
         line.setMinHeight(1);
         line.setPrefHeight(1);
         line.setMaxHeight(1);
@@ -266,7 +299,7 @@ final class MarkdownRenderer {
     /** 列表项一行：标记 + 正文，层级用左内边距表示 */
     private static Node listRow(ListItem item, Style st) {
         Text marker = makeText(item.marker, st);
-        marker.setFill(Color.web("#666666"));
+        marker.setFill(Color.web(st.accent ? LIST_MARKER_COLOR_ACCENT : LIST_MARKER_COLOR));
 
         TextFlow flow = new TextFlow();
         flow.setLineSpacing(2);
@@ -302,6 +335,8 @@ final class MarkdownRenderer {
             colCount = Math.max(colCount, cs.size());
         }
 
+        String border = st.accent ? CODE_BORDER_ACCENT : CODE_BORDER;
+        String headerBg = st.accent ? CODE_BG_ACCENT : "#F6F8FA";
         for (int r = 0; r < cells.size(); r++) {
             boolean header = r == 0;
             List<String> cs = cells.get(r);
@@ -312,9 +347,9 @@ final class MarkdownRenderer {
                 flow.setPrefWidth(200);
                 flow.setMaxWidth(200);
                 flow.setPadding(new Insets(4, 8, 4, 8));
-                flow.setStyle("-fx-border-color: " + CODE_BORDER
+                flow.setStyle("-fx-border-color: " + border
                         + "; -fx-border-width: 0 1 1 0;"
-                        + (header ? " -fx-background-color: #F6F8FA;" : ""));
+                        + (header ? " -fx-background-color: " + headerBg + ";" : ""));
                 appendInline(flow, cell, header ? st.withBold() : st);
                 grid.add(flow, c, r);
             }
@@ -683,35 +718,39 @@ final class MarkdownRenderer {
         final boolean strike;
         final boolean underline;
         final String color;
+        /** 渲染目标是用户气泡（蓝底白字）：代码块 / 边框 / 链接色用浅色墨 */
+        final boolean accent;
 
         Style(double size, boolean bold, boolean italic, boolean strike, boolean underline,
-              String color) {
+              String color, boolean accent) {
             this.size = size;
             this.bold = bold;
             this.italic = italic;
             this.strike = strike;
             this.underline = underline;
             this.color = color;
+            this.accent = accent;
         }
 
         Style withBold() {
-            return new Style(size, true, italic, strike, underline, color);
+            return new Style(size, true, italic, strike, underline, color, accent);
         }
 
         Style withItalic() {
-            return new Style(size, bold, true, strike, underline, color);
+            return new Style(size, bold, true, strike, underline, color, accent);
         }
 
         Style withStrike() {
-            return new Style(size, bold, italic, true, underline, color);
+            return new Style(size, bold, italic, true, underline, color, accent);
         }
 
         Style withLink() {
-            return new Style(size, bold, italic, strike, true, LINK_COLOR);
+            return new Style(size, bold, italic, strike, true,
+                    accent ? LINK_COLOR_ACCENT : LINK_COLOR, accent);
         }
 
         Style withSize(double newSize) {
-            return new Style(newSize, bold, italic, strike, underline, color);
+            return new Style(newSize, bold, italic, strike, underline, color, accent);
         }
     }
 }

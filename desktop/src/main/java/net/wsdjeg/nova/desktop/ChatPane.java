@@ -32,6 +32,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.text.Font;
 
 import net.wsdjeg.nova.ApiClient;
 import net.wsdjeg.nova.ChatMessage;
@@ -88,14 +89,64 @@ final class ChatPane extends BorderPane {
     /** 思考卡片折叠时显示的行数（与 Android 的 COLLAPSED_REASONING_LINES 一致） */
     private static final int COLLAPSED_REASONING_LINES = 2;
 
-    /** 正文墨色（Markdown 渲染与纯文本气泡共用同一色值） */
-    private static final String BODY_TEXT_COLOR = "#1A1A1A";
+    /** 工具卡片（调用 / 结果）折叠时显示的行数（与 Android 的 COLLAPSED_LINES 一致） */
+    private static final int COLLAPSED_TOOL_LINES = 1;
 
-    /** 错误 / 提示气泡的字色 */
-    private static final String ERROR_TEXT_COLOR = "#B00020";
+    /** 工具卡片展开后最多显示的行数，超出后内部滚动（与 Android 的 EXPANDED_LINES 一致） */
+    private static final int EXPANDED_TOOL_LINES = 10;
 
-    /** 正文字号：Markdown 里的标题 / 行内代码都以它为基准 */
+    /** 工具卡片每行的像素高度（Android 是 18sp/line：11sp 文字 + 行距 + 内边距） */
+    private static final double TOOL_LINE_HEIGHT = 17;
+
+    /** 正文字号（与 Android 的 14sp 一致） */
     private static final double BODY_FONT_SIZE = 14;
+
+    // ── 配色：逐项对应 Android colors.xml / drawable（两端必须看起来是同一个产品）──
+
+    /** 用户气泡（user_message_bg / user_message_text） */
+    private static final String USER_BUBBLE_BG = "#2196F3";
+    private static final String USER_TEXT_COLOR = "#FFFFFF";
+
+    /** AI 气泡（ai_message_bg / ai_message_text） */
+    private static final String AI_BUBBLE_BG = "#E0E0E0";
+    private static final String AI_TEXT_COLOR = "#000000";
+
+    /** 错误气泡（error_bg / error / error_text_color） */
+    private static final String ERROR_BG_COLOR = "#FFEBEE";
+    private static final String ERROR_BORDER_COLOR = "#F44336";
+    private static final String ERROR_TEXT_COLOR = "#D32F2F";
+
+    /** 提示气泡（notice_bg / text_hint / notice_text_color） */
+    private static final String NOTICE_BG_COLOR = "#F5F5F5";
+    private static final String NOTICE_BORDER_COLOR = "#9E9E9E";
+    private static final String NOTICE_TEXT_COLOR = "#616161";
+
+    /** 工具名 / 思考卡片底色描边 / 工具内容底色 */
+    private static final String TOOL_NAME_COLOR = "#2196F3";
+    private static final String TOOL_BORDER_COLOR = "#BDBDBD";
+    private static final String TOOL_CONTENT_BG = "#CCCCCC";
+
+    /** 次级文字色（时间分隔条 / 用量徽标 / 思考内容 / 工具结果正文） */
+    private static final String TEXT_SECONDARY = "#757575";
+    private static final String TIME_TEXT_COLOR = "#999999";
+
+    /** 等宽字族（工具卡片正文 / 参数用） */
+    private static final String MONO_FAMILY = "Monospaced";
+    /** 正文字族（与 MarkdownRenderer 一致，折叠行数测量用） */
+    private static final String BODY_FAMILY =
+            javafx.scene.text.Font.getDefault().getFamily();
+
+    /**
+     * 折行测量的宽度上限（Android 用 maxWidth 296dp 约束 TextView 折行，
+     * 桌面端按像素给一个等价上限）
+     */
+    private static final double REASONING_MAX_WIDTH = 300;
+    private static final double TOOL_CONTENT_MAX_WIDTH = 420;
+
+    /** 气泡最大宽度（Android 的 maxWidth 320dp，按像素给等价上限） */
+    private static final double BUBBLE_MAX_WIDTH = 520;
+    /** 错误 / 提示气泡最大宽度（Android 的 maxWidth 280dp） */
+    private static final double SYSTEM_BUBBLE_MAX_WIDTH = 460;
 
     private final DesktopApp app;
 
@@ -153,6 +204,8 @@ final class ChatPane extends BorderPane {
      */
     private final Set<String> expandedReasoning = new HashSet<>();
     private final Set<String> expandedToolCalls = new HashSet<>();
+    /** 工具执行结果（role=tool）的展开状态，与 Android 的 expandedToolResults 同一个键空间 */
+    private final Set<String> expandedToolResults = new HashSet<>();
 
     private String sessionId;
     private ApiClient apiClient;
@@ -1703,11 +1756,28 @@ final class ChatPane extends BorderPane {
                 });
     }
 
-    /** 气泡右键菜单：复制正文 / 删除这条消息 */
+    /** 气泡右键菜单：复制 / 删除（对应 Android 的长按弹窗） */
     private ContextMenu buildMessageMenu(Message msg) {
+        return buildMessageMenu(msg, null);
+    }
+
+    /**
+     * 气泡右键菜单（可覆盖复制文本）
+     *
+     * 复制文本取真正可见的那一份：错误消息是 getError()，提示消息是
+     * getNotice()，普通消息 / 工具结果是 getContent() —— 取错字段会复制到
+     * 一个空字符串（错误消息的 content 是空的）。
+     * 工具调用卡片没有自己的 Message（它是 assistant 的 tool_calls 拆出来的
+     * 可见项），所以用 override 传入「工具名 + 参数」（Android 同规则）。
+     */
+    private ContextMenu buildMessageMenu(Message msg, String copyOverride) {
+        final String copyText = copyOverride != null ? copyOverride
+                : msg.isError() ? msg.getError()
+                : msg.isNotice() ? msg.getNotice()
+                : msg.getContent();
         MenuItem copy = new MenuItem("复制");
-        copy.setDisable(msg.getContent() == null || msg.getContent().isEmpty());
-        copy.setOnAction(e -> copyToClipboard(msg.getContent()));
+        copy.setDisable(copyText == null || copyText.isEmpty());
+        copy.setOnAction(e -> copyToClipboard(copyText));
 
         MenuItem delete = new MenuItem("删除…");
         delete.setDisable(msg.getServerIndex() < 1);
@@ -2095,6 +2165,12 @@ final class ChatPane extends BorderPane {
         MessageUsage usage = msg.getUsage();
         sb.append(':').append(usage == null ? "-" : formatUsageBadge(usage));
         sb.append(':').append(msg.getTimestamp());
+        // 工具结果卡片的折叠状态也在签名里：展开 / 收起必须触发重建，
+        // 否则点「展开」后节点被当作未变化而复用（内容看着没变但其实没生效）
+        if (msg.isToolMessage()) {
+            sb.append(expandedToolResults.contains(collapseKey(messageKey(msg)))
+                    ? ":e" : ":-");
+        }
         return sb.toString();
     }
 
@@ -2120,15 +2196,21 @@ final class ChatPane extends BorderPane {
             return buildUsageBadge((RoundUsageItem) item);
         }
         if (item instanceof Message) {
-            return buildBubble((Message) item);
+            Message msg = (Message) item;
+            // 工具执行结果（role=tool）走独立的工具卡片，绝不当消息气泡渲染：
+            // 它是 JSON / 日志 / diff，套 Markdown 会把 * _ # ` 当标记吃掉
+            if (msg.isToolMessage()) {
+                return buildToolResultCard(msg);
+            }
+            return buildBubble(msg);
         }
         return null;
     }
 
-    /** 时间分隔条：居中的浅色小字 */
+    /** 时间分隔条：居中的浅色小字（Android item_time_separator：11sp / time_text） */
     private Node buildTimeSeparator(TimeSeparatorItem item) {
         Label label = new Label(item.getDisplayText());
-        label.setStyle("-fx-text-fill: #AAAAAA; -fx-font-size: 10px;");
+        label.setStyle("-fx-text-fill: " + TIME_TEXT_COLOR + "; -fx-font-size: 11px;");
         HBox row = new HBox(label);
         row.setAlignment(Pos.CENTER);
         row.setPadding(new Insets(4, 0, 4, 0));
@@ -2136,11 +2218,14 @@ final class ChatPane extends BorderPane {
     }
 
     /**
-     * 思考卡片：标题 + 正文 + 展开/收起
+     * 思考卡片（Android item_reasoning + bindReasoningViewHolder）
      *
-     * 折叠用「截断预览」实现（Label 没有 maxLines，桌面端也不必为两行去套
-     * 自绘剪裁区域）：折叠态只显示前 N 行 + 省略号，展开态显示全文。
-     * 切换只换正文节点，不触发整个列表重建，滚动位置因此不会跳。
+     * 样式逐项对应 Android：
+     *   reasoning_bg      -> #E0E0E0 底 + 1dp #BDBDBD 描边，12dp 圆角
+     *   reasoningTitle    -> 12sp / text_secondary，文案「🧠 思考过程」/「🧠 思考中…」
+     *   reasoningText     -> 12sp / text_secondary，默认折叠 2 行，Markdown 渲染
+     *   expandHint        -> 11sp / tool_name_color，固定在卡片右下角，
+     *                        内容不足折叠行数时不显示
      *
      * 正文按 Markdown 渲染（与 Android 端 MessageAdapter 用同一个 Markwon
      * 实例渲染 reasoning 是同一条规则）：模型在思考里也常用列表 / 序号步骤 /
@@ -2152,21 +2237,27 @@ final class ChatPane extends BorderPane {
                 ? item.parent.getReasoningContent() : "";
         final boolean expanded = expandedReasoning.contains(key);
 
-        Label title = new Label(item.isThinking() ? "思考中…" : "思考过程");
-        title.setStyle("-fx-text-fill: #888888; -fx-font-size: 11px; -fx-font-weight: bold;");
+        Label title = new Label(item.isThinking() ? "🧠 思考中…" : "🧠 思考过程");
+        title.setStyle("-fx-text-fill: " + TEXT_SECONDARY + "; -fx-font-size: 12px;");
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-
-        final Label hint = new Label(expanded ? "收起" : "展开");
-        hint.setStyle("-fx-text-fill: #7A7A7A; -fx-font-size: 11px; -fx-cursor: hand;");
-
-        HBox header = new HBox(6, title, spacer, hint);
+        HBox header = new HBox(title);
         header.setAlignment(Pos.CENTER_LEFT);
+        header.setStyle("-fx-cursor: hand;");
 
         final VBox card = new VBox(4, header);
-        card.setStyle("-fx-background-color: #F7F7F7; -fx-background-radius: 4;"
-                + " -fx-padding: 6;");
+        card.setStyle("-fx-background-color: " + AI_BUBBLE_BG + ";"
+                + " -fx-background-radius: 12;"
+                + " -fx-border-color: " + TOOL_BORDER_COLOR + ";"
+                + " -fx-border-radius: 12;"
+                + " -fx-padding: 10;");
+
+        final Label hint = new Label(expanded ? "收起 ▲" : "展开 ▼");
+        hint.setStyle("-fx-text-fill: " + TOOL_NAME_COLOR + "; -fx-font-size: 11px;"
+                + " -fx-padding: 4; -fx-cursor: hand;");
+
+        // 折叠按钮固定在卡片右下角（Android layout_gravity=end）
+        HBox hintRow = new HBox(hint);
+        hintRow.setAlignment(Pos.CENTER_RIGHT);
 
         final Runnable[] rebuildBody = new Runnable[1];
         rebuildBody[0] = () -> {
@@ -2187,28 +2278,36 @@ final class ChatPane extends BorderPane {
                 expandedReasoning.add(key);
             }
             rebuildBody[0].run();
-            hint.setText(expandedReasoning.contains(key) ? "收起" : "展开");
+            hint.setText(expandedReasoning.contains(key) ? "收起 ▲" : "展开 ▼");
         };
         hint.setOnMouseClicked(e -> toggle.run());
         header.setOnMouseClicked(e -> toggle.run());
 
         rebuildBody[0].run();
+
+        // 内容不足折叠行数时没有可折叠的内容，不显示按钮（Android 同规则）
+        boolean foldable = measureWrappedLines(reasoning,
+                Font.font(BODY_FAMILY, 12), REASONING_MAX_WIDTH) > COLLAPSED_REASONING_LINES;
+        if (foldable) {
+            card.getChildren().add(hintRow);
+        }
         return card;
     }
 
     /**
      * 思考卡片正文节点（Markdown）
      *
-     * 思考内容是灰色小字，与正文字号 / 上色都不同，所以这里按 reasoning 的
-     * 字号色值单独渲染一次；渲染不出任何内容时退回空 Label，卡片仍然有高度。
+     * 思考内容是灰色小字（text_secondary），与正文字号不同 —— 与 Android 的
+     * reasoningText（12sp / text_secondary）一致；渲染不出任何内容时退回空
+     * Label，卡片仍然有高度。
      */
     private static Node renderReasoningBody(String text) {
-        Node md = MarkdownRenderer.render(text, "#888888", 11);
+        Node md = MarkdownRenderer.render(text, TEXT_SECONDARY, 12);
         if (md != null) {
             return md;
         }
         Label empty = new Label("");
-        empty.setStyle("-fx-text-fill: #888888; -fx-font-size: 11px;");
+        empty.setStyle("-fx-text-fill: " + TEXT_SECONDARY + "; -fx-font-size: 12px;");
         return empty;
     }
 
@@ -2239,58 +2338,318 @@ final class ChatPane extends BorderPane {
         return truncated ? preview + " …" : preview;
     }
 
-    /** 工具调用卡片：名称 + 参数，可展开/收起 */
+    /**
+     * 工具调用卡片（Android item_tool_call + bindToolCallViewHolder）
+     *
+     * 结构：🔧 + 工具名（等宽粗体 13sp / tool_name_color）+ 展开提示，
+     * 下面是格式化后的 JSON 参数（等宽 11sp / text_secondary，底色
+     * code_block_bg = #CCCCCC）。参数不是 Markdown，绝不套 Markdown 渲染。
+     */
     private Node buildToolCallCard(ToolCallItem item) {
         final String key = collapseKey(item.stableKey());
-        final String args = item.getArguments() != null ? item.getArguments() : "";
-        final boolean expanded = expandedToolCalls.contains(key);
+        final String raw = item.getArguments() != null ? item.getArguments() : "";
+        final String args = prettyJson(raw);
+        return buildToolCard("🔧", item.getToolName(), false, args, expandedToolCalls, key,
+                item.getToolName() + "\n" + raw, item.parent);
+    }
 
-        Label name = new Label("→ " + item.getToolName());
-        name.setStyle("-fx-text-fill: #1565C0; -fx-font-weight: bold; -fx-font-size: 11px;");
+    /**
+     * 工具执行结果卡片（Android item_tool_result + bindToolResultViewHolder）
+     *
+     * role=tool 的消息是 JSON / 日志 / diff 输出，按纯文本 + 折叠显示；
+     * 之前错误地按消息气泡走 Markdown 渲染，会把 `*` `_` `#` 当语法吃掉。
+     */
+    private Node buildToolResultCard(Message message) {
+        final String key = collapseKey(messageKey(message));
+        final String toolName = message.getToolName() != null ? message.getToolName() : "";
+        final String content = message.getContent() != null ? message.getContent() : "";
+        return buildToolCard(message.hasToolError() ? "❌" : "✅", toolName,
+                message.hasToolError(), content, expandedToolResults, key,
+                content, message);
+    }
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
+    /**
+     * 工具卡片（调用 / 结果共用，Android 两个 layout 结构完全相同）
+     *
+     * 折叠规则（与 Android applyFoldState 一致）：
+     * - 折行后行数 > COLLAPSED_TOOL_LINES(1) 才显示展开提示
+     * - 折叠：只显示 1 行
+     * - 展开且行数 <= EXPANDED_TOOL_LINES(10)：高度自适应内容
+     * - 展开且行数 > 10：固定 10 行高度 + 内部滚动
+     */
+    private VBox buildToolCard(String statusIcon, String toolName, boolean errorName,
+                               String content, Set<String> expandedSet, String key,
+                               String copyText, Message parentMessage) {
+        final boolean expanded = expandedSet.contains(key);
 
-        final Label hint = new Label(args.isEmpty() ? "" : (expanded ? "收起" : "展开"));
-        hint.setStyle("-fx-text-fill: #7A7A7A; -fx-font-size: 11px; -fx-cursor: hand;");
+        Label icon = new Label(statusIcon);
+        icon.setStyle("-fx-font-size: 14px;");
 
-        HBox header = new HBox(6, name, spacer, hint);
+        Label name = new Label(errorName ? toolName + " (error)" : toolName);
+        name.setStyle("-fx-text-fill: "
+                + (errorName ? ERROR_BORDER_COLOR : TOOL_NAME_COLOR) + ";"
+                + " -fx-font-family: monospace; -fx-font-weight: bold;"
+                + " -fx-font-size: 13px;");
+
+        final Label hint = new Label(expanded ? "收起 ▲" : "展开 ▼");
+        hint.setStyle("-fx-text-fill: " + TOOL_NAME_COLOR + "; -fx-font-size: 11px;"
+                + " -fx-padding: 4; -fx-cursor: hand;");
+
+        HBox header = new HBox(4, icon, name, hint);
         header.setAlignment(Pos.CENTER_LEFT);
 
-        final Label body = new Label(expanded ? args : singleLinePreview(args));
-        body.setWrapText(true);
-        body.setStyle("-fx-font-family: monospace; -fx-font-size: 11px;"
-                + " -fx-text-fill: #333333;");
-        body.setVisible(!args.isEmpty());
-        body.setManaged(!args.isEmpty());
+        final VBox card = new VBox(4, header);
+        card.setStyle("-fx-background-color: " + AI_BUBBLE_BG + ";"
+                + " -fx-background-radius: 16; -fx-padding: 10;");
+        card.setMaxWidth(Region.USE_PREF_SIZE);
 
-        if (!args.isEmpty()) {
+        // 右键菜单：复制 / 删除（对应 Android 长按弹窗，工具卡片没有"选择文本"）
+        // 复制文本用调用方传进来的那一份：工具调用卡片是「工具名 + 原始参数」，
+        // 它没有自己的 Message（可见项是从 assistant 的 tool_calls 拆出来的）
+        card.setOnContextMenuRequested(e -> {
+            ContextMenu menu = buildMessageMenu(parentMessage, copyText);
+            menu.show(card, e.getScreenX(), e.getScreenY());
+        });
+
+        final Font monoFont = Font.font(MONO_FAMILY, 11);
+        final int lineCount = measureWrappedLines(content, monoFont, TOOL_CONTENT_MAX_WIDTH);
+        final boolean foldable = lineCount > COLLAPSED_TOOL_LINES;
+        hint.setVisible(foldable);
+        hint.setManaged(foldable);
+
+        final Runnable rebuildBody = () -> rebuildToolBody(card, content, monoFont, lineCount,
+                expandedSet.contains(key));
+
+        if (foldable) {
             Runnable toggle = () -> {
-                if (expandedToolCalls.contains(key)) {
-                    expandedToolCalls.remove(key);
+                if (expandedSet.contains(key)) {
+                    expandedSet.remove(key);
                 } else {
-                    expandedToolCalls.add(key);
+                    expandedSet.add(key);
                 }
-                boolean nowExpanded = expandedToolCalls.contains(key);
-                body.setText(nowExpanded ? args : singleLinePreview(args));
-                hint.setText(nowExpanded ? "收起" : "展开");
+                hint.setText(expandedSet.contains(key) ? "收起 ▲" : "展开 ▼");
+                rebuildToolBody(card, content, monoFont, lineCount, expandedSet.contains(key));
             };
             hint.setOnMouseClicked(e -> toggle.run());
             header.setOnMouseClicked(e -> toggle.run());
         }
 
-        VBox card = new VBox(4, header, body);
-        card.setStyle("-fx-background-color: #EFEFEF; -fx-background-radius: 4;"
-                + " -fx-padding: 6;");
+        rebuildBody.run();
         return card;
     }
 
-    private static String singleLinePreview(String text) {
+    /**
+     * 重建工具卡片正文（折叠 / 展开 / 展开后超高滚动）
+     *
+     * Body 固定是 index 1（header 在 0），所以切换折叠状态不需要重建整张卡片 ——
+     * 卡片的点击回调（闭包里的 expandedSet 状态）因此不会失效。
+     */
+    private void rebuildToolBody(VBox card, String content, Font monoFont, int lineCount,
+                                 boolean expanded) {
+        Node body;
+        if (content.isEmpty()) {
+            body = null;
+        } else if (!expanded && lineCount > COLLAPSED_TOOL_LINES) {
+            // 折叠：只留第一行（Android 固定 1 行高度，隐藏溢出）
+            body = toolTextNode(firstVisualLine(content, monoFont, TOOL_CONTENT_MAX_WIDTH));
+        } else if (expanded && lineCount > EXPANDED_TOOL_LINES) {
+            // 展开但超高：固定 10 行高度 + 内部滚动（等价 Android 的
+            // ToolContentScrollView 固定高度 + 允许内部滚动）
+            Label label = toolTextNode(content);
+            ScrollPane scroll = new ScrollPane(label);
+            scroll.setFitToWidth(true);
+            scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+            scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+            scroll.setPrefViewportHeight(EXPANDED_TOOL_LINES * TOOL_LINE_HEIGHT);
+            scroll.setMaxHeight(EXPANDED_TOOL_LINES * TOOL_LINE_HEIGHT);
+            scroll.setStyle("-fx-background-color: " + TOOL_CONTENT_BG + ";"
+                    + " -fx-background: " + TOOL_CONTENT_BG + ";"
+                    + " -fx-background-radius: 4; -fx-padding: 0;");
+            body = scroll;
+        } else {
+            body = toolTextNode(content);
+        }
+
+        if (card.getChildren().size() > 1) {
+            if (body == null) {
+                card.getChildren().remove(1);
+            } else {
+                card.getChildren().set(1, body);
+            }
+        } else if (body != null) {
+            card.getChildren().add(body);
+        }
+    }
+
+    /** 工具卡片正文 Label：等宽 11sp / text_secondary，底色 code_block_bg */
+    private static Label toolTextNode(String text) {
+        Label label = new Label(text);
+        label.setWrapText(true);
+        label.setMaxWidth(TOOL_CONTENT_MAX_WIDTH);
+        label.setStyle("-fx-font-family: " + MONO_FAMILY + "; -fx-font-size: 11px;"
+                + " -fx-text-fill: " + TEXT_SECONDARY + ";"
+                + " -fx-background-color: " + TOOL_CONTENT_BG + ";"
+                + " -fx-background-radius: 2;"
+                + " -fx-padding: 3 6 3 6;");
+        return label;
+    }
+
+    /**
+     * 折叠态的首行：按宽度上限截断第一条非空行，超出时补省略号
+     * （Android 折叠态是固定 1 行高度，这里等价于只画第一行的可见部分）
+     */
+    private static String firstVisualLine(String text, Font font, double maxWidth) {
         if (text == null || text.isEmpty()) {
             return "";
         }
-        String oneLine = text.replace('\n', ' ').replace('\r', ' ');
-        return oneLine.length() > 72 ? oneLine.substring(0, 72) + " …" : oneLine;
+        String first = null;
+        for (String line : text.split("\n", -1)) {
+            if (!line.trim().isEmpty()) {
+                first = line.replace("\r", "");
+                break;
+            }
+        }
+        if (first == null) {
+            first = text.replace("\r", "").split("\n", -1)[0];
+        }
+        if (measureTextWidth(first, font) <= maxWidth) {
+            return first;
+        }
+        // 二分找能放下的最长前缀（O(n log n)，只在折叠态算一次）
+        int lo = 0;
+        int hi = first.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) / 2;
+            if (measureTextWidth(first.substring(0, mid), font) <= maxWidth) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return first.substring(0, Math.max(0, lo)) + " …";
+    }
+
+    /** 单行文本在给定字体下的像素宽度 */
+    private static double measureTextWidth(String text, Font font) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        javafx.scene.text.Text probe = new javafx.scene.text.Text(text);
+        probe.setFont(font);
+        return probe.getLayoutBounds().getWidth();
+    }
+
+    /**
+     * 折行后的可视行数（等价 Android measureVisualLineCount）
+     *
+     * 桌面端 Label 没有 getLineCount()，所以按「每条显式换行按宽度上限
+     * 贪心折行」估算：一行能放几个字 = ceil(行宽 / 宽度上限)。
+     */
+    private static int measureWrappedLines(String text, Font font, double maxWidth) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        double limit = maxWidth > 0 ? maxWidth : 400;
+        int lines = 0;
+        for (String raw : text.split("\n", -1)) {
+            String line = raw.replace("\r", "");
+            if (line.isEmpty()) {
+                lines++;
+                continue;
+            }
+            double width = measureTextWidth(line, font);
+            lines += (int) Math.max(1, Math.ceil(width / limit));
+        }
+        return Math.max(1, lines);
+    }
+
+    /**
+     * 参数 JSON 美化（与 Android formatJson 同一行为）
+     *
+     * 工具参数多数是 JSON 字符串，直接显示是一行挤在一起的原文；
+     * 解析失败（有些工具的 arguments 是纯文本）时原样返回，绝不抛异常。
+     */
+    private static String prettyJson(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.charAt(0) != '{') {
+            return raw;
+        }
+        try {
+            return formatJson(new org.json.JSONObject(trimmed), 0);
+        } catch (Exception e) {
+            return raw;
+        }
+    }
+
+    private static String formatJson(org.json.JSONObject json, int indent) {
+        StringBuilder sb = new StringBuilder();
+        String pad = indent(indent);
+        sb.append("{\n");
+        java.util.Iterator<String> keys = json.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            sb.append(pad).append("  ").append(key).append(": ");
+            Object value;
+            try {
+                value = json.get(key);
+            } catch (Exception e) {
+                sb.append("?");
+                value = null;
+            }
+            if (value instanceof org.json.JSONObject) {
+                sb.append(formatJson((org.json.JSONObject) value, indent + 1));
+            } else if (value instanceof org.json.JSONArray) {
+                sb.append(formatJsonArray((org.json.JSONArray) value, indent + 1));
+            } else if (value instanceof String) {
+                sb.append("\"").append(value).append("\"");
+            } else if (value != null) {
+                sb.append(value);
+            }
+            if (keys.hasNext()) {
+                sb.append(",");
+            }
+            sb.append("\n");
+        }
+        sb.append(pad).append("}");
+        return sb.toString();
+    }
+
+    private static String formatJsonArray(org.json.JSONArray array, int indent) {
+        StringBuilder sb = new StringBuilder();
+        String pad = indent(indent);
+        sb.append("[\n");
+        for (int i = 0; i < array.length(); i++) {
+            sb.append(pad).append("  ");
+            try {
+                Object item = array.get(i);
+                if (item instanceof org.json.JSONObject) {
+                    sb.append(formatJson((org.json.JSONObject) item, indent + 1));
+                } else if (item instanceof org.json.JSONArray) {
+                    sb.append(formatJsonArray((org.json.JSONArray) item, indent + 1));
+                } else {
+                    sb.append(item);
+                }
+            } catch (Exception e) {
+                sb.append("?");
+            }
+            if (i < array.length() - 1) {
+                sb.append(",");
+            }
+            sb.append("\n");
+        }
+        sb.append(pad).append("]");
+        return sb.toString();
+    }
+
+    private static String indent(int level) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < level; i++) {
+            sb.append("  ");
+        }
+        return sb.toString();
     }
 
     /** 每轮 token 用量徽章：↑输入 ↓输出 ⚡命中率（与 Android formatUsageBadge 一致） */
@@ -2323,88 +2682,103 @@ final class ChatPane extends BorderPane {
         return sb.toString();
     }
 
-    private VBox buildBubble(Message msg) {
-        VBox box = new VBox(4);
-
-        String header;
-        if (msg.isNotice()) {
-            header = "提示";
-        } else if (msg.isError()) {
-            header = "错误";
-        } else if (msg.isUser()) {
-            header = "我";
-        } else if (msg.isToolMessage()) {
-            header = "工具 " + (msg.getToolName() != null ? msg.getToolName() : "");
-        } else {
-            header = "AI";
+    /**
+     * 消息气泡（与 Android MessageAdapter#bindMessageViewHolder 同一套规则）
+     *
+     *   user      -> 蓝底白字，右对齐（user_message_bg + 16dp 圆角 + 12dp 内边距）
+     *   assistant -> 灰底黑字，左对齐（ai_message_bg），带 images 时图片在下方
+     *   error     -> 居中，error_bg + 1dp error 描边，正文取 message.getError()
+     *   notice    -> 居中，notice_bg + 1dp text_hint 描边，正文取 message.getNotice()
+     *
+     * 正文是 Markdown（AI 与用户各用一套调色板），错误 / 提示是系统文本，
+     * 按纯文本渲染。纯图片消息（content 为空 + images 非空）不画空气泡。
+     * 工具执行结果（role=tool）不在这里 —— 由 buildToolResultCard 单独渲染。
+     */
+    private Node buildBubble(Message msg) {
+        if (msg.isError() || msg.isNotice()) {
+            return buildSystemBubble(msg);
         }
 
-        Label headerLabel = new Label(header);
-        headerLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #666666;");
+        final boolean isUser = msg.isUser();
+        final String content = msg.getContent();
 
-        HBox head = new HBox(8, headerLabel);
-        head.setAlignment(Pos.CENTER_LEFT);
-
-        // 复制：正文为空（纯图片 / 纯工具轮次）时按钮置灰但仍在原地，行高不跳
-        Button copy = new Button("复制");
-        copy.setStyle("-fx-background-color: transparent; -fx-text-fill: #999999;"
-                + " -fx-font-size: 10px; -fx-padding: 0 4 0 4;");
-        copy.setTooltip(new Tooltip("复制这条消息"));
-        copy.setDisable(msg.getContent() == null || msg.getContent().isEmpty());
-        copy.setOnAction(e -> copyToClipboard(msg.getContent()));
-        head.getChildren().add(copy);
-        box.getChildren().add(head);
-
-        // 右键菜单：复制 / 删除（与 Android 的长按菜单同一组动作）
-        box.setOnContextMenuRequested(e -> {
-            ContextMenu menu = buildMessageMenu(msg);
-            menu.show(box, e.getScreenX(), e.getScreenY());
-        });
-
-        // 气泡图片：缩略图 + 文件名标签（失败时只剩标签，绝不空白）
-        if (msg.hasImages()) {
-            box.getChildren().add(buildImagesRow(msg));
-        }
+        // 气泡本体：背景 + 16dp 圆角 + 12dp 内边距（Android 两个气泡 drawable）
+        VBox bubble = new VBox(4);
+        bubble.setStyle("-fx-background-color: "
+                + (isUser ? USER_BUBBLE_BG : AI_BUBBLE_BG) + ";"
+                + " -fx-background-radius: 16;"
+                + " -fx-padding: 12;");
+        bubble.setMaxWidth(BUBBLE_MAX_WIDTH);
 
         // 正文：纯图片消息 content 为空时不画空气泡
-        //
-        // 错误 / 提示是「我们自己拼的系统文本」，按纯文本渲染（与 Android 端
-        // MessageAdapter#bindMessageViewHolder 同一条分支）；用户与 AI 的正文
-        // 都按 Markdown 渲染，两端呈现一致。
-        String content = msg.getContent();
-        if (content != null && !content.isEmpty()) {
-            if (msg.isError() || msg.isNotice()) {
-                Label body = new Label(content);
-                body.setWrapText(true);
-                if (msg.isError()) {
-                    body.setStyle("-fx-text-fill: " + ERROR_TEXT_COLOR + ";");
-                }
-                box.getChildren().add(body);
-            } else {
-                Node body = MarkdownRenderer.render(content, BODY_TEXT_COLOR, BODY_FONT_SIZE);
-                if (body != null) {
-                    box.getChildren().add(body);
-                }
+        if (content != null && !content.trim().isEmpty()) {
+            Node body = MarkdownRenderer.render(content,
+                    isUser ? USER_TEXT_COLOR : AI_TEXT_COLOR, BODY_FONT_SIZE, isUser);
+            if (body != null) {
+                bubble.getChildren().add(body);
             }
         }
 
-        // 没有 tool_calls 的消息：用量徽章直接跟在气泡里
+        // 气泡图片：缩略图 + 文件名标签（失败时只剩标签，绝不空白）
+        if (msg.hasImages()) {
+            bubble.getChildren().add(buildImagesRow(msg));
+        }
+
+        HBox row = new HBox(bubble);
+        row.setAlignment(isUser ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
+
+        // 右键菜单：复制 / 删除（对应 Android 长按弹窗的同一组动作）
+        row.setOnContextMenuRequested(e -> {
+            ContextMenu menu = buildMessageMenu(msg);
+            menu.show(row, e.getScreenX(), e.getScreenY());
+        });
+
+        // 没有 tool_calls 的消息：用量徽标直接跟在气泡下面
         // （带 tool_calls 的轮次由 RoundUsageItem 单独渲染，避免重复）
-        if (!msg.hasToolCalls() && msg.getUsage() != null && msg.getUsage().hasUsage()) {
+        if (!isUser && !msg.hasToolCalls()
+                && msg.getUsage() != null && msg.getUsage().hasUsage()) {
             Label usage = new Label(formatUsageBadge(msg.getUsage()));
-            usage.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;"
-                    + " -fx-background-color: #F3F3F3; -fx-background-radius: 3;"
-                    + " -fx-padding: 1 5 1 5;");
-            box.getChildren().add(usage);
+            usage.setStyle("-fx-text-fill: " + TEXT_SECONDARY + "; -fx-font-size: 10px;");
+            VBox.setMargin(usage, new Insets(2, 0, 0, 12));
+            VBox wrap = new VBox(row, usage);
+            return wrap;
         }
 
-        if (msg.isStreaming() && !msg.isStreamSettled()) {
-            Label thinking = new Label("生成中…");
-            thinking.setStyle("-fx-text-fill: #999999;");
-            box.getChildren().add(thinking);
+        return row;
+    }
+
+    /**
+     * 错误 / 提示气泡：居中系统文本（Android item_message_error / _notice）
+     *
+     * 正文取 message.getError() / getNotice() —— 不是 getContent()：
+     * 错误消息的 content 是空字符串，取错字段会渲染出一个空气泡。
+     */
+    private Node buildSystemBubble(Message msg) {
+        final boolean error = msg.isError();
+        String text = error ? msg.getError() : msg.getNotice();
+        if (text == null || text.isEmpty()) {
+            text = msg.getContent();
         }
 
-        return box;
+        Label body = new Label(text == null ? "" : text);
+        body.setWrapText(true);
+        body.setMaxWidth(SYSTEM_BUBBLE_MAX_WIDTH);
+        body.setStyle("-fx-font-size: " + (int) BODY_FONT_SIZE + "px;"
+                + " -fx-text-fill: " + (error ? ERROR_TEXT_COLOR : NOTICE_TEXT_COLOR) + ";"
+                + " -fx-background-color: " + (error ? ERROR_BG_COLOR : NOTICE_BG_COLOR) + ";"
+                + " -fx-background-radius: 12;"
+                + " -fx-border-color: "
+                + (error ? ERROR_BORDER_COLOR : NOTICE_BORDER_COLOR) + ";"
+                + " -fx-border-radius: 12;"
+                + " -fx-padding: 10;");
+
+        HBox row = new HBox(body);
+        row.setAlignment(Pos.CENTER);
+        row.setOnContextMenuRequested(e -> {
+            ContextMenu menu = buildMessageMenu(msg);
+            menu.show(row, e.getScreenX(), e.getScreenY());
+        });
+        return row;
     }
 
     /**
@@ -2412,14 +2786,24 @@ final class ChatPane extends BorderPane {
      *
      * ImageView 一开始不可见，只有解码成功才换成它；任何失败（404 / 403 / 网络）
      * 都保持文件名标签，气泡永远不是空框。
+     *
+     * 标签配色跟随气泡（Android image_ref_user_bg / image_ref_bot_bg）：
+     * 用户蓝底用半透明白，AI 灰底用半透明黑。
      */
     private Node buildImagesRow(Message msg) {
+        final boolean isUser = msg.isUser();
         FlowPane row = new FlowPane(6, 6);
         for (final ImageRef ref : msg.getImages()) {
             final Label chip = new Label(ref.getFileName());
-            chip.setStyle("-fx-text-fill: #666666; -fx-font-size: 10px;"
-                    + " -fx-background-color: #EFEFEF; -fx-background-radius: 3;"
-                    + " -fx-padding: 1 5 1 5;");
+            chip.setStyle("-fx-font-size: 11px;"
+                    + " -fx-text-fill: " + (isUser ? USER_TEXT_COLOR : AI_TEXT_COLOR) + ";"
+                    + " -fx-background-color: "
+                    + (isUser ? "rgba(255,255,255,0.20)" : "rgba(0,0,0,0.13)") + ";"
+                    + " -fx-background-radius: 8;"
+                    + " -fx-border-color: "
+                    + (isUser ? "rgba(255,255,255,0.40)" : "rgba(0,0,0,0.20)") + ";"
+                    + " -fx-border-radius: 8;"
+                    + " -fx-padding: 4 8 4 8;");
             chip.setTooltip(new Tooltip(ref.getPath() != null ? ref.getPath() : ""));
 
             final ImageView view = new ImageView();

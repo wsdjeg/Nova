@@ -1433,6 +1433,68 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `app/build.gradle#versionName` on release; the desktop module has no resource
   filtering on purpose.
 
+### Desktop Message Rendering (`ChatPane` mirrors `MessageAdapter`)
+
+Desktop message rendering is a **1:1 transcription of Android's `MessageAdapter`**,
+not an independent design. Each visible item kind has one builder whose colors /
+sizes / fonts / fold rules are copied from the matching `item_*.xml` + `colors.xml`
+entry:
+
+| Visible item | Builder | Android counterpart |
+|---|---|---|
+| `TimeSeparatorItem` | `buildTimeSeparator` | `item_time_separator` (11sp / `time_text` `#999999`) |
+| `ReasoningItem` | `buildReasoningCard` | `item_reasoning` + `bindReasoningViewHolder` |
+| `ToolCallItem` | `buildToolCallCard` | `item_tool_call` + `bindToolCallViewHolder` |
+| `Message` (role=tool) | `buildToolResultCard` | `item_tool_result` + `bindToolResultViewHolder` |
+| `Message` (user / bot) | `buildBubble` | `item_message_user` / `item_message_bot` |
+| `Message` (error / notice) | `buildSystemBubble` | `item_message_error` / `item_message_notice` |
+| `RoundUsageItem` | `buildUsageBadge` | `item_round_usage` |
+
+Rules to keep when touching this code path:
+
+- **Tool results (`role=tool`) never go through `MarkdownRenderer`.** They are
+  JSON / logs / diffs: the card renders them as **monospace plain text** with
+  `#CCCCCC` (`code_block_bg`) background and a 1-line fold. Running them through
+  the Markdown path (the pre-fix behaviour) ate `*` `_` `#` `` ` `` as markup.
+  Same for tool **arguments** (`ToolCallItem`), which get `prettyJson` first
+  (Android `formatJson`), falling back to the raw string on parse failure.
+- **Both fold sets exist**: `expandedToolCalls` (arguments) and
+  `expandedToolResults` (role=tool messages), keyed like Android's stable keys.
+  The tool-result fold state must be part of `messageSignature()`, otherwise
+  clicking 展开 hands back the cached collapsed node.
+- Tool card fold geometry matches Android `applyFoldState`: `> 1` wrapped line
+  makes it foldable, collapsed = first visual line only, expanded and
+  `<= 10` lines = auto height, expanded and `> 10` lines = fixed
+  10-line viewport with an internal `ScrollPane`. `measureWrappedLines` is the
+  desktop stand-in for `measureVisualLineCount` (JavaFX `Label` has no
+  `getLineCount()`), so it estimates wrapping from the measured text width.
+- **Bubbles look like Android's**: user = `#2196F3` fill + white text, right
+  aligned; assistant = `#E0E0E0` fill + black text, left aligned; both 16dp
+  radius / 12dp padding, `MarkdownRenderer` with `accent = isUser` so code
+  blocks / borders / links switch to the light-ink palette on the blue bubble.
+  There is **no 「我 / AI」 header row and no per-bubble copy button** - copy /
+  delete live in the context menu (`buildMessageMenu`), like Android's long-press
+  popup.
+- **Error / notice bubbles read `getError()` / `getNotice()`, never
+  `getContent()`** - an error message's `content` is `""`, so the old code drew
+  an empty bubble. They are centered, `error_bg` `#FFEBEE` + `#F44336` border /
+  `notice_bg` `#F5F5F5` + `#9E9E9E` border.
+- `buildMessageMenu(msg, copyOverride)` exists so tool-call cards (which have no
+  `Message` of their own - they are split out of the assistant's `tool_calls`)
+  can still copy `name + "\n" + rawArguments`.
+- Reasoning card colors/copy match Android: `#E0E0E0` card + 1dp `#BDBDBD`
+  border + 12dp radius, title `🧠 思考过程` / `🧠 思考中…` at 12sp
+  `text_secondary`, body Markdown at 12sp `text_secondary`, `展开 ▼` /
+  `收起 ▲` hint in `tool_name_color` pinned bottom-right and hidden when the
+  text does not exceed the 2-line fold.
+- A pure-image message (blank `content` + `images`) draws no bubble body; the
+  image chips follow the bubble palette (`image_ref_user_bg` = translucent
+  white on blue, `image_ref_bot_bg` = translucent black on grey).
+- Colors are constants in `ChatPane` (`USER_BUBBLE_BG`, `AI_BUBBLE_BG`,
+  `ERROR_*`, `NOTICE_*`, `TOOL_*`, `TEXT_SECONDARY` ...) copied from
+  `colors.xml`, because the desktop module has no resource step; keep them in
+  sync by name, not by eye.
+
 ### Desktop Markdown Rendering (`MarkdownRenderer`)
 
 The desktop module has **no Markwon and no resource step**, so message bodies and
@@ -1443,9 +1505,10 @@ Android uses - see "Code Block Syntax Highlight" above), so both ends highlight
 code identically.
 
 ```
-ChatPane#buildBubble            ─► MarkdownRenderer#render(content, BODY_TEXT_COLOR, 14)
-ChatPane#buildReasoningCard     ─► MarkdownRenderer#render(text, "#888888", 11)
+ChatPane#buildBubble            ─► MarkdownRenderer#render(content, USER_TEXT_COLOR|AI_TEXT_COLOR, 14, isUser)
+ChatPane#buildReasoningCard     ─► MarkdownRenderer#render(text, TEXT_SECONDARY, 12)
         error / notice bubble   ─► plain Label (system text, never Markdown)
+        tool call / tool result ─► plain monospace Label (never Markdown)
 ```
 
 Blocks supported: headings / fenced code blocks (highlighted via
@@ -1474,10 +1537,16 @@ Rules to keep when touching this code path:
   visible; callers skip adding a node (a pure-image / empty-assistant bubble
   stays bubble-less). `renderReasoningBody` still falls back to an empty `Label`
   so the reasoning card keeps its height.
-- Reasoning text is rendered with the AI message's renderer at the reasoning font
-  size / gray ink, matching Android's "same Markwon instance for reasoning".
-- Colors are constants in the class (`BODY_TEXT_COLOR`, `ERROR_TEXT_COLOR`,
-  `CODE_BG` ...); the desktop module has no `colors.xml` to read.
+- **The `accent` flag is the user-bubble palette** (Android's second Markwon
+  instance, `userMarkwon`): `true` swaps code-block background to
+  `user_code_block_bg` `#1976D2`, borders / rules / list markers to light inks
+  and drops syntax highlighting (white monospace ink instead) — the dark
+  `syntax_*` inks are unreadable on the blue bubble. It is a **style** flag, not
+  a business flag; never branch on `Message` fields inside the renderer.
+- Reasoning text is rendered with the AI-side palette at 12sp /
+  `TEXT_SECONDARY`, matching Android's "same Markwon instance for reasoning".
+- Colors are constants in the class (`CODE_BG`, `CODE_BORDER`, `RULE_COLOR`,
+  `CODE_*_ACCENT` ...); the desktop module has no `colors.xml` to read.
 
 ### Desktop Session Switch Caching (`ChatPane`)
 
