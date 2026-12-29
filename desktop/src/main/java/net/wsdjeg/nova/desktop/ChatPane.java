@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -1797,7 +1798,7 @@ final class ChatPane extends BorderPane {
         // 后整份重建，流式期间每 80ms 就要重建整个会话的控件树。
         Map<String, Node> oldNodes = new HashMap<>();
         Map<String, String> oldSignatures = new HashMap<>();
-        List<Node> children = messagesBox.getChildren();
+        ObservableList<Node> children = messagesBox.getChildren();
         for (int i = 0; i < renderedKeys.size() && i < children.size(); i++) {
             oldNodes.put(renderedKeys.get(i), children.get(i));
             oldSignatures.put(renderedKeys.get(i), renderedSignatures.get(i));
