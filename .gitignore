@@ -23,3 +23,7 @@ markwon_theme_full.txt
 
 # Uploads (temporary files)
 uploads/
+
+# Local task runner config (editor plugin, not part of project)
+.tasks.toml
+
