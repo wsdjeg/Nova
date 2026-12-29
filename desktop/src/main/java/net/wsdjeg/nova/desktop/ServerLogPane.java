@@ -1,7 +1,10 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -51,14 +54,21 @@ final class ServerLogPane extends BorderPane {
     /** 自动刷新间隔（与 Android 端一致：3 秒） */
     private static final long AUTO_REFRESH_MS = 3000L;
 
-    /** 级别过滤器：null = 全部 */
-    private static final String[] LEVEL_LABELS = {"全部", "error", "warn", "info", "debug"};
-
     private final DesktopApp app;
 
+    /**
+     * 级别下拉框的展示文案（下标 0 = 全部，其余是**协议值** error/warn/info/debug）
+     *
+     * 只有第 0 项是给人看的字，要翻译；后面四项是发给服务端 ?level= 的取值，
+     * 绝不能进文案表。判「是否全部」也只用下标 0，不去比字符串。
+     */
+    private final String[] levelLabels = {
+            t("全部"), "error", "warn", "info", "debug"
+    };
+
     private final ComboBox<String> levelBox = new ComboBox<>();
-    private final Button refreshButton = new Button("刷新");
-    private final Button clearButton = new Button("清空日志");
+    private final Button refreshButton = new Button(t("刷新"));
+    private final Button clearButton = new Button(t("清空日志"));
     private final Label statsLabel = new Label();
     private final ListView<String> list = new ListView<>();
 
@@ -79,11 +89,11 @@ final class ServerLogPane extends BorderPane {
         this.app = app;
         setPadding(new Insets(8));
 
-        levelBox.getItems().setAll(LEVEL_LABELS);
+        levelBox.getItems().setAll(levelLabels);
         levelBox.getSelectionModel().select(0);
         levelBox.setOnAction(e -> {
             String selected = levelBox.getValue();
-            String next = LEVEL_LABELS[0].equals(selected) ? null : selected;
+            String next = levelLabels[0].equals(selected) ? null : selected;
             if (next == null ? levelFilter == null : next.equals(levelFilter)) {
                 return;
             }
@@ -97,7 +107,7 @@ final class ServerLogPane extends BorderPane {
 
         statsLabel.setStyle("-fx-text-fill: #666666;");
 
-        HBox top = new HBox(8, new Label("级别"), levelBox, refreshButton, clearButton, statsLabel);
+        HBox top = new HBox(8, new Label(t("级别")), levelBox, refreshButton, clearButton, statsLabel);
         top.setAlignment(Pos.CENTER_LEFT);
         top.setPadding(new Insets(0, 0, 6, 0));
         setTop(top);
@@ -174,7 +184,7 @@ final class ServerLogPane extends BorderPane {
             apiClient = app.apiClient();
         }
         if (apiClient == null) {
-            statsLabel.setText("未配置账号（服务器地址 + API Key）");
+            statsLabel.setText(t("未配置账号（服务器地址 + API Key）"));
             return;
         }
         if (loading) {
@@ -183,7 +193,7 @@ final class ServerLogPane extends BorderPane {
         loading = true;
         final int seq = requestSeq;
         if (!silent) {
-            statsLabel.setText("加载中…");
+            statsLabel.setText(t("加载中…"));
         }
         // 游标可用且已对齐时只取新增行；首次加载 / 旧版服务端退化为全量
         final int after = cursorSupported ? logCursor : -1;
@@ -196,7 +206,7 @@ final class ServerLogPane extends BorderPane {
                 }
                 loading = false;
                 applyPage(page);
-                statsLabel.setText("共 " + lines.size() + " 行");
+                statsLabel.setText(t("共 {0} 行", lines.size()));
             }
 
             @Override
@@ -205,7 +215,7 @@ final class ServerLogPane extends BorderPane {
                     return;
                 }
                 loading = false;
-                statsLabel.setText("读取日志失败：" + error);
+                statsLabel.setText(t("读取日志失败：{0}", error));
             }
         });
     }
@@ -309,13 +319,13 @@ final class ServerLogPane extends BorderPane {
             return;
         }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                "清空服务端的运行时日志缓冲区？", ButtonType.OK, ButtonType.CANCEL);
-        alert.setTitle("清空服务端日志");
+                t("清空服务端的运行时日志缓冲区？"), ButtonType.OK, ButtonType.CANCEL);
+        alert.setTitle(t("清空服务端日志"));
         alert.setHeaderText(null);
         if (app.mainWindow() != null) {
             alert.initOwner(app.mainWindow());
         }
-        java.util.Optional<ButtonType> result = alert.showAndWait();
+        Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
             clearLogs();
         }
@@ -332,12 +342,12 @@ final class ServerLogPane extends BorderPane {
                 list.getItems().clear();
                 logCursor = -1;
                 requestFullReload(true);
-                statsLabel.setText("日志已清空");
+                statsLabel.setText(t("日志已清空"));
             }
 
             @Override
             public void onError(String error) {
-                statsLabel.setText("清空失败：" + error);
+                statsLabel.setText(t("清空失败：{0}", error));
             }
         });
     }
@@ -353,13 +363,13 @@ final class ServerLogPane extends BorderPane {
         area.setStyle("-fx-font-family: monospace; -fx-font-size: 11px;");
 
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        alert.setTitle("日志详情");
+        alert.setTitle(t("日志详情"));
         alert.setHeaderText(null);
         alert.getDialogPane().setContent(area);
         if (app.mainWindow() != null) {
             alert.initOwner(app.mainWindow());
         }
-        ButtonType copy = new ButtonType("复制");
+        ButtonType copy = new ButtonType(t("复制"));
         alert.getButtonTypes().setAll(copy, ButtonType.CLOSE);
         alert.showAndWait().ifPresent(btn -> {
             if (btn == copy) {
@@ -375,7 +385,7 @@ final class ServerLogPane extends BorderPane {
         ClipboardContent content = new ClipboardContent();
         content.putString(text);
         Clipboard.getSystemClipboard().setContent(content);
-        statsLabel.setText("已复制到剪贴板");
+        statsLabel.setText(t("已复制到剪贴板"));
     }
 
     /** 一行日志：等宽字体，过长时尾部省略（双击看全文） */

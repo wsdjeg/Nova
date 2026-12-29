@@ -240,6 +240,18 @@ final class DesktopStrings {
                 "Clear all usage statistics on the server (total / hourly / daily will all be wiped)?");
         EN.put("用量统计已清空", "Usage statistics cleared");
         EN.put("清空失败：{0}", "Clear failed: {0}");
+
+        // ── 服务端日志（ServerLogPane）────────────────────────
+        EN.put("级别", "Level");
+        EN.put("清空日志", "Clear logs");
+        EN.put("加载中…", "Loading…");
+        EN.put("共 {0} 行", "{0} lines");
+        EN.put("读取日志失败：{0}", "Failed to read logs: {0}");
+        EN.put("清空服务端日志", "Clear server logs");
+        EN.put("清空服务端的运行时日志缓冲区？",
+                "Clear the server's runtime log buffer?");
+        EN.put("日志已清空", "Logs cleared");
+        EN.put("日志详情", "Log detail");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */
