@@ -118,6 +118,9 @@ final class ChatPane extends BorderPane {
     private static final String ERROR_BORDER_COLOR = "#F44336";
     private static final String ERROR_TEXT_COLOR = "#D32F2F";
 
+    /** 成功色（colors.xml 的 success）：工具执行成功图标的填充色 */
+    private static final String SUCCESS_COLOR = "#4CAF50";
+
     /** 提示气泡（notice_bg / text_hint / notice_text_color） */
     private static final String NOTICE_BG_COLOR = "#F5F5F5";
     private static final String NOTICE_BORDER_COLOR = "#9E9E9E";
@@ -194,6 +197,8 @@ final class ChatPane extends BorderPane {
     private final Label tvSessionPath = new Label();
     private final HBox llSessionUsage = new HBox(8);
     private final Label tvSessionUsageTokens = new Label();
+    /** 缓存命中率：⚡ 图标 + 百分比（图标是 SVG，JavaFX 没有彩色 emoji 字体） */
+    private final HBox hbSessionCacheHit = new HBox(2);
     private final Label tvSessionCacheHit = new Label();
 
     /** 详情块是否展开（not persisted：默认折叠就是设计） */
@@ -491,7 +496,11 @@ final class ChatPane extends BorderPane {
 
         tvSessionUsageTokens.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
         tvSessionCacheHit.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
-        llSessionUsage.getChildren().addAll(tvSessionUsageTokens, tvSessionCacheHit);
+        hbSessionCacheHit.setAlignment(Pos.CENTER_LEFT);
+        hbSessionCacheHit.getChildren().addAll(
+                NovaIcons.of(NovaIcons.BOLT, 10, NovaIcons.CACHE_BOLT_COLOR),
+                tvSessionCacheHit);
+        llSessionUsage.getChildren().addAll(tvSessionUsageTokens, hbSessionCacheHit);
         llSessionUsage.setAlignment(Pos.CENTER_LEFT);
 
         llSessionDetail.getChildren().addAll(llSessionMeta, tvSessionPath, llSessionUsage);
@@ -500,8 +509,8 @@ final class ChatPane extends BorderPane {
         hide(llSessionDetail);
         hide(llSessionUsage);
         // 折叠态默认：0% 的缓存命中用 INVISIBLE 而不是 GONE，
-        // 这样 token 位数变化时 ⚡ 那一列不会左右跳
-        tvSessionCacheHit.setVisible(false);
+        // 这样 token 位数变化时闪电那一列不会左右跳
+        hbSessionCacheHit.setVisible(false);
 
         // 标题行在最上方（最重要的信息），详情块紧随其后，动作栏单独一行放在最后。
         // 动作栏绝不塞进标题行 —— 标题行只承载标题。
@@ -628,8 +637,8 @@ final class ChatPane extends BorderPane {
             llSessionUsage.setManaged(true);
             tvSessionUsageTokens.setText(Session.formatTokens(s.getUsageTotalTokens()) + " tok");
             int hit = s.getUsageCacheHitPercent();
-            tvSessionCacheHit.setText("⚡ " + hit + "%");
-            tvSessionCacheHit.setVisible(hit > 0);
+            tvSessionCacheHit.setText(hit + "%");
+            hbSessionCacheHit.setVisible(hit > 0);
         }
     }
 
@@ -1055,9 +1064,8 @@ final class ChatPane extends BorderPane {
             Label name = new Label(ref.getFileName());
             name.setStyle("-fx-text-fill: #333333; -fx-font-size: 11px;");
 
-            Button remove = new Button("×");
-            remove.setStyle("-fx-background-color: transparent; -fx-padding: 0 4 0 4;");
-            remove.setTooltip(new Tooltip(t("移除这张图片")));
+            Button remove = NovaIcons.button(NovaIcons.CLOSE, 12, "#666666",
+                    t("移除这张图片"));
             remove.setOnAction(e -> {
                 pendingImages.remove(ref);
                 renderAttachments();
@@ -2137,7 +2145,7 @@ final class ChatPane extends BorderPane {
         }
         if (item instanceof RoundUsageItem) {
             MessageUsage usage = ((RoundUsageItem) item).getUsage();
-            return usage == null ? "-" : formatUsageBadge(usage);
+            return usage == null ? "-" : usageSignature(usage);
         }
         if (item instanceof Message) {
             return messageSignature((Message) item);
@@ -2167,7 +2175,7 @@ final class ChatPane extends BorderPane {
         sb.append(':').append(hashOf(msg.getToolError()));
         sb.append(':').append(ImageRef.joinPaths(msg.getImages()));
         MessageUsage usage = msg.getUsage();
-        sb.append(':').append(usage == null ? "-" : formatUsageBadge(usage));
+        sb.append(':').append(usageSignature(usage));
         sb.append(':').append(msg.getTimestamp());
         // 工具结果卡片的折叠状态也在签名里：展开 / 收起必须触发重建，
         // 否则点「展开」后节点被当作未变化而复用（内容看着没变但其实没生效）
@@ -2241,10 +2249,11 @@ final class ChatPane extends BorderPane {
                 ? item.parent.getReasoningContent() : "";
         final boolean expanded = expandedReasoning.contains(key);
 
-        Label title = new Label(item.isThinking() ? t("🧠 思考中…") : t("🧠 思考过程"));
+        Label title = new Label(item.isThinking() ? t("思考中…") : t("思考过程"));
         title.setStyle("-fx-text-fill: " + TEXT_SECONDARY + "; -fx-font-size: 12px;");
 
-        HBox header = new HBox(title);
+        HBox header = new HBox(4,
+                NovaIcons.of(NovaIcons.BRAIN, 13, TEXT_SECONDARY), title);
         header.setAlignment(Pos.CENTER_LEFT);
         header.setStyle("-fx-cursor: hand;");
 
@@ -2255,9 +2264,7 @@ final class ChatPane extends BorderPane {
                 + " -fx-border-radius: 12;"
                 + " -fx-padding: 10;");
 
-        final Label hint = new Label(expanded ? t("收起 ▲") : t("展开 ▼"));
-        hint.setStyle("-fx-text-fill: " + TOOL_NAME_COLOR + "; -fx-font-size: 11px;"
-                + " -fx-padding: 4; -fx-cursor: hand;");
+        final FoldHint hint = new FoldHint(expanded);
 
         // 折叠按钮固定在卡片右下角（Android layout_gravity=end）
         HBox hintRow = new HBox(hint);
@@ -2282,7 +2289,7 @@ final class ChatPane extends BorderPane {
                 expandedReasoning.add(key);
             }
             rebuildBody[0].run();
-            hint.setText(expandedReasoning.contains(key) ? t("收起 ▲") : t("展开 ▼"));
+            hint.setExpanded(expandedReasoning.contains(key));
         };
         hint.setOnMouseClicked(e -> toggle.run());
         header.setOnMouseClicked(e -> toggle.run());
@@ -2353,8 +2360,8 @@ final class ChatPane extends BorderPane {
         final String key = collapseKey(item.stableKey());
         final String raw = item.getArguments() != null ? item.getArguments() : "";
         final String args = prettyJson(raw);
-        return buildToolCard("🔧", item.getToolName(), false, args, expandedToolCalls, key,
-                item.getToolName() + "\n" + raw, item.parent);
+        return buildToolCard(NovaIcons.TOOL, TOOL_NAME_COLOR, item.getToolName(), false, args,
+                expandedToolCalls, key, item.getToolName() + "\n" + raw, item.parent);
     }
 
     /**
@@ -2367,8 +2374,10 @@ final class ChatPane extends BorderPane {
         final String key = collapseKey(messageKey(message));
         final String toolName = message.getToolName() != null ? message.getToolName() : "";
         final String content = message.getContent() != null ? message.getContent() : "";
-        return buildToolCard(message.hasToolError() ? "❌" : "✅", toolName,
-                message.hasToolError(), content, expandedToolResults, key,
+        return buildToolCard(
+                message.hasToolError() ? NovaIcons.ERROR : NovaIcons.CHECK,
+                message.hasToolError() ? ERROR_BORDER_COLOR : SUCCESS_COLOR,
+                toolName, message.hasToolError(), content, expandedToolResults, key,
                 content, message);
     }
 
@@ -2381,13 +2390,13 @@ final class ChatPane extends BorderPane {
      * - 展开且行数 <= EXPANDED_TOOL_LINES(10)：高度自适应内容
      * - 展开且行数 > 10：固定 10 行高度 + 内部滚动
      */
-    private VBox buildToolCard(String statusIcon, String toolName, boolean errorName,
+    private VBox buildToolCard(String statusIconPath, String statusIconColor,
+                               String toolName, boolean errorName,
                                String content, Set<String> expandedSet, String key,
                                String copyText, Message parentMessage) {
         final boolean expanded = expandedSet.contains(key);
 
-        Label icon = new Label(statusIcon);
-        icon.setStyle("-fx-font-size: 14px;");
+        Node icon = NovaIcons.of(statusIconPath, 14, statusIconColor);
 
         Label name = new Label(errorName ? toolName + " (error)" : toolName);
         name.setStyle("-fx-text-fill: "
@@ -2395,9 +2404,7 @@ final class ChatPane extends BorderPane {
                 + " -fx-font-family: monospace; -fx-font-weight: bold;"
                 + " -fx-font-size: 13px;");
 
-        final Label hint = new Label(expanded ? t("收起 ▲") : t("展开 ▼"));
-        hint.setStyle("-fx-text-fill: " + TOOL_NAME_COLOR + "; -fx-font-size: 11px;"
-                + " -fx-padding: 4; -fx-cursor: hand;");
+        final FoldHint hint = new FoldHint(expanded);
 
         HBox header = new HBox(4, icon, name, hint);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -2431,10 +2438,15 @@ final class ChatPane extends BorderPane {
                 } else {
                     expandedSet.add(key);
                 }
-                hint.setText(expandedSet.contains(key) ? t("收起 ▲") : t("展开 ▼"));
+                hint.setExpanded(expandedSet.contains(key));
                 rebuildToolBody(card, content, monoFont, lineCount, expandedSet.contains(key));
             };
-            hint.setOnMouseClicked(e -> toggle.run());
+            // hint 是 header 的子节点：不消费事件的话，点它会被 hint 和
+            // header 各处理一次（toggle 两遍 = 看起来没反应）
+            hint.setOnMouseClicked(e -> {
+                toggle.run();
+                e.consume();
+            });
             header.setOnMouseClicked(e -> toggle.run());
         }
 
@@ -2662,9 +2674,8 @@ final class ChatPane extends BorderPane {
         if (usage == null || !usage.hasUsage()) {
             return null;
         }
-        Label badge = new Label(formatUsageBadge(usage));
-        badge.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;"
-                + " -fx-background-color: #F3F3F3; -fx-background-radius: 3;"
+        HBox badge = usageBadgeNode(usage, 10, "#999999");
+        badge.setStyle("-fx-background-color: #F3F3F3; -fx-background-radius: 3;"
                 + " -fx-padding: 1 5 1 5;");
         HBox row = new HBox(badge);
         row.setAlignment(Pos.CENTER_LEFT);
@@ -2672,18 +2683,51 @@ final class ChatPane extends BorderPane {
     }
 
     /**
-     * 格式化 token 用量徽标
-     * 紧凑符号格式：↑输入 ↓输出，有缓存命中时追加 ⚡命中率
+     * 用量徽标的内容：↑输入 ↓输出，有缓存命中时追加 ⚡命中率
+     *
+     * 箭头与闪电都是 SVG（{@link NovaIcons}）—— JavaFX 没有彩色 emoji 字体，
+     * `⚡` 在多数平台掉成黑白字形，`↑ ↓` 又和数字不同高。与 Android 端
+     * `formatUsageBadge` 的「↑1.2k ↓356 ⚡45%」同序、同字段。
      */
-    private static String formatUsageBadge(MessageUsage usage) {
-        StringBuilder sb = new StringBuilder("↑");
-        sb.append(Session.formatTokens(usage.promptTokens));
-        sb.append(" ↓").append(Session.formatTokens(usage.completionTokens));
+    private static HBox usageBadgeNode(MessageUsage usage, int fontSize, String color) {
+        HBox box = new HBox(2);
+        box.setAlignment(Pos.CENTER_LEFT);
+        box.getChildren().addAll(
+                NovaIcons.of(NovaIcons.ARROW_UP, fontSize, color),
+                usageText(Session.formatTokens(usage.promptTokens), fontSize, color));
+
+        Node down = NovaIcons.of(NovaIcons.ARROW_DOWN, fontSize, color);
+        HBox.setMargin(down, new Insets(0, 0, 0, 4));
+        box.getChildren().addAll(
+                down,
+                usageText(Session.formatTokens(usage.completionTokens), fontSize, color));
+
         int cachePct = usage.cacheHitPercent();
         if (cachePct > 0) {
-            sb.append(" ⚡").append(cachePct).append("%");
+            Node bolt = NovaIcons.of(NovaIcons.BOLT, fontSize, NovaIcons.CACHE_BOLT_COLOR);
+            HBox.setMargin(bolt, new Insets(0, 0, 0, 4));
+            box.getChildren().addAll(bolt, usageText(cachePct + "%", fontSize, color));
         }
-        return sb.toString();
+        return box;
+    }
+
+    private static Label usageText(String text, int fontSize, String color) {
+        Label label = new Label(text);
+        label.setStyle("-fx-text-fill: " + color + "; -fx-font-size: " + fontSize + "px;");
+        return label;
+    }
+
+    /**
+     * 用量的内容指纹（签名用，不参与渲染 —— 渲染走 {@link #usageBadgeNode}）
+     *
+     * 徽章从「一个字符串」变成「一串节点」之后，签名不能再用渲染字符串了
+     * （图标不进文本），这里直接拼字段值。
+     */
+    private static String usageSignature(MessageUsage usage) {
+        if (usage == null) {
+            return "-";
+        }
+        return usage.promptTokens + ":" + usage.completionTokens + ":" + usage.cachedTokens;
     }
 
     /**
@@ -2741,8 +2785,7 @@ final class ChatPane extends BorderPane {
         // （带 tool_calls 的轮次由 RoundUsageItem 单独渲染，避免重复）
         if (!isUser && !msg.hasToolCalls()
                 && msg.getUsage() != null && msg.getUsage().hasUsage()) {
-            Label usage = new Label(formatUsageBadge(msg.getUsage()));
-            usage.setStyle("-fx-text-fill: " + TEXT_SECONDARY + "; -fx-font-size: 10px;");
+            HBox usage = usageBadgeNode(msg.getUsage(), 10, TEXT_SECONDARY);
             VBox.setMargin(usage, new Insets(2, 0, 0, 12));
             VBox wrap = new VBox(row, usage);
             return wrap;
@@ -2852,6 +2895,39 @@ final class ChatPane extends BorderPane {
     private static void hide(Node node) {
         node.setVisible(false);
         node.setManaged(false);
+    }
+
+    /**
+     * 展开 / 收起提示：文字 + 箭头图标（两者一起切）
+     *
+     * 箭头是 SVG（JavaFX 没有彩色 emoji 字体，`▲` `▼` 在各平台字形大小不一，
+     * 和 11px 文字并排时对不齐）。折叠态箭头朝下 = 展开，展开态朝上 = 收起，
+     * 与 Android 文案里的 `展开 ▼` / `收起 ▲` 同义。
+     *
+     * 只换图标路径、不重建节点 —— 折叠状态是在卡片上闭包改的，换节点会让
+     * 闭包指向旧控件。
+     */
+    private static final class FoldHint extends HBox {
+
+        private final Label label = new Label();
+        private final NovaIcons.Icon chevron;
+
+        FoldHint(boolean expanded) {
+            super(2);
+            chevron = NovaIcons.of(NovaIcons.CHEVRON_DOWN, 11, TOOL_NAME_COLOR);
+            setAlignment(Pos.CENTER_LEFT);
+            // 透明底色让整块（含 padding）都能接住点击 —— HBox 没有背景时
+            // 空白处不参与拾取，只能点到文字上
+            setStyle("-fx-padding: 4; -fx-cursor: hand; -fx-background-color: transparent;");
+            label.setStyle("-fx-text-fill: " + TOOL_NAME_COLOR + "; -fx-font-size: 11px;");
+            getChildren().addAll(label, chevron);
+            setExpanded(expanded);
+        }
+
+        void setExpanded(boolean expanded) {
+            label.setText(expanded ? t("收起") : t("展开"));
+            chevron.setPath(expanded ? NovaIcons.CHEVRON_UP : NovaIcons.CHEVRON_DOWN);
+        }
     }
 
     void shutdown() {

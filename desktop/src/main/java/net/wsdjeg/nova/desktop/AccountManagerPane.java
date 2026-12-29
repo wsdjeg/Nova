@@ -20,7 +20,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -68,6 +67,12 @@ final class AccountManagerPane extends BorderPane {
     static final int STATUS_CHECKING = 1;
     static final int STATUS_CONNECTED = 2;
     static final int STATUS_ERROR = 3;
+
+    // 右侧三个动作按钮的图标色，对应 Android 的 item_account.xml：
+    // 星标 primary（#2196F3）、铅笔 text_secondary（#757575）、垃圾桶 error（#F44336）
+    private static final String ACTION_STAR_COLOR = "#2196F3";
+    private static final String ACTION_EDIT_COLOR = "#757575";
+    private static final String ACTION_DELETE_COLOR = "#F44336";
 
     private final DesktopAccountManager accountManager;
     /** 全局设置：色条的「跟随全局」与自动配色都要读它（不能传 null） */
@@ -419,7 +424,11 @@ final class AccountManagerPane extends BorderPane {
             HBox.setHgrow(texts, Priority.ALWAYS);
 
             // 右侧动作：星标（设为当前）/ 铅笔（编辑）/ 垃圾桶（删除）
-            Button star = iconButton(account.isActive() ? "★" : "☆",
+            // 图标与着色对应 Android 的 item_account.xml：星标 primary、
+            // 铅笔 text_secondary、垃圾桶 error
+            Button star = NovaIcons.button(
+                    account.isActive() ? NovaIcons.STAR : NovaIcons.STAR_BORDER,
+                    16, ACTION_STAR_COLOR,
                     account.isActive() ? t("当前账号") : t("设为当前账号"));
             star.setDisable(account.isActive());
             star.setOnAction(e -> {
@@ -427,7 +436,8 @@ final class AccountManagerPane extends BorderPane {
                 afterChange(account.getId(), t("已设为当前账号"));
             });
 
-            Button edit = iconButton("✎", t("编辑这个账号"));
+            Button edit = NovaIcons.button(NovaIcons.EDIT, 16, ACTION_EDIT_COLOR,
+                    t("编辑这个账号"));
             edit.setOnAction(e -> {
                 list.getSelectionModel().select(account);
                 editing = account;
@@ -435,7 +445,8 @@ final class AccountManagerPane extends BorderPane {
                 updateButtonState();
             });
 
-            Button remove = iconButton("🗑", t("删除这个账号"));
+            Button remove = NovaIcons.button(NovaIcons.DELETE, 16, ACTION_DELETE_COLOR,
+                    t("删除这个账号"));
             remove.setOnAction(e -> {
                 list.getSelectionModel().select(account);
                 delete();
@@ -464,13 +475,6 @@ final class AccountManagerPane extends BorderPane {
                 + "; -fx-background-color: " + bg + "; -fx-background-radius: 3;"
                 + " -fx-padding: 0 4 0 4;");
         return label;
-    }
-
-    private static Button iconButton(String glyph, String tooltip) {
-        Button button = new Button(glyph);
-        button.setStyle("-fx-background-color: transparent; -fx-padding: 1 4 1 4;");
-        button.setTooltip(new Tooltip(tooltip));
-        return button;
     }
 
     /**

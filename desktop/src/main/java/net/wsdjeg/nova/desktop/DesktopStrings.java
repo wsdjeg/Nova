@@ -230,11 +230,11 @@ final class DesktopStrings {
         EN.put("{0}：没有用量记录", "{0}: no usage data");
         EN.put("{0} 条记录", "{0} records");
         EN.put("（输入 {0} / 输出 {1}）", " (prompt {0} / completion {1})");
-        EN.put("  ⚡ 缓存命中 {0}%", "  ⚡ cache hit {0}%");
         EN.put("{0} 次请求", "{0} requests");
         EN.put("{0} tokens（输入 {1} / 输出 {2}）",
                 "{0} tokens (prompt {1} / completion {2})");
-        EN.put("  ⚡ {0}%", "  ⚡ {0}%");
+        // 缓存命中段的文案：闪电图标本身是 SVG（NovaIcons.BOLT），不进文案表
+        EN.put("缓存命中 {0}%", "cache hit {0}%");
         EN.put("清空用量统计", "Clear usage stats");
         EN.put("清空服务端的全部用量统计（total / hourly / daily 三层都会被删掉）？",
                 "Clear all usage statistics on the server (total / hourly / daily will all be wiped)?");
@@ -498,10 +498,12 @@ final class DesktopStrings {
         EN.put("从会话历史里删除这条消息？",
                 "Delete this message from the session history?");
         EN.put("删除消息", "Delete message");
-        EN.put("🧠 思考中…", "🧠 Thinking…");
-        EN.put("🧠 思考过程", "🧠 Reasoning");
-        EN.put("收起 ▲", "Collapse ▲");
-        EN.put("展开 ▼", "Expand ▼");
+        // 桌面端的图标都是 SVG（NovaIcons），文案里不再内嵌 emoji / 几何符号 ——
+        // JavaFX 没有 emoji 字体，那些字符要么缺字、要么掉成黑白字形
+        EN.put("思考中…", "Thinking…");
+        EN.put("思考过程", "Reasoning");
+        EN.put("收起", "Collapse");
+        EN.put("展开", "Expand");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */

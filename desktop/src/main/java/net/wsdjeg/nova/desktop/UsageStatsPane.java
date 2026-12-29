@@ -52,6 +52,12 @@ final class UsageStatsPane extends BorderPane {
     /** 「全部」的协议侧占位值（不是文案，不翻译） */
     private static final String ALL = "*";
 
+    /** 概要行字号与文字色（与原来的 Label 样式一致） */
+    private static final double SUMMARY_FONT_SIZE = 12;
+    private static final String SUMMARY_COLOR = "#333333";
+    /** 列表第 2 行的文字色（token 明细 / 请求数） */
+    private static final String DETAIL_COLOR = "#666666";
+
     private final DesktopApp app;
 
     private final ComboBox<String> windowBox = new ComboBox<>();
@@ -59,7 +65,15 @@ final class UsageStatsPane extends BorderPane {
     private final ComboBox<String> modelBox = new ComboBox<>();
     private final Button refreshButton = new Button(t("刷新"));
     private final Button clearButton = new Button(t("清空统计"));
-    private final Label summaryLabel = new Label();
+    /**
+     * 概要行（TextFlow）
+     *
+     * 不用 Label 是因为缓存命中那段要在文字中间插一个 SVG 闪电
+     * （{@link NovaIcons#BOLT}）—— `⚡` 字符在 JavaFX 上没有彩色 emoji 字形
+     * （要么缺字、要么掉成黑白），和 Android 端的观感差太远。
+     */
+    private final javafx.scene.text.TextFlow summaryFlow =
+            new javafx.scene.text.TextFlow();
     private final Label statusLabel = new Label();
     private final ListView<Entry> list = new ListView<>();
     private final Label emptyLabel = new Label(t("该窗口内没有用量记录"));
@@ -151,12 +165,11 @@ final class UsageStatsPane extends BorderPane {
         top.setAlignment(Pos.CENTER_LEFT);
         top.setPadding(new Insets(0, 0, 6, 0));
 
-        summaryLabel.setStyle("-fx-text-fill: #333333;");
-        summaryLabel.setWrapText(true);
+        summaryFlow.setLineSpacing(2);
         statusLabel.setStyle("-fx-text-fill: #666666;");
         emptyLabel.setStyle("-fx-text-fill: #999999;");
 
-        VBox head = new VBox(4, top, summaryLabel, statusLabel);
+        VBox head = new VBox(4, top, summaryFlow, statusLabel);
         setTop(head);
 
         list.setCellFactory(view -> new EntryCell());
@@ -285,8 +298,11 @@ final class UsageStatsPane extends BorderPane {
 
         String windowLabel = windowLabels[
                 Math.max(0, Math.min(currentWindow, windowLabels.length - 1))];
+        summaryFlow.getChildren().clear();
         if (entries.isEmpty()) {
-            summaryLabel.setText(t("{0}：没有用量记录", windowLabel));
+            summaryFlow.getChildren().add(NovaIcons.text(
+                    t("{0}：没有用量记录", windowLabel), SUMMARY_FONT_SIZE,
+                    SUMMARY_COLOR));
             return;
         }
 
@@ -300,13 +316,22 @@ final class UsageStatsPane extends BorderPane {
                 .append(t("（输入 {0} / 输出 {1}）",
                         Session.formatTokens(totalPrompt),
                         Session.formatTokens(totalCompletion)));
+        summaryFlow.getChildren().add(
+                NovaIcons.text(sb.toString(), SUMMARY_FONT_SIZE, SUMMARY_COLOR));
+
         // cached 为 0（例如该 provider 不用前缀缓存）时省略缓存段，
-        // 避免在概要里出现没有信息量的 ⚡0%
+        // 避免在概要里出现没有信息量的「⚡0%」。闪电是 SVG（NovaIcons.BOLT）——
+        // JavaFX 没有彩色 emoji 字体，`⚡` 只会掉成黑白方块
         if (totalCached > 0) {
-            sb.append(t("  ⚡ 缓存命中 {0}%",
-                    Session.cacheHitPercent(totalPrompt, totalCached)));
+            summaryFlow.getChildren().add(
+                    NovaIcons.text("  ", SUMMARY_FONT_SIZE, SUMMARY_COLOR));
+            summaryFlow.getChildren().add(
+                    NovaIcons.of(NovaIcons.BOLT, 12, NovaIcons.CACHE_BOLT_COLOR));
+            summaryFlow.getChildren().add(NovaIcons.text(
+                    " " + t("缓存命中 {0}%",
+                            Session.cacheHitPercent(totalPrompt, totalCached)),
+                    SUMMARY_FONT_SIZE, SUMMARY_COLOR));
         }
-        summaryLabel.setText(sb.toString());
     }
 
     // ==================== 清空 ====================
@@ -364,19 +389,29 @@ final class UsageStatsPane extends BorderPane {
             title.setStyle("-fx-font-weight: bold;");
 
             Label requests = new Label(t("{0} 次请求", entry.record.getRequests()));
-            requests.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+            requests.setStyle("-fx-text-fill: " + DETAIL_COLOR + "; -fx-font-size: 11px;");
 
-            String tokens = t("{0} tokens（输入 {1} / 输出 {2}）",
-                    Session.formatTokens(entry.record.getTotalTokens()),
-                    Session.formatTokens(entry.record.getPromptTokens()),
-                    Session.formatTokens(entry.record.getCompletionTokens()));
+            // 第 2 行是 TextFlow：缓存命中率前面要夹一个 SVG 闪电
+            // （`⚡` 字符在 JavaFX 上没有彩色字形，见 NovaIcons）
+            javafx.scene.text.TextFlow tokenFlow = new javafx.scene.text.TextFlow();
+            tokenFlow.setLineSpacing(2);
+            tokenFlow.getChildren().add(NovaIcons.text(
+                    t("{0} tokens（输入 {1} / 输出 {2}）",
+                            Session.formatTokens(entry.record.getTotalTokens()),
+                            Session.formatTokens(entry.record.getPromptTokens()),
+                            Session.formatTokens(entry.record.getCompletionTokens())),
+                    11, DETAIL_COLOR));
             int hit = Session.cacheHitPercent(entry.record.getPromptTokens(),
                     entry.record.getCachedTokens());
-            String detail = hit > 0 ? tokens + t("  ⚡ {0}%", hit) : tokens;
-            Label tokenLabel = new Label(detail);
-            tokenLabel.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+            if (hit > 0) {
+                tokenFlow.getChildren().add(NovaIcons.text("  ", 11, DETAIL_COLOR));
+                tokenFlow.getChildren().add(
+                        NovaIcons.of(NovaIcons.BOLT, 11, NovaIcons.CACHE_BOLT_COLOR));
+                tokenFlow.getChildren().add(
+                        NovaIcons.text(" " + hit + "%", 11, DETAIL_COLOR));
+            }
 
-            VBox texts = new VBox(2, title, tokenLabel);
+            VBox texts = new VBox(2, title, tokenFlow);
             HBox.setHgrow(texts, Priority.ALWAYS);
 
             HBox row = new HBox(8, texts, requests);

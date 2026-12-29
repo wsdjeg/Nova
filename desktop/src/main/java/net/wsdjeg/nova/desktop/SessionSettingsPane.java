@@ -67,6 +67,9 @@ final class SessionSettingsPane extends VBox {
             "discord", "dingtalk", "lark", "slack", "telegram", "wecom", "weixin"
     };
 
+    /** Token 用量行文字色（与其它只读提示同一档灰） */
+    private static final String USAGE_TEXT_COLOR = "#666666";
+
     private final DesktopApp app;
     private final Session session;
     private final Listener listener;
@@ -99,7 +102,14 @@ final class SessionSettingsPane extends VBox {
     private final VBox bridgeBox = new VBox(4);
     private final QuotaCard quotaCard = new QuotaCard();
 
-    private final Label usageLabel = new Label();
+    /**
+     * Token 用量行（只读）
+     *
+     * 用 TextFlow 而不是 Label：缓存命中那段要在文字中间插一个 SVG 闪电
+     * （JavaFX 没有彩色 emoji 字体，`⚡` 会掉成黑白字形），Label 里塞不进节点。
+     */
+    private final javafx.scene.text.TextFlow usageLabel =
+            new javafx.scene.text.TextFlow();
     private final Label statusLabel = new Label();
     private final Button saveButton = new Button(t("保存"));
 
@@ -422,22 +432,32 @@ final class SessionSettingsPane extends VBox {
      *
      * 总量为 0 时整块隐藏（新会话或服务端未返回数据）；缓存命中为 0 时不显示
      * 命中率，不伪造数值。
+     *
+     * 这一行是 TextFlow：缓存命中那段要夹一个 SVG 闪电（{@link NovaIcons#BOLT}），
+     * Label 里塞不进节点，而 `⚡` 字符在 JavaFX 上没有彩色字形。
      */
     private void updateUsageLabel(Session s) {
+        usageLabel.getChildren().clear();
         if (s == null || s.getUsageTotalTokens() <= 0) {
-            usageLabel.setText("");
             hide(usageLabel);
             return;
         }
-        StringBuilder sb = new StringBuilder(t("Token 用量：{0}（输入 {1} / 输出 {2}）",
-                Session.formatTokens(s.getUsageTotalTokens()),
-                Session.formatTokens(s.getUsagePromptTokens()),
-                Session.formatTokens(s.getUsageCompletionTokens())));
+        usageLabel.setLineSpacing(2);
+        usageLabel.getChildren().add(NovaIcons.text(
+                t("Token 用量：{0}（输入 {1} / 输出 {2}）",
+                        Session.formatTokens(s.getUsageTotalTokens()),
+                        Session.formatTokens(s.getUsagePromptTokens()),
+                        Session.formatTokens(s.getUsageCompletionTokens())),
+                11, USAGE_TEXT_COLOR));
         if (s.getUsageCachedTokens() > 0) {
-            sb.append(t("  ⚡ 缓存命中 {0}%", s.getUsageCacheHitPercent()));
+            usageLabel.getChildren().add(NovaIcons.text("  ", 11, USAGE_TEXT_COLOR));
+            usageLabel.getChildren().add(
+                    NovaIcons.of(NovaIcons.BOLT, 11, NovaIcons.CACHE_BOLT_COLOR));
+            usageLabel.getChildren().add(NovaIcons.text(
+                    " " + t("缓存命中 {0}%", s.getUsageCacheHitPercent()),
+                    11, USAGE_TEXT_COLOR));
         }
-        usageLabel.setText(sb.toString());
-        usageLabel.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+        usageLabel.setStyle("-fx-text-fill: " + USAGE_TEXT_COLOR + "; -fx-font-size: 11px;");
         usageLabel.setVisible(true);
         usageLabel.setManaged(true);
     }

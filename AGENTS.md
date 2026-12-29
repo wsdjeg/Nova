@@ -1345,6 +1345,7 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
 ├── DesktopQrCode.java            # ZXing -> JavaFX image
 ├── NovaLogo.java                 # Nova "N" logo drawn with Java2D (window icons + about page)
 ├── NovaLogoWriter.java           # build-time writer: png / ico / icns for jpackage --icon
+├── NovaIcons.java                # SVG path icons (JavaFX has no colour emoji font - never use emoji glyphs)
 ├── AccountManagerPane.java       # account list (color bar, probe badges, import / export)
 └── AccountEditorPane.java        # account form (+ per-account WeChat / Lark entries)
 ```
@@ -1487,6 +1488,42 @@ Rules to keep when touching this code path:
   touches this one file only. Migrating a screen moves its whole string set in
   one commit together with the `import static ...DesktopStrings.t;` line.
 
+### Desktop Icons (`NovaIcons`)
+
+**JavaFX has no colour emoji font**, so emoji / geometric glyphs (`🧠` `⚡` `🔧`
+`✅` `❌` `📌` `★` `☆` `✎` `🗑` `▲` `▼` `↑` `↓` `×`) render as tofu boxes or in
+monochrome and must never appear in desktop UI strings. Every icon is an
+`SVGPath` wrapped by `NovaIcons`:
+
+```java
+NovaIcons.of(NovaIcons.BOLT, 11, "#999999")             // -> NovaIcons.Icon node
+NovaIcons.button(NovaIcons.STAR, 16, "#2196F3", "设为当前账号")   // icon-only Button
+NovaIcons.text("42%", 11, "#666666")                    // Text for a TextFlow
+icon.setPath(NovaIcons.CHEVRON_UP)                      // swap the glyph in place
+```
+
+- Path data is copied from the matching Android vector drawable where one
+  exists (`ic_pin`, `ic_account_star`, `ic_account_star_border`,
+  `ic_account_edit`, `ic_account_delete`, `ic_arrow_up`, `ic_arrow_down`,
+  `ic_close`) and from Material Design otherwise (`psychology`, `build`,
+  `check_circle`, `cancel`, `bolt`, `arrow_upward`, `arrow_downward`). Change
+  both ends together, same rule as `NovaLogo`.
+- `NovaIcons.of` returns a fixed `size x size` `Pane` (not a `StackPane`: a
+  `StackPane` re-centres on the unscaled `layoutBounds`) whose SVGPath is scaled
+  so its **longest bbox edge** equals `size` and then translated to the centre.
+  Icons are `mouseTransparent` so clicks reach the card / hint / button.
+- Icons inside a `TextFlow` (`UsageStatsPane`, `SessionSettingsPane`) rely on
+  `Icon#setBaselineOffset(size * 0.8)`; the default
+  `BASELINE_OFFSET_SAME_AS_HEIGHT` drops them below the baseline.
+- An icon that changes shape must be an `Icon` mutation (`setPath`), never a
+  rebuilt node: the fold toggle in `ChatPane` closes over the node it first
+  created.
+- `FoldHint` (`ChatPane`) is the shared `展开` / `收起` widget (text + chevron
+  icon); it `consume()`s its click so the enclosing card header cannot toggle
+  a second time.
+- Strings in `DesktopStrings` carry **no** icon glyphs: the ⚡ of a cache-hit
+  fragment is `NovaIcons.BOLT` inserted next to `t("缓存命中 {0}%")`.
+
 ### Desktop Message Rendering (`ChatPane` mirrors `MessageAdapter`)
 
 Desktop message rendering is a **1:1 transcription of Android's `MessageAdapter`**,
@@ -1537,10 +1574,19 @@ Rules to keep when touching this code path:
   `Message` of their own - they are split out of the assistant's `tool_calls`)
   can still copy `name + "\n" + rawArguments`.
 - Reasoning card colors/copy match Android: `#E0E0E0` card + 1dp `#BDBDBD`
-  border + 12dp radius, title `🧠 思考过程` / `🧠 思考中…` at 12sp
-  `text_secondary`, body Markdown at 12sp `text_secondary`, `展开 ▼` /
-  `收起 ▲` hint in `tool_name_color` pinned bottom-right and hidden when the
-  text does not exceed the 2-line fold.
+  border + 12dp radius, title `思考过程` / `思考中…` **preceded by an SVG brain
+  icon** (`NovaIcons.BRAIN`, 13px `text_secondary`) at 12sp `text_secondary`,
+  body Markdown at 12sp `text_secondary`, a `展开` / `收起` hint (text + SVG
+  chevron, `FoldHint`) in `tool_name_color` pinned bottom-right and hidden
+  when the text does not exceed the 2-line fold.
+- Tool cards: the status icon is an SVG (`NovaIcons.TOOL` for calls,
+  `NovaIcons.CHECK` / `NovaIcons.ERROR` for results, tinted
+  `#4CAF50` / `#F44336`); the fold hint is the same `FoldHint` widget, and it
+  `consume()`s its click so the enclosing header handler cannot toggle twice.
+- Token usage badges are node rows (`usageBadgeNode`): SVG `ARROW_UP` /
+  `ARROW_DOWN` per side plus, when there is a cache hit, the SVG `BOLT` and the
+  percentage. `usageSignature()` (field values, not rendered text) is what goes
+  into the item signature.
 - A pure-image message (blank `content` + `images`) draws no bubble body; the
   image chips follow the bubble palette (`image_ref_user_bg` = translucent
   white on blue, `image_ref_bot_bg` = translucent black on grey).
