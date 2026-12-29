@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -33,6 +35,9 @@ import net.wsdjeg.nova.core.SettingsStore;
  *
  * 录音**和**等待回复都算 {@link #isListening()}：这样按钮状态在整个
  * 「说话 + 等待识别」窗口里保持一致，重复点击是 no-op（一次录音不会上传两遍）。
+ *
+ * 界面文案走 {@link DesktopStrings}（中文原文当 key）；服务端返回的 error 文案
+ * 与引擎名是数据，原样透传不翻译。
  */
 final class DesktopVoiceHelper {
 
@@ -112,7 +117,7 @@ final class DesktopVoiceHelper {
             return;
         }
         if (apiClient == null || sessionId == null || sessionId.isEmpty()) {
-            callback.onStatus("请先选择一个会话");
+            callback.onStatus(t("请先选择一个会话"));
             return;
         }
         int mode = settings != null
@@ -120,7 +125,7 @@ final class DesktopVoiceHelper {
 
         if (mode == SettingsStore.VOICE_LOCAL) {
             // 仅本地：桌面端没有离线模型，也绝不能碰麦克风或上传
-            callback.onStatus("桌面端暂不支持离线识别，请在设置里改用服务端识别");
+            callback.onStatus(t("桌面端暂不支持离线识别，请在设置里改用服务端识别"));
             return;
         }
 
@@ -129,7 +134,7 @@ final class DesktopVoiceHelper {
             if (canUseRemoteAsr(true)) {
                 startRecording();
             } else {
-                callback.onStatus("当前账号未配置服务器地址或 API Key");
+                callback.onStatus(t("当前账号未配置服务器地址或 API Key"));
             }
             return;
         }
@@ -138,7 +143,7 @@ final class DesktopVoiceHelper {
         if (canUseRemoteAsr(false)) {
             startRecording();
         } else {
-            callback.onStatus("该服务端没有语音识别接口（旧版服务端），无法识别");
+            callback.onStatus(t("该服务端没有语音识别接口（旧版服务端），无法识别"));
         }
     }
 
@@ -185,18 +190,18 @@ final class DesktopVoiceHelper {
                     Log.e(TAG, "recording failed: " + error);
                     recorder = null;
                     setListening(false);
-                    callback.onStatus("录音失败：" + error);
+                    callback.onStatus(t("录音失败：{0}", error));
                 });
             }
         });
 
         if (!started) {
             recorder = null;
-            callback.onStatus("无法启动录音：未找到可用的麦克风");
+            callback.onStatus(t("无法启动录音：未找到可用的麦克风"));
             return;
         }
         setListening(true);
-        callback.onStatus("正在录音…再点一次结束");
+        callback.onStatus(t("正在录音…再点一次结束"));
     }
 
     /**
@@ -216,7 +221,7 @@ final class DesktopVoiceHelper {
         if (wav == null || wav.length <= WavEncoder.WAV_HEADER_SIZE) {
             // 空录音永远不上传
             callback.onListeningChanged(isListening());
-            callback.onStatus("没有听到声音，请再说一次");
+            callback.onStatus(t("没有听到声音，请再说一次"));
             return;
         }
 
@@ -224,7 +229,7 @@ final class DesktopVoiceHelper {
         // 按钮不能在识别途中回到空闲态（否则再点一次就会重复录音 / 上传）
         uploading = true;
         callback.onListeningChanged(isListening());
-        callback.onStatus("正在识别…");
+        callback.onStatus(t("正在识别…"));
         sendAsr(wav, resolveSessionAsrEngine(), seq, true);
     }
 
@@ -258,11 +263,11 @@ final class DesktopVoiceHelper {
                     String text = VoiceTextNormalizer.normalizeFinal(
                             result != null ? result.getText() : "");
                     if (text.isEmpty()) {
-                        callback.onStatus("没有识别到内容，请再说一次");
+                        callback.onStatus(t("没有识别到内容，请再说一次"));
                         return;
                     }
                     callback.onTextRecognized(text);
-                    callback.onStatus("识别完成");
+                    callback.onStatus(t("识别完成"));
                 });
             }
 
@@ -277,7 +282,7 @@ final class DesktopVoiceHelper {
                     // 用服务端默认引擎把同一段录音重试一次
                     if (allowFallback && engine != null && httpCode == HTTP_UNKNOWN_ENGINE) {
                         Log.w(TAG, "session ASR engine rejected: " + engine);
-                        callback.onStatus("引擎 " + engine + " 不可用，改用服务端默认引擎重试");
+                        callback.onStatus(t("引擎 {0} 不可用，改用服务端默认引擎重试", engine));
                         sendAsr(wav, null, mySeq, false);
                         return;
                     }
@@ -293,15 +298,15 @@ final class DesktopVoiceHelper {
                         int mode = settings != null
                                 ? settings.getVoiceInputMode() : SettingsStore.VOICE_AUTO;
                         if (mode == SettingsStore.VOICE_SERVER) {
-                            callback.onStatus("该服务端没有语音识别接口，请在设置里改用其它方式");
+                            callback.onStatus(t("该服务端没有语音识别接口，请在设置里改用其它方式"));
                         } else {
-                            callback.onStatus("该服务端没有语音识别接口（旧版服务端）");
+                            callback.onStatus(t("该服务端没有语音识别接口（旧版服务端）"));
                         }
                         return;
                     }
 
                     // 503（引擎 / 模型不可用）等：服务端 error 文案原样提示
-                    callback.onStatus("识别失败：" + error);
+                    callback.onStatus(t("识别失败：{0}", error));
                 });
             }
         });

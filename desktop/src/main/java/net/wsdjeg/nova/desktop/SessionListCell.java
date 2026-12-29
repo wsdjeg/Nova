@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -76,7 +78,7 @@ final class SessionListCell extends ListCell<Session> {
             tail.append("  ⚡ ").append(usage);
         }
         if (session.isInProgress()) {
-            tail.append("  · 生成中");
+            tail.append("  · ").append(t("生成中"));
         }
         Label tailLabel = new Label(tail.toString());
         tailLabel.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");

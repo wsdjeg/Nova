@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -42,13 +44,13 @@ final class AccountEditorPane extends VBox {
 
     private final ToggleGroup colorGroup = new ToggleGroup();
     private final Label statusLabel = new Label();
-    private final Button testButton = new Button("测试连接");
+    private final Button testButton = new Button(t("测试连接"));
 
     /** 每账号的集成登录入口（只在编辑模式可见） */
     private final VBox weixinSection = new VBox(6);
     private final VBox larkSection = new VBox(6);
-    private final Button weixinButton = new Button("微信扫码登录…");
-    private final Button larkButton = new Button("飞书用户授权…");
+    private final Button weixinButton = new Button(t("微信扫码登录…"));
+    private final Button larkButton = new Button(t("飞书用户授权…"));
 
     /** 当前正在编辑的账号（null = 新建模式） */
     private Account editingAccount;
@@ -58,23 +60,23 @@ final class AccountEditorPane extends VBox {
         setPadding(new Insets(12));
         setPrefWidth(360);
 
-        nameField.setPromptText("例如：家里的服务器");
-        hostField.setPromptText("例如：192.168.1.10 或 chat.example.com");
+        nameField.setPromptText(t("例如：家里的服务器"));
+        hostField.setPromptText(t("例如：192.168.1.10 或 chat.example.com"));
         portField.setPromptText("8080");
-        apiKeyField.setPromptText("服务器的 API Key");
+        apiKeyField.setPromptText(t("服务器的 API Key"));
 
         GridPane grid = new GridPane();
         grid.setHgap(8);
         grid.setVgap(8);
-        grid.add(new Label("名称"), 0, 0);
+        grid.add(new Label(t("名称")), 0, 0);
         grid.add(nameField, 1, 0);
-        grid.add(new Label("服务器"), 0, 1);
+        grid.add(new Label(t("服务器")), 0, 1);
         grid.add(hostField, 1, 1);
-        grid.add(new Label("端口"), 0, 2);
+        grid.add(new Label(t("端口")), 0, 2);
         grid.add(portField, 1, 2);
         grid.add(new Label("API Key"), 0, 3);
         grid.add(apiKeyField, 1, 3);
-        grid.add(new Label("标签颜色"), 0, 4);
+        grid.add(new Label(t("标签颜色")), 0, 4);
         grid.add(buildColorRow(), 1, 4);
 
         testButton.setOnAction(e -> testConnection());
@@ -96,9 +98,9 @@ final class AccountEditorPane extends VBox {
      * 新建模式下整节隐藏（见类注释），由 {@link #load} 控制可见性。
      */
     private void buildIntegrationSections() {
-        Label weixinTitle = new Label("微信登录");
+        Label weixinTitle = new Label(t("微信登录"));
         weixinTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 11px;");
-        Label weixinHint = new Label("凭证保存在服务端，按账号分别登录");
+        Label weixinHint = new Label(t("凭证保存在服务端，按账号分别登录"));
         weixinHint.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;");
         weixinButton.setOnAction(e -> openWeChatLogin());
         weixinSection.getChildren().addAll(weixinTitle, weixinHint, weixinButton);
@@ -107,9 +109,9 @@ final class AccountEditorPane extends VBox {
                 + "-fx-border-color: #DDDDDD; -fx-border-radius: 4;");
         hide(weixinSection);
 
-        Label larkTitle = new Label("飞书用户授权");
+        Label larkTitle = new Label(t("飞书用户授权"));
         larkTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 11px;");
-        Label larkHint = new Label("同意授权在飞书站点完成：打开链接 -> 交回授权码");
+        Label larkHint = new Label(t("同意授权在飞书站点完成：打开链接 -> 交回授权码"));
         larkHint.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;");
         larkButton.setOnAction(e -> openLarkLogin());
         larkSection.getChildren().addAll(larkTitle, larkHint, larkButton);
@@ -122,7 +124,7 @@ final class AccountEditorPane extends VBox {
     /** 颜色选择：第一个按钮是「跟随全局」（index -1），其余对应调色板下标 */
     private HBox buildColorRow() {
         HBox row = new HBox(6);
-        addColorButton(row, "跟随全局", -1);
+        addColorButton(row, t("跟随全局"), -1);
         for (int i = 0; i < AccountTagColors.COLORS.length; i++) {
             addColorButton(row, "", i);
         }
@@ -180,7 +182,7 @@ final class AccountEditorPane extends VBox {
         }
         WeChatLoginPane pane = new WeChatLoginPane(client, accountName());
         Stage stage = new Stage();
-        stage.setTitle("微信登录");
+        stage.setTitle(t("微信登录"));
         NovaLogo.applyTo(stage);
         stage.initModality(Modality.WINDOW_MODAL);
         stage.initOwner(ownerWindow());
@@ -199,7 +201,7 @@ final class AccountEditorPane extends VBox {
         }
         LarkLoginPane pane = new LarkLoginPane(client, accountName());
         Stage stage = new Stage();
-        stage.setTitle("飞书用户授权");
+        stage.setTitle(t("飞书用户授权"));
         NovaLogo.applyTo(stage);
         stage.initModality(Modality.WINDOW_MODAL);
         stage.initOwner(ownerWindow());
@@ -217,7 +219,7 @@ final class AccountEditorPane extends VBox {
     private ApiClient clientForEditingAccount() {
         String host = hostField.getText() != null ? hostField.getText().trim() : "";
         if (host.isEmpty()) {
-            statusLabel.setText("请填写服务器地址");
+            statusLabel.setText(t("请填写服务器地址"));
             return null;
         }
         Account probe = new Account();
@@ -283,11 +285,11 @@ final class AccountEditorPane extends VBox {
     String applyTo(Account account) {
         String name = nameField.getText() != null ? nameField.getText().trim() : "";
         if (name.isEmpty()) {
-            return "请填写账号名称";
+            return t("请填写账号名称");
         }
         String host = hostField.getText() != null ? hostField.getText().trim() : "";
         if (host.isEmpty()) {
-            return "请填写服务器地址";
+            return t("请填写服务器地址");
         }
         int port = 8080;
         String portText = portField.getText() != null ? portField.getText().trim() : "";
@@ -295,7 +297,7 @@ final class AccountEditorPane extends VBox {
             try {
                 port = Integer.parseInt(portText);
             } catch (NumberFormatException e) {
-                return "端口必须是数字";
+                return t("端口必须是数字");
             }
         }
         account.setName(name);
@@ -310,7 +312,7 @@ final class AccountEditorPane extends VBox {
     void testConnection() {
         String host = hostField.getText() != null ? hostField.getText().trim() : "";
         if (host.isEmpty()) {
-            statusLabel.setText("请填写服务器地址");
+            statusLabel.setText(t("请填写服务器地址"));
             return;
         }
         Account probe = new Account();
@@ -321,18 +323,18 @@ final class AccountEditorPane extends VBox {
         }
 
         testButton.setDisable(true);
-        statusLabel.setText("正在连接 " + probe.getUrl() + " …");
+        statusLabel.setText(t("正在连接 {0} …", probe.getUrl()));
         ApiClient.testConnection(probe.getUrl(), probe.getApiKey(), new ApiClient.ApiCallback() {
             @Override
             public void onSuccess(String response) {
                 testButton.setDisable(false);
-                statusLabel.setText("连接成功");
+                statusLabel.setText(t("连接成功"));
             }
 
             @Override
             public void onError(String message) {
                 testButton.setDisable(false);
-                statusLabel.setText("连接失败：" + message);
+                statusLabel.setText(t("连接失败：{0}", message));
             }
         });
     }

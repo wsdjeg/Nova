@@ -1,0 +1,251 @@
+package net.wsdjeg.nova.desktop;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+import net.wsdjeg.nova.core.SettingsStore;
+
+/**
+ * 桌面端界面文案（中文 / 英文，就一个 Java 文件）
+ *
+ * 为什么不是 Android 那套 XML：:desktop 没有资源处理步骤（见 AGENTS.md 的
+ * "Desktop UI conventions"）—— 那边既没有 AAPT 也没有 R 类，res/values/strings.xml
+ * + values-en/ 根本不会被编译进产物（jpackage 出来的 app-image 里同样没有）。
+ * 所以桌面端的「strings.xml」就是本类：**中文原文当 key，英文是值**。
+ *
+ * 用法（静态导入最省事）：
+ *
+ *     import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+ *     new Button(t("发送"));
+ *     setStatus(t("已加载 {0} 个会话", sessions.size()));
+ *
+ * 规则：
+ * - **key 就是中文原文**。中文模式下 t() 原样返回参数，不查表、不做任何替换；
+ *   英文模式下才查 EN 表，表里没有的条目回落中文原文 —— 漏翻一条既不会显示空串，
+ *   也不会抛异常，所以新增文案可以先只写中文，回头再补英文。
+ * - **带动态值就写占位符**（{0} {1} ...），不要在外面拼字符串：
+ *   t("共 {0} 个会话，已筛选 {1} 个", total, shown)。英文语序常与中文相反，
+ *   只有整句交给表，翻译才能决定顺序。
+ * - **只翻译给人看的字**。协议字段（role / reasoning_effort / 引擎名 /
+ *   provider 的模块名 / 语言代码）是发给服务端的值，绝不能进这张表；模型名、
+ *   引擎展示名、provider display_name 来自服务端，本来就不该翻。
+ * - 语言取自 SettingsStore#getLanguage()（与 Android 端同一个 key）：
+ *   LANGUAGE_ENGLISH -> 英文，LANGUAGE_CHINESE -> 中文，
+ *   LANGUAGE_SYSTEM（默认）-> 跟系统 Locale，非 zh 开头就用英文。
+ * - 语言是**进程级**设置：改了之后已经建好的控件不会变（JavaFX 的 Label 文本
+ *   是创建时的快照），所以设置页保存后提示「重启后生效」，与主题同一套口径。
+ *   语言在 DesktopApp#start 里算一次（建任何控件之前）。
+ * - 表按页面分组，加一条翻译只改这一个文件；某个页面迁移时会连带补齐它用到的条目。
+ */
+final class DesktopStrings {
+
+    private DesktopStrings() {
+    }
+
+    /** 英文表：中文原文 -> 英文译文。缺条目 = 回落中文原文 */
+    private static final Map<String, String> EN = new HashMap<>();
+
+    static {
+        // ── 通用 ──────────────────────────────────────────────
+        EN.put("未配置账号", "No account configured");
+        EN.put("未配置账号（服务器地址 + API Key）", "No account configured (server URL + API key)");
+        EN.put("请先配置账号（服务器地址 + API Key）", "Configure an account first (server URL + API key)");
+        EN.put("请先选择一个会话", "Select a session first");
+        EN.put("跟随系统", "Follow system");
+        EN.put("自动", "Auto");
+        EN.put("刷新", "Refresh");
+        EN.put("复制", "Copy");
+        EN.put("删除", "Delete");
+        EN.put("保存", "Save");
+        EN.put("已复制到剪贴板", "Copied to clipboard");
+
+        // ── 主窗口（DesktopApp）───────────────────────────────
+        EN.put("账号：{0}", "Account: {0}");
+        EN.put("刷新会话", "Refresh");
+        EN.put("新建会话", "New session");
+        EN.put("账号", "Accounts");
+        EN.put("回收站", "Trash");
+        EN.put("用量统计", "Usage stats");
+        EN.put("服务端日志", "Server logs");
+        EN.put("设置", "Settings");
+        EN.put("关于", "About");
+        EN.put("会话设置…", "Session settings…");
+        EN.put("重命名…", "Rename…");
+        EN.put("切换置顶", "Toggle pin");
+        EN.put("删除…", "Delete…");
+        EN.put("会话设置 · {0}", "Session settings · {0}");
+        EN.put("关于 Nova", "About Nova");
+        EN.put("服务端运行日志", "Server runtime logs");
+        EN.put("会话回收站", "Session trash");
+        EN.put("账号管理", "Accounts");
+        EN.put("搜索会话标题…", "Search session titles…");
+        EN.put("已从本地缓存载入 {0} 个会话", "Loaded {0} sessions from local cache");
+        EN.put("请先在账号管理里配置服务器地址与 API Key",
+                "Configure a server URL and API key in Accounts first");
+        EN.put("加载会话列表…", "Loading sessions…");
+        EN.put("已加载 {0} 个会话", "Loaded {0} sessions");
+        EN.put("共 {0} 个会话，已筛选 {1} 个", "{0} sessions, {1} shown");
+        EN.put("会话列表加载失败：{0}", "Failed to load sessions: {0}");
+
+        // ── 应用设置（AppSettingsPane）────────────────────────
+        EN.put("浅色", "Light");
+        EN.put("深色", "Dark");
+        EN.put("自动（服务端优先）", "Auto (server first)");
+        EN.put("仅服务端", "Server only");
+        EN.put("仅本地", "Local only");
+        EN.put("（服务端默认）", "(server default)");
+        EN.put("主题", "Theme");
+        EN.put("语言", "Language");
+        EN.put("语音识别方式", "Voice input");
+        EN.put("账号标签颜色", "Account tag color");
+        EN.put("默认 Provider", "Default provider");
+        EN.put("默认 Model", "Default model");
+        EN.put("主题已保存（桌面端重启后生效）", "Theme saved (takes effect after restart)");
+        EN.put("语言已保存（重启后生效）", "Language saved (takes effect after restart)");
+        EN.put("语音识别方式已保存，立即生效", "Voice input mode saved (applies immediately)");
+        EN.put("默认 Provider 已保存", "Default provider saved");
+        EN.put("默认 Model 已保存", "Default model saved");
+        EN.put("标签颜色已保存", "Tag color saved");
+        EN.put("默认 Provider / Model 用于新建会话；留空表示由服务端决定。",
+                "Default provider / model are used for new sessions; leave empty to let the server decide.");
+
+        // ── 关于（AboutPane）──────────────────────────────────
+        EN.put("检查更新", "Check for updates");
+        EN.put("桌面端（JavaFX）", "Desktop (JavaFX)");
+        EN.put("版本 {0}", "Version {0}");
+        EN.put("复制版本信息", "Copy version info");
+        EN.put("版本信息已复制到剪贴板", "Version info copied to clipboard");
+        EN.put("Nova 与 Neovim 的 chat.nvim 配合使用；"
+                        + "所有会话数据保存在服务端，本机只缓存列表与图片。",
+                "Nova works with chat.nvim in Neovim; all session data lives on the server, "
+                        + "only the list and images are cached locally.");
+        EN.put("正在检查更新…", "Checking for updates…");
+        EN.put("检查更新失败：{0}", "Update check failed: {0}");
+        EN.put("检查更新失败：HTTP {0}", "Update check failed: HTTP {0}");
+        EN.put("检查更新失败：响应为空", "Update check failed: empty response");
+        EN.put("检查更新失败：响应里没有版本号", "Update check failed: no version in response");
+        EN.put("该仓库还没有发布任何版本", "This repository has no releases yet");
+        EN.put("已是最新版本（{0}）", "Already up to date ({0})");
+        EN.put("发现新版本：{0}（当前 {1}）", "New version available: {0} (current {1})");
+
+        // ── 会话操作（SessionActions）─────────────────────────
+        EN.put("重命名会话", "Rename session");
+        EN.put("标题：", "Title:");
+        EN.put("已重命名（仅本地）", "Renamed (local only)");
+        EN.put("已重命名", "Renamed");
+        EN.put("重命名失败：{0}", "Rename failed: {0}");
+        EN.put("已置顶（仅本地）", "Pinned (local only)");
+        EN.put("已取消置顶（仅本地）", "Unpinned (local only)");
+        EN.put("已置顶", "Pinned");
+        EN.put("已取消置顶", "Unpinned");
+        EN.put("置顶操作失败：{0}", "Pin toggle failed: {0}");
+        EN.put("删除会话「{0}」？", "Delete session \"{0}\"?");
+        EN.put("删除会话", "Delete session");
+        EN.put("已删除本地会话", "Local session deleted");
+        EN.put("正在删除会话…", "Deleting session…");
+        EN.put("会话已删除", "Session deleted");
+        EN.put("会话已删除（服务端已不存在）", "Session deleted (already gone on the server)");
+        EN.put("删除失败：{0}", "Delete failed: {0}");
+
+        // ── 会话列表（SessionListCell）────────────────────────
+        EN.put("生成中", "generating");
+
+        // ── 账户计量（QuotaCard）──────────────────────────────
+        EN.put("配额拉取失败", "Failed to fetch quota");
+        EN.put("配额加载中…", "Loading quota…");
+        EN.put("上一次拉取失败，显示的是缓存数值", "Last fetch failed; showing cached values");
+        EN.put("更新于 {0} 分钟前", "Updated {0} min ago");
+        EN.put("更新于 {0} 秒前", "Updated {0} s ago");
+        EN.put("账户余额", "Account balance");
+        EN.put("不可用（调用会被拒绝）", "Unavailable (calls will be refused)");
+        EN.put("赠送 {0}", "Granted {0}");
+        EN.put("充值 {0}", "Topped up {0}");
+
+        // ── skill 补全（SkillCompleter）───────────────────────
+        EN.put("正在加载 skills…", "Loading skills…");
+        EN.put("加载失败：{0}", "Load failed: {0}");
+        EN.put("服务端没有可用的 skill", "No skills available on the server");
+        EN.put("没有匹配的 skill", "No matching skill");
+        EN.put("内置", "built-in");
+
+        // ── 语音输入（DesktopVoiceHelper）─────────────────────
+        EN.put("桌面端暂不支持离线识别，请在设置里改用服务端识别",
+                "Offline recognition is not available on desktop; switch to server recognition in Settings");
+        EN.put("当前账号未配置服务器地址或 API Key",
+                "The current account has no server URL or API key");
+        EN.put("该服务端没有语音识别接口（旧版服务端），无法识别",
+                "This server has no speech recognition endpoint (older server)");
+        EN.put("该服务端没有语音识别接口（旧版服务端）",
+                "This server has no speech recognition endpoint (older server)");
+        EN.put("该服务端没有语音识别接口，请在设置里改用其它方式",
+                "This server has no speech recognition endpoint; pick another mode in Settings");
+        EN.put("录音失败：{0}", "Recording failed: {0}");
+        EN.put("无法启动录音：未找到可用的麦克风",
+                "Cannot start recording: no microphone found");
+        EN.put("正在录音…再点一次结束", "Recording… click again to finish");
+        EN.put("没有听到声音，请再说一次", "No speech detected, please try again");
+        EN.put("正在识别…", "Recognizing…");
+        EN.put("没有识别到内容，请再说一次", "Nothing recognized, please try again");
+        EN.put("识别完成", "Recognition done");
+        EN.put("识别失败：{0}", "Recognition failed: {0}");
+        EN.put("引擎 {0} 不可用，改用服务端默认引擎重试",
+                "Engine {0} is unavailable, retrying with the server default");
+    }
+
+    /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */
+    private static volatile boolean english = false;
+
+    /** 按设置里的语言偏好算一次本次运行的语言（DesktopApp#start 里调） */
+    static void applySettings(SettingsStore settings) {
+        setLanguage(settings != null ? settings.getLanguage() : SettingsStore.LANGUAGE_SYSTEM);
+    }
+
+    /**
+     * 按 SettingsStore.LANGUAGE_* 切换语言
+     *
+     * LANGUAGE_SYSTEM 跟系统 Locale：以 zh 开头算中文，其余算英文 —— 与 Android 端
+     * 「跟随系统」的观感一致（那边由系统的 values / values-en 选择决定）。
+     */
+    static void setLanguage(int language) {
+        if (language == SettingsStore.LANGUAGE_ENGLISH) {
+            english = true;
+        } else if (language == SettingsStore.LANGUAGE_CHINESE) {
+            english = false;
+        } else {
+            english = !Locale.getDefault().getLanguage()
+                    .toLowerCase(Locale.ROOT).startsWith("zh");
+        }
+    }
+
+    static boolean isEnglish() {
+        return english;
+    }
+
+    /** 当前语言下的文案：参数是中文原文，也是查英文表的 key */
+    static String t(String zh) {
+        if (zh == null || !english) {
+            return zh;
+        }
+        String en = EN.get(zh);
+        return en != null ? en : zh;
+    }
+
+    /**
+     * 带占位符的文案
+     *
+     * {0} / {1} 按参数顺序替换（不走 String.format：中文串里常有 % 和「」这类
+     * 字符，套格式串只会给自己找麻烦）。
+     */
+    static String t(String zh, Object... args) {
+        String text = t(zh);
+        if (text == null || args == null || args.length == 0) {
+            return text;
+        }
+        for (int i = 0; i < args.length; i++) {
+            text = text.replace("{" + i + "}", String.valueOf(args[i]));
+        }
+        return text;
+    }
+}
+

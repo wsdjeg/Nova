@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.Optional;
 
 import javafx.scene.control.Alert;
@@ -32,9 +34,9 @@ final class SessionActions {
             return;
         }
         TextInputDialog dialog = new TextInputDialog(session.getTitle());
-        dialog.setTitle("重命名会话");
+        dialog.setTitle(t("重命名会话"));
         dialog.setHeaderText(null);
-        dialog.setContentText("标题：");
+        dialog.setContentText(t("标题："));
         Optional<String> result = dialog.showAndWait();
         if (!result.isPresent()) {
             return;
@@ -47,7 +49,7 @@ final class SessionActions {
         ApiClient apiClient = app.apiClient();
         if (apiClient == null) {
             applyTitle(session, newTitle);
-            app.setStatus("已重命名（仅本地）");
+            app.setStatus(t("已重命名（仅本地）"));
             return;
         }
         apiClient.setSessionTitle(session.getSessionId(), newTitle,
@@ -55,12 +57,12 @@ final class SessionActions {
                     @Override
                     public void onSuccess() {
                         applyTitle(session, newTitle);
-                        app.setStatus("已重命名");
+                        app.setStatus(t("已重命名"));
                     }
 
                     @Override
                     public void onError(String error) {
-                        app.setStatus("重命名失败：" + error);
+                        app.setStatus(t("重命名失败：{0}", error));
                     }
                 });
     }
@@ -81,7 +83,7 @@ final class SessionActions {
         ApiClient apiClient = app.apiClient();
         if (apiClient == null) {
             applyPinned(session, newPinned);
-            app.setStatus(newPinned ? "已置顶（仅本地）" : "已取消置顶（仅本地）");
+            app.setStatus(newPinned ? t("已置顶（仅本地）") : t("已取消置顶（仅本地）"));
             return;
         }
         apiClient.setSessionPinned(session.getSessionId(), newPinned,
@@ -89,12 +91,12 @@ final class SessionActions {
                     @Override
                     public void onSuccess() {
                         applyPinned(session, newPinned);
-                        app.setStatus(newPinned ? "已置顶" : "已取消置顶");
+                        app.setStatus(newPinned ? t("已置顶") : t("已取消置顶"));
                     }
 
                     @Override
                     public void onError(String error) {
-                        app.setStatus("置顶操作失败：" + error);
+                        app.setStatus(t("置顶操作失败：{0}", error));
                     }
                 });
     }
@@ -111,9 +113,9 @@ final class SessionActions {
             return;
         }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                "删除会话「" + session.getTitle() + "」？",
+                t("删除会话「{0}」？", session.getTitle()),
                 ButtonType.OK, ButtonType.CANCEL);
-        alert.setTitle("删除会话");
+        alert.setTitle(t("删除会话"));
         alert.setHeaderText(null);
         Optional<ButtonType> result = alert.showAndWait();
         if (!result.isPresent() || result.get() != ButtonType.OK) {
@@ -123,15 +125,15 @@ final class SessionActions {
         ApiClient apiClient = app.apiClient();
         if (apiClient == null) {
             removeLocal(session);
-            app.setStatus("已删除本地会话");
+            app.setStatus(t("已删除本地会话"));
             return;
         }
-        app.setStatus("正在删除会话…");
+        app.setStatus(t("正在删除会话…"));
         apiClient.deleteSession(session.getSessionId(), new ApiClient.DeleteSessionCallback() {
             @Override
             public void onSuccess() {
                 removeLocal(session);
-                app.setStatus("会话已删除");
+                app.setStatus(t("会话已删除"));
             }
 
             @Override
@@ -139,9 +141,9 @@ final class SessionActions {
                 if (error != null && (error.contains("404") || error.contains("Not Found"))) {
                     // 服务端已经没有这条会话，本地也一并删掉
                     removeLocal(session);
-                    app.setStatus("会话已删除（服务端已不存在）");
+                    app.setStatus(t("会话已删除（服务端已不存在）"));
                 } else {
-                    app.setStatus("删除失败：" + error);
+                    app.setStatus(t("删除失败：{0}", error));
                 }
             }
         });

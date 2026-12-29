@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -41,7 +43,7 @@ final class AboutPane extends VBox {
     private static final int LOGO_SIZE = 64;
 
     private final Label updateLabel = new Label();
-    private final Button checkButton = new Button("检查更新");
+    private final Button checkButton = new Button(t("检查更新"));
 
     AboutPane(DesktopApp app) {
         super(12);
@@ -61,12 +63,12 @@ final class AboutPane extends VBox {
         HBox titleRow = new HBox(title);
         titleRow.setAlignment(Pos.CENTER);
 
-        Label subtitle = new Label("桌面端（JavaFX）");
+        Label subtitle = new Label(t("桌面端（JavaFX）"));
         subtitle.setStyle("-fx-text-fill: #666666;");
         HBox subtitleRow = new HBox(subtitle);
         subtitleRow.setAlignment(Pos.CENTER);
 
-        Label version = new Label("版本 " + NovaVersion.VERSION);
+        Label version = new Label(t("版本 {0}", NovaVersion.VERSION));
         version.setStyle("-fx-text-fill: #333333;");
         HBox versionRow = new HBox(version);
         versionRow.setAlignment(Pos.CENTER);
@@ -75,12 +77,12 @@ final class AboutPane extends VBox {
         repo.setStyle("-fx-text-fill: #1565C0; -fx-font-family: monospace;"
                 + " -fx-font-size: 11px;");
 
-        Button copyVersion = new Button("复制版本信息");
+        Button copyVersion = new Button(t("复制版本信息"));
         copyVersion.setOnAction(e -> {
             ClipboardContent content = new ClipboardContent();
             content.putString("Nova " + NovaVersion.VERSION + " (desktop)");
             Clipboard.getSystemClipboard().setContent(content);
-            updateLabel.setText("版本信息已复制到剪贴板");
+            updateLabel.setText(t("版本信息已复制到剪贴板"));
         });
 
         updateLabel.setWrapText(true);
@@ -91,8 +93,8 @@ final class AboutPane extends VBox {
         HBox actions = new HBox(8, checkButton, copyVersion);
         actions.setAlignment(Pos.CENTER_LEFT);
 
-        Label note = new Label("Nova 与 Neovim 的 chat.nvim 配合使用；"
-                + "所有会话数据保存在服务端，本机只缓存列表与图片。");
+        Label note = new Label(t("Nova 与 Neovim 的 chat.nvim 配合使用；"
+                + "所有会话数据保存在服务端，本机只缓存列表与图片。"));
         note.setWrapText(true);
         note.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");
 
@@ -104,14 +106,14 @@ final class AboutPane extends VBox {
 
     private void checkForUpdates() {
         checkButton.setDisable(true);
-        updateLabel.setText("正在检查更新…");
+        updateLabel.setText(t("正在检查更新…"));
         new Thread(() -> {
             String message;
             try {
                 message = fetchLatestRelease();
             } catch (Exception e) {
                 Log.w(TAG, "update check failed", e);
-                message = "检查更新失败：" + e.getMessage();
+                message = t("检查更新失败：{0}", e.getMessage());
             }
             final String text = message;
             javafx.application.Platform.runLater(() -> {
@@ -132,27 +134,27 @@ final class AboutPane extends VBox {
             conn.setReadTimeout(15000);
             int code = conn.getResponseCode();
             if (code != 200) {
-                return "检查更新失败：HTTP " + code;
+                return t("检查更新失败：HTTP {0}", code);
             }
             try (InputStream in = conn.getInputStream();
                  Scanner scanner = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
                 if (!scanner.hasNext()) {
-                    return "检查更新失败：响应为空";
+                    return t("检查更新失败：响应为空");
                 }
                 JSONArray releases = new JSONArray(scanner.next());
                 if (releases.length() == 0) {
-                    return "该仓库还没有发布任何版本";
+                    return t("该仓库还没有发布任何版本");
                 }
                 JSONObject latest = releases.getJSONObject(0);
                 String tag = latest.optString("tag_name", "");
                 String name = latest.optString("name", "");
                 String label = !tag.isEmpty() ? tag : name;
                 if (label.isEmpty()) {
-                    return "检查更新失败：响应里没有版本号";
+                    return t("检查更新失败：响应里没有版本号");
                 }
                 return label.equals(NovaVersion.VERSION)
-                        ? "已是最新版本（" + label + "）"
-                        : "发现新版本：" + label + "（当前 " + NovaVersion.VERSION + "）";
+                        ? t("已是最新版本（{0}）", label)
+                        : t("发现新版本：{0}（当前 {1}）", label, NovaVersion.VERSION);
             }
         } finally {
             if (conn != null) {

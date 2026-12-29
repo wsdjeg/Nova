@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.List;
 
 import net.wsdjeg.nova.ApiClient;
@@ -36,7 +38,7 @@ final class ProviderCache {
     static void load(ApiClient apiClient, SettingsStore settings, String accountId,
                      Callback callback) {
         if (apiClient == null) {
-            callback.onError("未配置账号");
+            callback.onError(t("未配置账号"));
             return;
         }
         apiClient.getProviders(new ApiClient.ProvidersCallback() {

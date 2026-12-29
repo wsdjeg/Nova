@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,6 +31,9 @@ import net.wsdjeg.nova.Skill;
  * 否则空列表会让弹窗高度塌成 0（Android 端同样为此加了 StatusViewHolder）。
  *
  * 本类只管「弹窗内容 + 过滤」，点击后做什么（把命令写回输入框）由上层回调决定。
+ *
+ * skill 的 name / description / ``/name`` 命令本身都不是文案：它们来自服务端，
+ * 原样渲染，只有「内置」这种界面标签走 {@link DesktopStrings}。
  */
 final class SkillCompleter {
 
@@ -138,7 +143,7 @@ final class SkillCompleter {
         }
         if (apiClient == null) {
             loadFailed = true;
-            lastError = "未配置账号";
+            lastError = t("未配置账号");
             return;
         }
         loading = true;
@@ -197,15 +202,15 @@ final class SkillCompleter {
      */
     private String statusText() {
         if (loading) {
-            return "正在加载 skills…";
+            return t("正在加载 skills…");
         }
         if (loadFailed) {
-            return "加载失败：" + lastError;
+            return t("加载失败：{0}", lastError);
         }
         if (allSkills.isEmpty()) {
-            return loaded ? "服务端没有可用的 skill" : "正在加载 skills…";
+            return loaded ? t("服务端没有可用的 skill") : t("正在加载 skills…");
         }
-        return "没有匹配的 skill";
+        return t("没有匹配的 skill");
     }
 
     private Node buildRow(final Skill skill) {
@@ -215,7 +220,7 @@ final class SkillCompleter {
 
         HBox row = new HBox(8, name);
         if (skill.builtin) {
-            Label builtin = new Label("内置");
+            Label builtin = new Label(t("内置"));
             builtin.setStyle("-fx-text-fill: #888888; -fx-font-size: 10px;"
                     + " -fx-background-color: #E8E8E8; -fx-background-radius: 3;"
                     + " -fx-padding: 0 4 0 4;");

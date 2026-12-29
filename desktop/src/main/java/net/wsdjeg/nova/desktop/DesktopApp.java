@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -50,6 +52,9 @@ import net.wsdjeg.nova.core.SettingsStore;
  *
  * 注意：JavaFX 控件只能在 FX 线程创建，因此 ListView / Label 等在 {@link #start}
  * 里 new，而不是做成字段初始化器（字段初始化发生在主线程，早于 FX 线程就绪）。
+ *
+ * 界面文案走 {@link DesktopStrings}（中文原文当 key，英译在表里）——
+ * 语言在 {@link #start} 里算一次，必须早于任何控件创建。
  */
 public final class DesktopApp extends Application {
 
@@ -132,6 +137,10 @@ public final class DesktopApp extends Application {
         Platforms.set(new JavaFxPlatform());
         Labels.Holder.set(() -> "New Session");
 
+        // 界面语言要在建第一个控件之前定下来：Label 的文本是创建时的快照，
+        // 之后改设置不会回写到已经建好的控件上（设置页因此提示「重启后生效」）。
+        DesktopStrings.applySettings(settings);
+
         rebuildApiClient();
 
         sessionList = new ListView<>();
@@ -210,7 +219,7 @@ public final class DesktopApp extends Application {
         allSessions.clear();
         allSessions.addAll(cached);
         applySessionFilter();
-        setStatus("已从本地缓存载入 " + cached.size() + " 个会话");
+        setStatus(t("已从本地缓存载入 {0} 个会话", cached.size()));
     }
 
     /**
@@ -256,24 +265,24 @@ public final class DesktopApp extends Application {
             apiClient = null;
         }
         if (accountLabel != null) {
-            accountLabel.setText("账号：" + (activeAccount != null
+            accountLabel.setText(t("账号：{0}", activeAccount != null
                     ? activeAccount.getDisplayName()
-                    : "未配置账号"));
+                    : t("未配置账号")));
         }
     }
 
     /** 会话右键菜单：设置 / 重命名 / 置顶 / 删除 */
     private ContextMenu buildSessionMenu(SessionListCell cell) {
-        MenuItem settings = new MenuItem("会话设置…");
+        MenuItem settings = new MenuItem(t("会话设置…"));
         settings.setOnAction(e -> openSessionSettings(cell.getItem()));
 
-        MenuItem rename = new MenuItem("重命名…");
+        MenuItem rename = new MenuItem(t("重命名…"));
         rename.setOnAction(e -> sessionActions.rename(cell.getItem()));
 
-        MenuItem pin = new MenuItem("切换置顶");
+        MenuItem pin = new MenuItem(t("切换置顶"));
         pin.setOnAction(e -> sessionActions.togglePin(cell.getItem()));
 
-        MenuItem delete = new MenuItem("删除…");
+        MenuItem delete = new MenuItem(t("删除…"));
         delete.setOnAction(e -> sessionActions.delete(cell.getItem()));
 
         return new ContextMenu(settings, rename, pin, delete);
@@ -304,7 +313,7 @@ public final class DesktopApp extends Application {
         }
         SessionSettingsPane pane = new SessionSettingsPane(this, session,
                 saved -> refreshSessions());
-        settingsWindow = newOwnedWindow("会话设置 · " + session.getTitle());
+        settingsWindow = newOwnedWindow(t("会话设置 · {0}", session.getTitle()));
         settingsWindow.setScene(new Scene(pane, 620, 620));
         settingsWindow.setOnCloseRequest(e -> settingsWindow = null);
         settingsWindow.show();
@@ -312,33 +321,33 @@ public final class DesktopApp extends Application {
     }
 
     private ToolBar buildToolBar() {
-        Button refresh = new Button("刷新会话");
+        Button refresh = new Button(t("刷新会话"));
         refresh.setOnAction(e -> refreshSessions());
 
-        Button newSession = new Button("新建会话");
+        Button newSession = new Button(t("新建会话"));
         newSession.setOnAction(e -> chatPane.createSession());
 
-        Button accounts = new Button("账号");
+        Button accounts = new Button(t("账号"));
         accounts.setOnAction(e -> openAccountManager());
 
-        Button trash = new Button("回收站");
+        Button trash = new Button(t("回收站"));
         trash.setOnAction(e -> openTrash());
 
-        Button usage = new Button("用量统计");
+        Button usage = new Button(t("用量统计"));
         usage.setOnAction(e -> openUsageStats());
 
-        Button serverLogs = new Button("服务端日志");
+        Button serverLogs = new Button(t("服务端日志"));
         serverLogs.setOnAction(e -> openServerLogs());
 
-        Button appSettings = new Button("设置");
+        Button appSettings = new Button(t("设置"));
         appSettings.setOnAction(e -> openAppSettings());
 
-        Button about = new Button("关于");
+        Button about = new Button(t("关于"));
         about.setOnAction(e -> openAbout());
 
-        accountLabel = new Label("账号：" + (activeAccount != null
+        accountLabel = new Label(t("账号：{0}", activeAccount != null
                 ? activeAccount.getDisplayName()
-                : "未配置账号"));
+                : t("未配置账号")));
 
         return new ToolBar(refresh, newSession, accounts, trash, usage, serverLogs,
                 appSettings, about, accountLabel);
@@ -351,7 +360,7 @@ public final class DesktopApp extends Application {
             return;
         }
         AppSettingsPane pane = new AppSettingsPane(this);
-        appSettingsWindow = newOwnedWindow("设置");
+        appSettingsWindow = newOwnedWindow(t("设置"));
         appSettingsWindow.setScene(new Scene(pane, 560, 460));
         appSettingsWindow.setOnCloseRequest(e -> appSettingsWindow = null);
         appSettingsWindow.show();
@@ -364,7 +373,7 @@ public final class DesktopApp extends Application {
             return;
         }
         AboutPane pane = new AboutPane(this);
-        aboutWindow = newOwnedWindow("关于 Nova");
+        aboutWindow = newOwnedWindow(t("关于 Nova"));
         // 比原来高一点：关于页顶部加了 logo（与 Android 端 AboutActivity 一致）
         aboutWindow.setScene(new Scene(pane, 460, 420));
         aboutWindow.setOnCloseRequest(e -> aboutWindow = null);
@@ -382,7 +391,7 @@ public final class DesktopApp extends Application {
             return;
         }
         ServerLogPane pane = new ServerLogPane(this);
-        serverLogWindow = newOwnedWindow("服务端运行日志");
+        serverLogWindow = newOwnedWindow(t("服务端运行日志"));
         serverLogWindow.setScene(new Scene(pane, 900, 540));
         serverLogWindow.setOnCloseRequest(e -> {
             pane.stop();
@@ -399,7 +408,7 @@ public final class DesktopApp extends Application {
             return;
         }
         UsageStatsPane pane = new UsageStatsPane(this);
-        usageWindow = newOwnedWindow("用量统计");
+        usageWindow = newOwnedWindow(t("用量统计"));
         usageWindow.setScene(new Scene(pane, 760, 520));
         usageWindow.setOnCloseRequest(e -> usageWindow = null);
         usageWindow.show();
@@ -413,7 +422,7 @@ public final class DesktopApp extends Application {
             return;
         }
         TrashPane pane = new TrashPane(this);
-        trashWindow = newOwnedWindow("会话回收站");
+        trashWindow = newOwnedWindow(t("会话回收站"));
         trashWindow.setScene(new Scene(pane, 720, 520));
         trashWindow.setOnCloseRequest(e -> trashWindow = null);
         trashWindow.show();
@@ -428,7 +437,7 @@ public final class DesktopApp extends Application {
         }
         AccountManagerPane pane = new AccountManagerPane(accountManager, settings,
                 this::onAccountsChanged);
-        accountWindow = newOwnedWindow("账号管理");
+        accountWindow = newOwnedWindow(t("账号管理"));
         accountWindow.setScene(new Scene(pane, 720, 460));
         accountWindow.setOnCloseRequest(e -> accountWindow = null);
         accountWindow.show();
@@ -456,7 +465,7 @@ public final class DesktopApp extends Application {
     private SplitPane buildSplitPane() {
         // 搜索框在列表上方（对应 Android 会话列表的搜索栏）
         sessionSearch = new TextField();
-        sessionSearch.setPromptText("搜索会话标题…");
+        sessionSearch.setPromptText(t("搜索会话标题…"));
         sessionSearch.textProperty().addListener((obs, old, now) -> {
             searchQuery = now != null ? now.trim() : "";
             applySessionFilter();
@@ -557,12 +566,12 @@ public final class DesktopApp extends Application {
     /** 拉取当前账号的会话列表 */
     void refreshSessions() {
         if (apiClient == null) {
-            setStatus("请先在账号管理里配置服务器地址与 API Key");
+            setStatus(t("请先在账号管理里配置服务器地址与 API Key"));
             return;
         }
         String accountId = activeAccount != null ? activeAccount.getId() : null;
         refreshProviderNames(accountId);
-        setStatus("加载会话列表…");
+        setStatus(t("加载会话列表…"));
         apiClient.getSessions(accountId, new ApiClient.SessionsCallback() {
             @Override
             public void onSuccess(java.util.List<Session> sessions) {
@@ -576,13 +585,14 @@ public final class DesktopApp extends Application {
                 }
                 applySessionFilter();
                 setStatus(searchQuery.isEmpty()
-                        ? "已加载 " + sessions.size() + " 个会话"
-                        : "共 " + sessions.size() + " 个会话，已筛选 " + sessionList.getItems().size() + " 个");
+                        ? t("已加载 {0} 个会话", sessions.size())
+                        : t("共 {0} 个会话，已筛选 {1} 个",
+                                sessions.size(), sessionList.getItems().size()));
             }
 
             @Override
             public void onError(String error) {
-                setStatus("会话列表加载失败：" + error);
+                setStatus(t("会话列表加载失败：{0}", error));
             }
         });
     }

@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
@@ -61,7 +63,7 @@ final class QuotaCard extends VBox {
         hide(ageLabel);
 
         if (!quota.hasData()) {
-            showStatus(quota.isFailed() ? "配额拉取失败" : "配额加载中…");
+            showStatus(quota.isFailed() ? t("配额拉取失败") : t("配额加载中…"));
             return;
         }
 
@@ -73,13 +75,13 @@ final class QuotaCard extends VBox {
         }
         if (quota.isFailed()) {
             // 数值是上一次成功的快照，标注出来避免误当成实时数据
-            showStatus("上一次拉取失败，显示的是缓存数值");
+            showStatus(t("上一次拉取失败，显示的是缓存数值"));
         }
         if (quota.getAgeMs() >= 0) {
             long seconds = quota.getAgeMs() / 1000L;
             ageLabel.setText(seconds >= 60
-                    ? "更新于 " + (seconds / 60L) + " 分钟前"
-                    : "更新于 " + seconds + " 秒前");
+                    ? t("更新于 {0} 分钟前", seconds / 60L)
+                    : t("更新于 {0} 秒前", seconds));
             ageLabel.setVisible(true);
             ageLabel.setManaged(true);
         }
@@ -111,7 +113,7 @@ final class QuotaCard extends VBox {
     }
 
     private VBox buildBalanceRow(QuotaBalance balance) {
-        Label caption = new Label("账户余额");
+        Label caption = new Label(t("账户余额"));
         caption.setStyle("-fx-text-fill: #333333;");
 
         Region spacer = new Region();
@@ -129,7 +131,7 @@ final class QuotaCard extends VBox {
         if (!balance.isAvailable()) {
             // available=false 由 provider 直给（DeepSeek：调用会被 402 拒绝），
             // 金额仍照常打印，只把副行换成告警文案
-            Label warn = new Label("不可用（调用会被拒绝）");
+            Label warn = new Label(t("不可用（调用会被拒绝）"));
             warn.setStyle("-fx-text-fill: #B00020; -fx-font-size: 11px;");
             box.getChildren().add(warn);
             return box;
@@ -137,13 +139,13 @@ final class QuotaCard extends VBox {
 
         StringBuilder detail = new StringBuilder();
         if (balance.hasGranted()) {
-            detail.append("赠送 ").append(balance.formatAmount(balance.getGranted()));
+            detail.append(t("赠送 {0}", balance.formatAmount(balance.getGranted())));
         }
         if (balance.hasToppedUp()) {
             if (detail.length() > 0) {
                 detail.append(" · ");
             }
-            detail.append("充值 ").append(balance.formatAmount(balance.getToppedUp()));
+            detail.append(t("充值 {0}", balance.formatAmount(balance.getToppedUp())));
         }
         if (detail.length() > 0) {
             Label detailLabel = new Label(detail.toString());

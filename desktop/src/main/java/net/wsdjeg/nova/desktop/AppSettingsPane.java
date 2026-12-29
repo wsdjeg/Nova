@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.ComboBox;
@@ -20,36 +22,43 @@ import net.wsdjeg.nova.core.SettingsStore;
  *
  * 与 Android 端同一组设置项与同一个存储（SettingsStore）：
  * - 主题：system / light / dark（THEME_SYSTEM / _LIGHT / _DARK）
- * - 语言：system / english / chinese（桌面端目前只有中文界面，这里只落盘、
- *   不切换 UI 文案 —— 与 Android 端「只存用户选择、实际应用留各端」的分工一致）
+ * - 语言：system / english / chinese（文案表见 {@link DesktopStrings}；
+ *   保存后提示「重启后生效」—— 已建好的 JavaFX 控件文本是创建时的快照）
  * - 语音识别方式：auto / server / local（客户端偏好，与账号无关）
  * - 账号标签颜色：自动 + 5 色（AUTO_COLOR_INDEX = -1）
  * - 默认 provider / model：新建会话时带上，留空表示由服务端决定
  *
  * 三项偏好都**写穿**（改了立即落盘）：语音识别方式这一项尤其重要 ——
- * ChatVoiceHelper 每次开始语音输入都现读它，所以改完不用重启就生效
+ * DesktopVoiceHelper 每次开始语音输入都现读它，所以改完不用重启就生效
  * （见 AGENTS.md 的 "Server-Side Speech Recognition"）。
  *
  * 本页**没有**微信 / 飞书入口：那两个凭证存在服务端、跟账号走，入口在
  * 账号编辑页（见 AGENTS.md 的 "WeChat Login Entry (per account)"）。
+ *
+ * 文案数组是**实例字段**（不是 static final）：语言是 DesktopApp#start 里
+ * 才定下来的，写成 static 会在类加载时就用当时的语言求值一次。
  */
 final class AppSettingsPane extends VBox {
 
-    private static final String[] THEME_LABELS = {"跟随系统", "浅色", "深色"};
     private static final int[] THEME_VALUES = {
             SettingsStore.THEME_SYSTEM, SettingsStore.THEME_LIGHT, SettingsStore.THEME_DARK};
 
-    private static final String[] LANGUAGE_LABELS = {"跟随系统", "English", "简体中文"};
     private static final int[] LANGUAGE_VALUES = {
             SettingsStore.LANGUAGE_SYSTEM, SettingsStore.LANGUAGE_ENGLISH,
             SettingsStore.LANGUAGE_CHINESE};
 
-    private static final String[] VOICE_LABELS = {"自动（服务端优先）", "仅服务端", "仅本地"};
     private static final int[] VOICE_VALUES = {
             SettingsStore.VOICE_AUTO, SettingsStore.VOICE_SERVER, SettingsStore.VOICE_LOCAL};
 
+    private final String[] themeLabels = {
+            t("跟随系统"), t("浅色"), t("深色")};
+    private final String[] languageLabels = {
+            t("跟随系统"), "English", "简体中文"};
+    private final String[] voiceLabels = {
+            t("自动（服务端优先）"), t("仅服务端"), t("仅本地")};
+
     /** 下拉框里的「服务端默认」占位项（对应存储里的空字符串） */
-    private static final String SERVER_DEFAULT = "（服务端默认）";
+    private final String serverDefault = t("（服务端默认）");
 
     private final DesktopApp app;
 
@@ -87,7 +96,7 @@ final class AppSettingsPane extends VBox {
     // ==================== 控件 ====================
 
     private void buildControls() {
-        themeBox.getItems().setAll(THEME_LABELS);
+        themeBox.getItems().setAll(themeLabels);
         themeBox.setMaxWidth(Double.MAX_VALUE);
         themeBox.setOnAction(e -> {
             if (initializing) {
@@ -98,10 +107,10 @@ final class AppSettingsPane extends VBox {
                 return;
             }
             settings().setThemeMode(THEME_VALUES[idx]);
-            statusLabel.setText("主题已保存（桌面端重启后生效）");
+            statusLabel.setText(t("主题已保存（桌面端重启后生效）"));
         });
 
-        languageBox.getItems().setAll(LANGUAGE_LABELS);
+        languageBox.getItems().setAll(languageLabels);
         languageBox.setMaxWidth(Double.MAX_VALUE);
         languageBox.setOnAction(e -> {
             if (initializing) {
@@ -112,10 +121,10 @@ final class AppSettingsPane extends VBox {
                 return;
             }
             settings().setLanguage(LANGUAGE_VALUES[idx]);
-            statusLabel.setText("语言偏好已保存");
+            statusLabel.setText(t("语言已保存（重启后生效）"));
         });
 
-        voiceBox.getItems().setAll(VOICE_LABELS);
+        voiceBox.getItems().setAll(voiceLabels);
         voiceBox.setMaxWidth(Double.MAX_VALUE);
         voiceBox.setOnAction(e -> {
             if (initializing) {
@@ -127,7 +136,7 @@ final class AppSettingsPane extends VBox {
             }
             // 立即落盘：聊天页每次开始语音输入都现读该值，无需重启
             settings().setVoiceInputMode(VOICE_VALUES[idx]);
-            statusLabel.setText("语音识别方式已保存，立即生效");
+            statusLabel.setText(t("语音识别方式已保存，立即生效"));
         });
 
         providerBox.setMaxWidth(Double.MAX_VALUE);
@@ -136,7 +145,7 @@ final class AppSettingsPane extends VBox {
                 return;
             }
             String provider = providerBox.getValue();
-            if (SERVER_DEFAULT.equals(provider)) {
+            if (serverDefault.equals(provider)) {
                 provider = "";
             }
             settings().setDefaultProvider(provider);
@@ -145,7 +154,7 @@ final class AppSettingsPane extends VBox {
                 settings().setDefaultModel("");
             }
             rebuildModelBox(provider);
-            statusLabel.setText("默认 Provider 已保存");
+            statusLabel.setText(t("默认 Provider 已保存"));
         });
 
         modelBox.setMaxWidth(Double.MAX_VALUE);
@@ -154,11 +163,11 @@ final class AppSettingsPane extends VBox {
                 return;
             }
             String model = modelBox.getValue();
-            if (SERVER_DEFAULT.equals(model)) {
+            if (serverDefault.equals(model)) {
                 model = "";
             }
             settings().setDefaultModel(model);
-            statusLabel.setText("默认 Model 已保存");
+            statusLabel.setText(t("默认 Model 已保存"));
         });
     }
 
@@ -168,22 +177,22 @@ final class AppSettingsPane extends VBox {
         grid.setVgap(10);
 
         int row = 0;
-        grid.add(new Label("主题"), 0, row);
+        grid.add(new Label(t("主题")), 0, row);
         grid.add(themeBox, 1, row++);
 
-        grid.add(new Label("语言"), 0, row);
+        grid.add(new Label(t("语言")), 0, row);
         grid.add(languageBox, 1, row++);
 
-        grid.add(new Label("语音识别方式"), 0, row);
+        grid.add(new Label(t("语音识别方式")), 0, row);
         grid.add(voiceBox, 1, row++);
 
-        grid.add(new Label("账号标签颜色"), 0, row);
+        grid.add(new Label(t("账号标签颜色")), 0, row);
         grid.add(buildColorRow(), 1, row++);
 
-        grid.add(new Label("默认 Provider"), 0, row);
+        grid.add(new Label(t("默认 Provider")), 0, row);
         grid.add(providerBox, 1, row++);
 
-        grid.add(new Label("默认 Model"), 0, row);
+        grid.add(new Label(t("默认 Model")), 0, row);
         grid.add(modelBox, 1, row++);
 
         GridPane.setHgrow(themeBox, Priority.ALWAYS);
@@ -192,7 +201,7 @@ final class AppSettingsPane extends VBox {
         GridPane.setHgrow(providerBox, Priority.ALWAYS);
         GridPane.setHgrow(modelBox, Priority.ALWAYS);
 
-        Label hint = new Label("默认 Provider / Model 用于新建会话；留空表示由服务端决定。");
+        Label hint = new Label(t("默认 Provider / Model 用于新建会话；留空表示由服务端决定。"));
         hint.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;");
         hint.setWrapText(true);
 
@@ -205,7 +214,7 @@ final class AppSettingsPane extends VBox {
         HBox row = new HBox(6);
         row.setAlignment(Pos.CENTER_LEFT);
 
-        addColorButton(row, "自动", SettingsStore.AUTO_COLOR_INDEX);
+        addColorButton(row, t("自动"), SettingsStore.AUTO_COLOR_INDEX);
         for (int i = 0; i < AccountTagColors.COLORS.length; i++) {
             addColorButton(row, "", i);
         }
@@ -225,7 +234,7 @@ final class AppSettingsPane extends VBox {
                 return;
             }
             settings().setAccountTagColorIndex(colorIndex);
-            statusLabel.setText("标签颜色已保存");
+            statusLabel.setText(t("标签颜色已保存"));
         });
         row.getChildren().add(button);
     }
@@ -288,19 +297,19 @@ final class AppSettingsPane extends VBox {
         String savedModel = settings().getDefaultModel();
 
         initializing = true;
-        providerBox.getItems().setAll(SERVER_DEFAULT);
-        modelBox.getItems().setAll(SERVER_DEFAULT);
+        providerBox.getItems().setAll(serverDefault);
+        modelBox.getItems().setAll(serverDefault);
         if (savedProvider != null && !savedProvider.isEmpty()) {
             providerBox.getItems().add(savedProvider);
             providerBox.setValue(savedProvider);
         } else {
-            providerBox.setValue(SERVER_DEFAULT);
+            providerBox.setValue(serverDefault);
         }
         if (savedModel != null && !savedModel.isEmpty()) {
             modelBox.getItems().add(savedModel);
             modelBox.setValue(savedModel);
         } else {
-            modelBox.setValue(SERVER_DEFAULT);
+            modelBox.setValue(serverDefault);
         }
         initializing = false;
 
@@ -324,7 +333,7 @@ final class AppSettingsPane extends VBox {
     private void applyProviders(java.util.List<Provider> providers) {
         providerModels.clear();
         initializing = true;
-        providerBox.getItems().setAll(SERVER_DEFAULT);
+        providerBox.getItems().setAll(serverDefault);
         for (Provider provider : providers) {
             providerBox.getItems().add(provider.name);
             providerModels.put(provider.name, provider.models);
@@ -337,7 +346,7 @@ final class AppSettingsPane extends VBox {
             }
             providerBox.setValue(savedProvider);
         } else {
-            providerBox.setValue(SERVER_DEFAULT);
+            providerBox.setValue(serverDefault);
         }
         initializing = false;
         rebuildModelBox(savedProvider);
@@ -346,7 +355,7 @@ final class AppSettingsPane extends VBox {
     /** 按 provider 重建 Model 下拉框；保留已保存的 model（不在列表里也加进去） */
     private void rebuildModelBox(String provider) {
         initializing = true;
-        modelBox.getItems().setAll(SERVER_DEFAULT);
+        modelBox.getItems().setAll(serverDefault);
         if (provider != null && !provider.isEmpty()) {
             java.util.List<String> models = providerModels.get(provider);
             if (models != null) {
@@ -360,7 +369,7 @@ final class AppSettingsPane extends VBox {
             }
             modelBox.setValue(savedModel);
         } else {
-            modelBox.setValue(SERVER_DEFAULT);
+            modelBox.setValue(serverDefault);
         }
         initializing = false;
     }
