@@ -1,8 +1,9 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
-import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -56,13 +57,13 @@ final class LarkLoginPane extends VBox {
     private final Label badge = new Label();
     private final Label status = new Label();
     private final Label subStatus = new Label();
-    private final Label progress = new Label("轮询中…");
+    private final Label progress = new Label(t("轮询中…"));
     private final Label authorizeUrlLabel = new Label();
     private final TextField codeField = new TextField();
-    private final Button openButton = new Button("打开授权链接");
-    private final Button copyButton = new Button("复制链接");
-    private final Button submitButton = new Button("提交授权码");
-    private final Button startButton = new Button("开始授权");
+    private final Button openButton = new Button(t("打开授权链接"));
+    private final Button copyButton = new Button(t("复制链接"));
+    private final Button submitButton = new Button(t("提交授权码"));
+    private final Button startButton = new Button(t("开始授权"));
     private final Label detail = new Label();
     private final VBox cardSteps = new VBox(6);
     private final VBox cardDetail = new VBox(6);
@@ -79,8 +80,9 @@ final class LarkLoginPane extends VBox {
         setPadding(new Insets(14));
         setPrefWidth(460);
 
-        Label title = new Label("飞书用户授权" + (accountName != null && !accountName.isEmpty()
-                ? " · " + accountName : ""));
+        Label title = new Label(accountName != null && !accountName.isEmpty()
+                ? t("飞书用户授权 · {0}", accountName)
+                : t("飞书用户授权"));
         title.setStyle("-fx-font-weight: bold; -fx-font-size: 14px;");
 
         // ── 状态卡片 ──
@@ -101,13 +103,13 @@ final class LarkLoginPane extends VBox {
         authorizeUrlLabel.setWrapText(true);
         authorizeUrlLabel.setStyle("-fx-font-family: monospace; -fx-font-size: 10px;"
                 + " -fx-text-fill: #1565C0;");
-        authorizeUrlLabel.setText("（尚未获取到授权链接）");
+        authorizeUrlLabel.setText(t("（尚未获取到授权链接）"));
 
         openButton.setOnAction(e -> openAuthorizeUrl());
         copyButton.setOnAction(e -> copyAuthorizeUrl());
         submitButton.setOnAction(e -> submitCode());
 
-        codeField.setPromptText("粘贴重定向 URL 里的 code（或整条 URL）");
+        codeField.setPromptText(t("粘贴重定向 URL 里的 code（或整条 URL）"));
         submitButton.disableProperty().bind(codeField.textProperty().isEmpty());
 
         HBox urlButtons = new HBox(8, openButton, copyButton);
@@ -117,12 +119,13 @@ final class LarkLoginPane extends VBox {
         HBox.setHgrow(codeField, javafx.scene.layout.Priority.ALWAYS);
 
         cardSteps.getChildren().addAll(
-                new Label("授权链接"),
+                new Label(t("授权链接")),
                 authorizeUrlLabel,
                 urlButtons,
-                new Label("授权码"),
+                new Label(t("授权码")),
                 codeRow,
-                hint("在飞书里同意授权后，浏览器会跳到回调地址；把地址里的 code 参数（或整条地址）粘回来。"));
+                hint(t("在飞书里同意授权后，浏览器会跳到回调地址；"
+                        + "把地址里的 code 参数（或整条地址）粘回来。")));
         cardSteps.setPadding(new Insets(10));
         cardSteps.setStyle("-fx-background-color: #FAFAFA; -fx-background-radius: 4;"
                 + " -fx-border-color: #DDDDDD; -fx-border-radius: 4;");
@@ -185,8 +188,8 @@ final class LarkLoginPane extends VBox {
     /** 启动授权流程（第一次 status 调用会让服务端启动流程并返回 authorize_url） */
     private void startLoginFlow() {
         if (apiClient == null) {
-            setBadge("未配置", "#666666", "#EEEEEE");
-            status.setText("请先保存账号（服务器地址 + API Key）");
+            setBadge(t("未配置"), "#666666", "#EEEEEE");
+            status.setText(t("请先保存账号（服务器地址 + API Key）"));
             subStatus.setText("");
             hide(cardSteps);
             setDetail("");
@@ -198,14 +201,14 @@ final class LarkLoginPane extends VBox {
         currentAuthorizeUrl = "";
         connected = false;
         polling = true;
-        startButton.setText("停止轮询");
+        startButton.setText(t("停止轮询"));
         startButton.setDisable(false);
-        progress.setText("轮询中…");
+        progress.setText(t("轮询中…"));
         cardSteps.setVisible(true);
         cardSteps.setManaged(true);
-        authorizeUrlLabel.setText("（正在获取授权链接）");
-        setBadge("启动中", "#666666", "#EEEEEE");
-        status.setText("正在启动飞书授权流程…");
+        authorizeUrlLabel.setText(t("（正在获取授权链接）"));
+        setBadge(t("启动中"), "#666666", "#EEEEEE");
+        status.setText(t("正在启动飞书授权流程…"));
         subStatus.setText("");
         setDetail("");
         pollLoginStatus();
@@ -219,7 +222,7 @@ final class LarkLoginPane extends VBox {
         }
         progress.setText("");
         if (apiClient != null) {
-            startButton.setText(connected ? "重新授权" : "开始授权");
+            startButton.setText(connected ? t("重新授权") : t("开始授权"));
         }
     }
 
@@ -244,8 +247,8 @@ final class LarkLoginPane extends VBox {
         }
         polling = true;
         pollCount = 0;
-        startButton.setText("停止轮询");
-        progress.setText("轮询中…");
+        startButton.setText(t("停止轮询"));
+        progress.setText(t("轮询中…"));
         cardSteps.setVisible(true);
         cardSteps.setManaged(true);
         scheduleNextPoll();
@@ -257,9 +260,9 @@ final class LarkLoginPane extends VBox {
             return;
         }
         startButton.setDisable(true);
-        progress.setText("清除授权中…");
-        setBadge("清除中", "#666666", "#EEEEEE");
-        status.setText("正在清除已保存的飞书用户授权…");
+        progress.setText(t("清除授权中…"));
+        setBadge(t("清除中"), "#666666", "#EEEEEE");
+        status.setText(t("正在清除已保存的飞书用户授权…"));
         subStatus.setText("");
         setDetail("");
 
@@ -274,10 +277,10 @@ final class LarkLoginPane extends VBox {
             public void onError(String error) {
                 startButton.setDisable(false);
                 progress.setText("");
-                setBadge("失败", "#B00020", "#FFEBEE");
-                status.setText("清除授权失败");
+                setBadge(t("失败"), "#B00020", "#FFEBEE");
+                status.setText(t("清除授权失败"));
                 subStatus.setText(error);
-                startButton.setText("重新授权");
+                startButton.setText(t("重新授权"));
             }
         });
     }
@@ -289,10 +292,10 @@ final class LarkLoginPane extends VBox {
         if (pollCount >= MAX_POLL_COUNT) {
             polling = false;
             progress.setText("");
-            startButton.setText("开始授权");
-            setBadge("失败", "#B00020", "#FFEBEE");
-            status.setText("轮询超时");
-            subStatus.setText("授权链接可能已经过期，请重新开始");
+            startButton.setText(t("开始授权"));
+            setBadge(t("失败"), "#B00020", "#FFEBEE");
+            status.setText(t("轮询超时"));
+            subStatus.setText(t("授权链接可能已经过期，请重新开始"));
             return;
         }
         pollCount++;
@@ -311,8 +314,8 @@ final class LarkLoginPane extends VBox {
                     return;
                 }
                 Log.e(TAG, "poll error: " + error);
-                setBadge("失败", "#B00020", "#FFEBEE");
-                status.setText("轮询出错：" + error);
+                setBadge(t("失败"), "#B00020", "#FFEBEE");
+                status.setText(t("轮询出错：{0}", error));
                 scheduleNextPoll();
             }
         });
@@ -346,19 +349,19 @@ final class LarkLoginPane extends VBox {
             polling = false;
             connected = true;
             progress.setText("");
-            startButton.setText("重新授权");
+            startButton.setText(t("重新授权"));
             submitButton.setDisable(true);
-            setBadge("已授权", "#2E7D32", "#E8F5E9");
-            status.setText("该账号已完成过飞书用户授权");
-            subStatus.setText("服务端已保存 token，无需重新走授权流程");
+            setBadge(t("已授权"), "#2E7D32", "#E8F5E9");
+            status.setText(t("该账号已完成过飞书用户授权"));
+            subStatus.setText(t("服务端已保存 token，无需重新走授权流程"));
             // 已有授权：没有要做的步骤
             hide(cardSteps);
             setDetail(buildConnectedDetail(result));
 
         } else if (result.isWaiting()) {
-            setBadge("等待授权", "#666666", "#EEEEEE");
-            status.setText("请在浏览器里打开授权链接并同意授权");
-            subStatus.setText("授权链接 5 分钟内有效；过期后会自动换发新的");
+            setBadge(t("等待授权"), "#666666", "#EEEEEE");
+            status.setText(t("请在浏览器里打开授权链接并同意授权"));
+            subStatus.setText(t("授权链接 5 分钟内有效；过期后会自动换发新的"));
             progress.setText("");
             cardSteps.setVisible(true);
             cardSteps.setManaged(true);
@@ -371,16 +374,16 @@ final class LarkLoginPane extends VBox {
                 authorizeUrlLabel.setText(result.authorizeUrl);
             } else if (!result.isFresh) {
                 currentAuthorizeUrl = "";
-                authorizeUrlLabel.setText("（授权链接已过期，正在等待换发新的链接…）");
+                authorizeUrlLabel.setText(t("（授权链接已过期，正在等待换发新的链接…）"));
             }
             updateDetail(result);
             scheduleNextPoll();
 
         } else if (result.isExchanging()) {
-            setBadge("换取中", "#666666", "#EEEEEE");
-            status.setText("已提交授权码，服务端正在换取 token…");
-            subStatus.setText("稍等片刻，本页会自动更新结果");
-            progress.setText("换取中…");
+            setBadge(t("换取中"), "#666666", "#EEEEEE");
+            status.setText(t("已提交授权码，服务端正在换取 token…"));
+            subStatus.setText(t("稍等片刻，本页会自动更新结果"));
+            progress.setText(t("换取中…"));
             updateDetail(result);
             scheduleNextPoll();
 
@@ -388,11 +391,11 @@ final class LarkLoginPane extends VBox {
             polling = false;
             connected = true;
             progress.setText("");
-            startButton.setText("重新授权");
+            startButton.setText(t("重新授权"));
             submitButton.setDisable(true);
-            setBadge("已授权", "#2E7D32", "#E8F5E9");
-            status.setText("飞书用户授权成功");
-            subStatus.setText("token 已保存到服务端");
+            setBadge(t("已授权"), "#2E7D32", "#E8F5E9");
+            status.setText(t("飞书用户授权成功"));
+            subStatus.setText(t("token 已保存到服务端"));
             hide(cardSteps);
             setDetail(buildConnectedDetail(result));
 
@@ -401,26 +404,26 @@ final class LarkLoginPane extends VBox {
             // 继续轮询会静默开一条新的授权流程
             polling = false;
             progress.setText("");
-            startButton.setText("开始授权");
+            startButton.setText(t("开始授权"));
             submitButton.setDisable(false);
-            setBadge("失败", "#B00020", "#FFEBEE");
-            status.setText("授权失败");
+            setBadge(t("失败"), "#B00020", "#FFEBEE");
+            status.setText(t("授权失败"));
             subStatus.setText(result.error != null ? result.error : result.message);
             setDetail("");
 
         } else if (result.isConfigError()) {
             polling = false;
             progress.setText("");
-            startButton.setText("开始授权");
+            startButton.setText(t("开始授权"));
             submitButton.setDisable(true);
-            setBadge("配置错误", "#B00020", "#FFEBEE");
-            status.setText("服务端缺少飞书应用配置（app_id / app_secret）");
+            setBadge(t("配置错误"), "#B00020", "#FFEBEE");
+            status.setText(t("服务端缺少飞书应用配置（app_id / app_secret）"));
             subStatus.setText(result.error != null ? result.error : "");
             setDetail("");
 
         } else {
-            setBadge("未知", "#666666", "#EEEEEE");
-            status.setText("未识别的状态：" + result.status);
+            setBadge(t("未知"), "#666666", "#EEEEEE");
+            status.setText(t("未识别的状态：{0}", result.status));
             subStatus.setText("");
             scheduleNextPoll();
         }
@@ -430,13 +433,13 @@ final class LarkLoginPane extends VBox {
     private static String buildConnectedDetail(LarkLoginResult result) {
         StringBuilder sb = new StringBuilder();
         if (result.expiresIn > 0) {
-            sb.append("access_token 剩余 ").append(result.expiresIn).append(" 秒");
+            sb.append(t("access_token 剩余 {0} 秒", result.expiresIn));
         }
         if (result.scope != null && !result.scope.isEmpty()) {
             appendLine(sb, "scope: " + result.scope);
         }
         if (result.path != null && !result.path.isEmpty()) {
-            appendLine(sb, "服务端文件: " + result.path);
+            appendLine(sb, t("服务端文件: {0}", result.path));
         }
         return sb.toString();
     }
@@ -448,8 +451,9 @@ final class LarkLoginPane extends VBox {
             sb.append("scope: ").append(result.scope);
         }
         if (result.redirectUri != null && !result.redirectUri.isEmpty()) {
-            appendLine(sb, "回调地址: " + result.redirectUri);
-            appendLine(sb, "该地址必须在飞书后台「安全设置 → 重定向 URL」里登记，否则授权页会报 20029");
+            appendLine(sb, t("回调地址: {0}", result.redirectUri));
+            appendLine(sb, t("该地址必须在飞书后台「安全设置 → 重定向 URL」里登记，"
+                    + "否则授权页会报 20029"));
         }
         setDetail(sb.toString());
     }
@@ -473,15 +477,15 @@ final class LarkLoginPane extends VBox {
         }
         String code = codeField.getText() != null ? codeField.getText().trim() : "";
         if (code.isEmpty()) {
-            subStatus.setText("请先粘贴授权码或重定向 URL");
+            subStatus.setText(t("请先粘贴授权码或重定向 URL"));
             return;
         }
         submitButton.setDisable(true);
         codeField.setDisable(true);
-        setBadge("换取中", "#666666", "#EEEEEE");
-        status.setText("正在提交授权码…");
+        setBadge(t("换取中"), "#666666", "#EEEEEE");
+        status.setText(t("正在提交授权码…"));
         subStatus.setText("");
-        progress.setText("提交中…");
+        progress.setText(t("提交中…"));
 
         apiClient.submitLarkCode(code, null, new ApiClient.LarkCodeCallback() {
             @Override
@@ -489,8 +493,8 @@ final class LarkLoginPane extends VBox {
                 submitButton.setDisable(false);
                 codeField.setDisable(false);
                 codeField.clear();
-                status.setText("已提交授权码，服务端正在换取 token…");
-                subStatus.setText("稍等片刻，本页会自动更新结果");
+                status.setText(t("已提交授权码，服务端正在换取 token…"));
+                subStatus.setText(t("稍等片刻，本页会自动更新结果"));
                 // 202 只代表「已接受」：恢复轮询读取最终结果
                 ensurePolling();
             }
@@ -500,8 +504,8 @@ final class LarkLoginPane extends VBox {
                 submitButton.setDisable(false);
                 codeField.setDisable(false);
                 progress.setText("");
-                setBadge("失败", "#B00020", "#FFEBEE");
-                status.setText("提交授权码失败");
+                setBadge(t("失败"), "#B00020", "#FFEBEE");
+                status.setText(t("提交授权码失败"));
                 // 400 会带上服务端的原因（缺 app_secret / curl 不可用），原样显示
                 subStatus.setText(error);
             }
@@ -510,26 +514,26 @@ final class LarkLoginPane extends VBox {
 
     private void openAuthorizeUrl() {
         if (currentAuthorizeUrl == null || currentAuthorizeUrl.isEmpty()) {
-            subStatus.setText("当前没有可用的授权链接（可能已过期，等待换发新的）");
+            subStatus.setText(t("当前没有可用的授权链接（可能已过期，等待换发新的）"));
             return;
         }
         try {
             java.awt.Desktop.getDesktop().browse(java.net.URI.create(currentAuthorizeUrl));
         } catch (Exception e) {
             Log.e(TAG, "failed to open authorize url", e);
-            subStatus.setText("打开浏览器失败：" + e.getMessage());
+            subStatus.setText(t("打开浏览器失败：{0}", e.getMessage()));
         }
     }
 
     private void copyAuthorizeUrl() {
         if (currentAuthorizeUrl == null || currentAuthorizeUrl.isEmpty()) {
-            subStatus.setText("当前没有可复制的授权链接");
+            subStatus.setText(t("当前没有可复制的授权链接"));
             return;
         }
         ClipboardContent content = new ClipboardContent();
         content.putString(currentAuthorizeUrl);
         Clipboard.getSystemClipboard().setContent(content);
-        subStatus.setText("授权链接已复制到剪贴板");
+        subStatus.setText(t("授权链接已复制到剪贴板"));
     }
 }
 

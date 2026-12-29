@@ -337,6 +337,74 @@ final class DesktopStrings {
         EN.put("未识别的状态：{0}", "Unknown status: {0}");
         EN.put("二维码生成失败，稍后会自动重试",
                 "Failed to generate the QR code; will retry shortly");
+
+        // ── 飞书用户授权（LarkLoginPane）──────────────────────
+        EN.put("飞书用户授权", "Lark user authorization");
+        EN.put("飞书用户授权 · {0}", "Lark user authorization · {0}");
+        EN.put("打开授权链接", "Open authorization link");
+        EN.put("复制链接", "Copy link");
+        EN.put("提交授权码", "Submit code");
+        EN.put("开始授权", "Start authorization");
+        EN.put("重新授权", "Re-authorize");
+        EN.put("授权链接", "Authorization link");
+        EN.put("授权码", "Authorization code");
+        EN.put("（尚未获取到授权链接）", "(no authorization link yet)");
+        EN.put("（正在获取授权链接）", "(fetching the authorization link)");
+        EN.put("（授权链接已过期，正在等待换发新的链接…）",
+                "(authorization link expired; waiting for a new one…)");
+        EN.put("粘贴重定向 URL 里的 code（或整条 URL）",
+                "Paste the code from the redirect URL (or the whole URL)");
+        EN.put("在飞书里同意授权后，浏览器会跳到回调地址；把地址里的 code 参数（或整条地址）粘回来。",
+                "After you approve in Lark, the browser jumps to the redirect URL; "
+                        + "paste the code parameter (or the whole URL) back here.");
+        EN.put("正在启动飞书授权流程…", "Starting the Lark authorization flow…");
+        EN.put("清除授权中…", "Clearing authorization…");
+        EN.put("正在清除已保存的飞书用户授权…",
+                "Clearing the saved Lark user authorization…");
+        EN.put("清除授权失败", "Failed to clear authorization");
+        EN.put("轮询超时", "Polling timed out");
+        EN.put("授权链接可能已经过期，请重新开始",
+                "The authorization link may have expired; please start again");
+        EN.put("轮询出错：{0}", "Polling error: {0}");
+        EN.put("已授权", "Authorized");
+        EN.put("等待授权", "Waiting for authorization");
+        EN.put("换取中", "Exchanging");
+        EN.put("换取中…", "Exchanging…");
+        EN.put("提交中…", "Submitting…");
+        EN.put("该账号已完成过飞书用户授权",
+                "This account has completed Lark user authorization");
+        EN.put("服务端已保存 token，无需重新走授权流程",
+                "The server already holds a token; no need to redo the flow");
+        EN.put("请在浏览器里打开授权链接并同意授权",
+                "Open the authorization link in a browser and approve it");
+        EN.put("授权链接 5 分钟内有效；过期后会自动换发新的",
+                "The authorization link is valid for 5 minutes; an expired one is reissued");
+        EN.put("已提交授权码，服务端正在换取 token…",
+                "Code submitted; the server is exchanging it for a token…");
+        EN.put("稍等片刻，本页会自动更新结果",
+                "Please wait a moment; this page updates automatically");
+        EN.put("飞书用户授权成功", "Lark user authorization succeeded");
+        EN.put("token 已保存到服务端", "Token saved on the server");
+        EN.put("授权失败", "Authorization failed");
+        EN.put("配置错误", "Configuration error");
+        EN.put("服务端缺少飞书应用配置（app_id / app_secret）",
+                "The server is missing the Lark app configuration (app_id / app_secret)");
+        EN.put("access_token 剩余 {0} 秒", "access_token valid for {0} more seconds");
+        EN.put("服务端文件: {0}", "Server file: {0}");
+        EN.put("回调地址: {0}", "Redirect URI: {0}");
+        EN.put("该地址必须在飞书后台「安全设置 → 重定向 URL」里登记，否则授权页会报 20029",
+                "This URL must be registered in the Lark console under "
+                        + "\"Security Settings -> Redirect URLs\", otherwise the consent page "
+                        + "fails with 20029");
+        EN.put("请先粘贴授权码或重定向 URL",
+                "Paste the authorization code or the redirect URL first");
+        EN.put("正在提交授权码…", "Submitting the authorization code…");
+        EN.put("提交授权码失败", "Failed to submit the authorization code");
+        EN.put("当前没有可用的授权链接（可能已过期，等待换发新的）",
+                "No usable authorization link right now (it may have expired; waiting for a new one)");
+        EN.put("打开浏览器失败：{0}", "Failed to open the browser: {0}");
+        EN.put("当前没有可复制的授权链接", "There is no authorization link to copy");
+        EN.put("授权链接已复制到剪贴板", "Authorization link copied to clipboard");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */
