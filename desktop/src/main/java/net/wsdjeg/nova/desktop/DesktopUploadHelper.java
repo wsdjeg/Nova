@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -81,9 +83,9 @@ final class DesktopUploadHelper {
             return;
         }
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("选择图片");
+        chooser.setTitle(t("选择图片"));
         chooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter("图片",
+                new FileChooser.ExtensionFilter(t("图片"),
                         "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"));
         List<File> files = chooser.showOpenMultipleDialog(owner);
         if (files == null || files.isEmpty()) {

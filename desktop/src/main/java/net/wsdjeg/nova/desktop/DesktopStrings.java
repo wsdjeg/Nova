@@ -405,6 +405,10 @@ final class DesktopStrings {
         EN.put("打开浏览器失败：{0}", "Failed to open the browser: {0}");
         EN.put("当前没有可复制的授权链接", "There is no authorization link to copy");
         EN.put("授权链接已复制到剪贴板", "Authorization link copied to clipboard");
+
+        // ── 图片上传（DesktopUploadHelper）────────────────────
+        EN.put("选择图片", "Choose images");
+        EN.put("图片", "Images");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */
