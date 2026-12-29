@@ -181,6 +181,7 @@ final class AccountEditorPane extends VBox {
         WeChatLoginPane pane = new WeChatLoginPane(client, accountName());
         Stage stage = new Stage();
         stage.setTitle("微信登录");
+        NovaLogo.applyTo(stage);
         stage.initModality(Modality.WINDOW_MODAL);
         stage.initOwner(ownerWindow());
         stage.setScene(new Scene(pane, 420, 560));
@@ -199,6 +200,7 @@ final class AccountEditorPane extends VBox {
         LarkLoginPane pane = new LarkLoginPane(client, accountName());
         Stage stage = new Stage();
         stage.setTitle("飞书用户授权");
+        NovaLogo.applyTo(stage);
         stage.initModality(Modality.WINDOW_MODAL);
         stage.initOwner(ownerWindow());
         stage.setScene(new Scene(pane, 480, 620));

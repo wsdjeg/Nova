@@ -1342,6 +1342,8 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
 ├── WeChatLoginPane.java          # WeChat QR login (per account)
 ├── LarkLoginPane.java            # Lark user authorization (authorize_url + code)
 ├── DesktopQrCode.java            # ZXing -> JavaFX image
+├── NovaLogo.java                 # Nova "N" logo drawn with Java2D (window icons + about page)
+├── NovaLogoWriter.java           # build-time writer: png / ico / icns for jpackage --icon
 ├── AccountManagerPane.java       # account list (color bar, probe badges, import / export)
 └── AccountEditorPane.java        # account form (+ per-account WeChat / Lark entries)
 ```
@@ -1492,6 +1494,52 @@ Rules to keep when touching this code path:
   must not inherit an unknown default charset from the target machine.
 - The Windows `Zip` task uses `archiveVersion = ''` - the root project has no
   version and Gradle would otherwise append `-unspecified`.
+
+### Desktop Logo (`NovaLogo` / `NovaLogoWriter`)
+
+The desktop app shows the **same Nova "N" logo** as Android. Android's logo is a
+vector drawable (`app/src/main/res/drawable/ic_launcher_about.xml`), which the
+desktop build cannot reference - `:desktop` has no AAPT and no resource step -
+so the same geometry is redrawn with Java2D:
+
+```
+NovaLogo             render(size) -> BufferedImage   (AWT drawing, no FX thread needed)
+                     image(size)  -> JavaFX Image    (about page, 64px)
+                     applyTo(stage)                  (16/32/48/64/128/256 window icons)
+NovaLogoWriter       main(outputDir): nova.png (512) / nova.ico (16..256) / nova.icns
+                     called by :desktop:desktopIcon (JavaExec, headless)
+:desktop:desktopIcon -> build/jpackage-icon/  --->  jpackage --icon <per-OS file>
+```
+
+Geometry: 200 x 200 viewport, corner radius 16. Colours: `#0D1117 -> #1F2937`
+background, `#00C2FF -> #4DB8E8` left bar, `#9B6EF6 -> #6C5CE7` right bar,
+`#00C2FF -> #6C5CE7` diagonal.
+
+Rules to keep when touching this code path:
+
+- **The geometry and colours are a copy of the Android vector.** Coordinates
+  above must stay identical to `ic_launcher_about.xml` (bars at `±25..±43.75`,
+  `y -50..50`, diagonal `-8.33`); changing one end means changing the other, or
+  the two clients stop looking like the same product.
+- **Do not commit a binary png / ico / icns.** They are produced at build time
+  from the same code, so a logo edit can never leave a stale image behind.
+- Drawing is Java2D (not JavaFX `Canvas` + `snapshot`) so the build-time main
+  can call it without an FX toolkit, and `desktopIcon` passes
+  `-Djava.awt.headless=true` because CI runners have no display.
+- `applyTo(stage)` is for **every** stage: the main window plus each secondary
+  window (in `DesktopApp#newOwnedWindow`, and the WeChat / Lark login stages in
+  `AccountEditorPane`). A stage created without it shows the Java default icon in
+  the taskbar / Dock.
+- All icon sizes are handed to `getIcons()` at once - a single size gets scaled
+  and looks blurry in either the 16px title bar or the 256px taskbar.
+- `--icon` takes the format of the **build** OS: `nova.ico` on Windows,
+  `nova.icns` on macOS, `nova.png` on Linux. `desktopIcon` always writes all
+  three, so one directory feeds all four CI runners.
+- The ico keeps BMP (DIB) entries for small sizes and a PNG entry for 256 -
+  real Explorer / taskbar compatibility plus a sane file size. Each DIB needs
+  the AND mask rows even though 32-bit alpha ignores it.
+- The about page logo is 64px, the same as the `ImageView` in
+  `activity_about.xml`; about window height was raised to 420 to fit it.
 
 ---
 

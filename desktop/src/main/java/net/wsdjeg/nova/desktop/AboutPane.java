@@ -9,6 +9,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.HBox;
@@ -28,11 +29,16 @@ import net.wsdjeg.nova.core.Log;
  * - 「检查更新」走 GitHub Releases API（与 Android 端同一个仓库），
  *   失败静默降级成一句说明 —— 关于页不该因为网络问题卡住或报错弹窗
  *
+ * 顶部 logo 用 {@link NovaLogo} 现画（与 Android 端 ic_launcher_about 同一套
+ * 坐标和配色），尺寸也和 activity_about.xml 里的 ImageView 一样是 64px。
+ *
  * 更新检查没有自动执行：它是一次外网请求，只有用户主动点了才发。
  */
 final class AboutPane extends VBox {
 
     private static final String TAG = "AboutPane";
+    /** 与 Android 端 activity_about.xml 的 ImageView 同尺寸（64dp） */
+    private static final int LOGO_SIZE = 64;
 
     private final Label updateLabel = new Label();
     private final Button checkButton = new Button("检查更新");
@@ -42,14 +48,28 @@ final class AboutPane extends VBox {
         setPadding(new Insets(18));
         setPrefWidth(460);
 
+        // logo 居中（与 Android 关于页一致）
+        ImageView logo = new ImageView(NovaLogo.image(LOGO_SIZE));
+        logo.setFitWidth(LOGO_SIZE);
+        logo.setFitHeight(LOGO_SIZE);
+        logo.setPreserveRatio(true);
+        HBox logoRow = new HBox(logo);
+        logoRow.setAlignment(Pos.CENTER);
+
         Label title = new Label("Nova");
         title.setStyle("-fx-font-family: serif; -fx-font-size: 30px; -fx-font-weight: bold;");
+        HBox titleRow = new HBox(title);
+        titleRow.setAlignment(Pos.CENTER);
 
         Label subtitle = new Label("桌面端（JavaFX）");
         subtitle.setStyle("-fx-text-fill: #666666;");
+        HBox subtitleRow = new HBox(subtitle);
+        subtitleRow.setAlignment(Pos.CENTER);
 
         Label version = new Label("版本 " + NovaVersion.VERSION);
         version.setStyle("-fx-text-fill: #333333;");
+        HBox versionRow = new HBox(version);
+        versionRow.setAlignment(Pos.CENTER);
 
         Label repo = new Label(NovaVersion.REPO_URL);
         repo.setStyle("-fx-text-fill: #1565C0; -fx-font-family: monospace;"
@@ -76,7 +96,8 @@ final class AboutPane extends VBox {
         note.setWrapText(true);
         note.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");
 
-        getChildren().addAll(title, subtitle, version, repo, actions, updateLabel, note);
+        getChildren().addAll(logoRow, titleRow, subtitleRow, versionRow, repo,
+                actions, updateLabel, note);
     }
 
     // ==================== 检查更新 ====================

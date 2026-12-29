@@ -154,21 +154,52 @@ tasks.register('desktopAppImageInput', Sync) {
     into appImageInput
 }
 
+/**
+ * 生成 jpackage 要用的应用图标（与 Android 端同一个 Nova logo）
+ *
+ * Android 端的 logo 是 vector drawable，桌面端不能直接引用 —— 这里在构建期
+ * 调 :desktop 自己的 NovaLogoWriter，用同一份几何 + 配色分别写成
+ * nova.png（Linux）/ nova.ico（Windows）/ nova.icns（macOS）。
+ *
+ * 好处是仓库里不用放二进制图片，也就不会出现「png 是旧的、vector 改了」。
+ * NovaLogoWriter 只依赖 JDK 自带的 java.desktop，CI 四个平台都能跑；
+ * 必须在 headless 模式下运行 —— runner 上没有 X11。
+ */
+def appIconDir = layout.buildDirectory.dir('jpackage-icon')
+
+tasks.register('desktopIcon', JavaExec) {
+    group = 'distribution'
+    description = 'Render the Nova logo to the png / ico / icns files jpackage --icon needs'
+    dependsOn tasks.named('jar')
+    // 只需要 :desktop 自己的类（NovaLogo / NovaLogoWriter），不依赖外部 jar
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'net.wsdjeg.nova.desktop.NovaLogoWriter'
+    args appIconDir.get().asFile.absolutePath
+    jvmArgs '-Djava.awt.headless=true'
+    outputs.dir appIconDir
+}
+
 tasks.register('desktopAppImage', Exec) {
     group = 'distribution'
     description = 'Self-contained desktop app image (bundled runtime) via jpackage --type app-image'
     dependsOn tasks.named('desktopAppImageInput')
+    dependsOn tasks.named('desktopIcon')
 
     // jpackage 不会覆盖已存在的目标目录，先清掉上一轮产物
     doFirst {
         project.delete(appImageDest)
     }
 
+    // --icon 按平台收各自容器：Windows ico / macOS icns / Linux png
+    def iconName = isWindowsOs ? 'nova.ico' : (isMacOs ? 'nova.icns' : 'nova.png')
+    def iconFile = new File(appIconDir.get().asFile, iconName)
+
     def jpackageArgs = [
             jpackageTool.absolutePath,
             '--type', 'app-image',
             '--name', 'Nova',
             '--app-version', jpackageVersion,
+            '--icon', iconFile.absolutePath,
             '--input', appImageInput.get().asFile.absolutePath,
             '--main-jar', 'nova-desktop.jar',
             '--main-class', application.mainClass.get(),

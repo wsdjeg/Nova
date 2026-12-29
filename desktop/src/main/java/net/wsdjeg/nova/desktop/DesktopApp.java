@@ -166,6 +166,8 @@ public final class DesktopApp extends Application {
 
         Scene scene = new Scene(root, 1080, 720);
         stage.setTitle("Nova");
+        // 与 Android 端同一个 logo：窗口标题栏 / 任务栏 / Dock 都用它
+        NovaLogo.applyTo(stage);
         stage.setScene(scene);
         stage.setOnCloseRequest(e -> shutdown());
         stage.show();
@@ -174,6 +176,20 @@ public final class DesktopApp extends Application {
         loadCachedSessions();
         refreshSessions();
         startAutoRefresh();
+    }
+
+    /**
+     * 新建一扇归属于主窗口的二级窗口（带标题 + 同一个 Nova logo）
+     *
+     * 标题与图标都在这里统一设置，各 open*() 方法不再重复写；
+     * 少了图标的话任务栏 / Dock 上会显示一堆 Java 默认图标。
+     */
+    private Stage newOwnedWindow(String title) {
+        Stage window = new Stage();
+        window.setTitle(title);
+        window.initOwner(sessionList.getScene().getWindow());
+        NovaLogo.applyTo(window);
+        return window;
     }
 
     /**
@@ -288,9 +304,7 @@ public final class DesktopApp extends Application {
         }
         SessionSettingsPane pane = new SessionSettingsPane(this, session,
                 saved -> refreshSessions());
-        settingsWindow = new Stage();
-        settingsWindow.setTitle("会话设置 · " + session.getTitle());
-        settingsWindow.initOwner(sessionList.getScene().getWindow());
+        settingsWindow = newOwnedWindow("会话设置 · " + session.getTitle());
         settingsWindow.setScene(new Scene(pane, 620, 620));
         settingsWindow.setOnCloseRequest(e -> settingsWindow = null);
         settingsWindow.show();
@@ -337,9 +351,7 @@ public final class DesktopApp extends Application {
             return;
         }
         AppSettingsPane pane = new AppSettingsPane(this);
-        appSettingsWindow = new Stage();
-        appSettingsWindow.setTitle("设置");
-        appSettingsWindow.initOwner(sessionList.getScene().getWindow());
+        appSettingsWindow = newOwnedWindow("设置");
         appSettingsWindow.setScene(new Scene(pane, 560, 460));
         appSettingsWindow.setOnCloseRequest(e -> appSettingsWindow = null);
         appSettingsWindow.show();
@@ -352,10 +364,9 @@ public final class DesktopApp extends Application {
             return;
         }
         AboutPane pane = new AboutPane(this);
-        aboutWindow = new Stage();
-        aboutWindow.setTitle("关于 Nova");
-        aboutWindow.initOwner(sessionList.getScene().getWindow());
-        aboutWindow.setScene(new Scene(pane, 460, 340));
+        aboutWindow = newOwnedWindow("关于 Nova");
+        // 比原来高一点：关于页顶部加了 logo（与 Android 端 AboutActivity 一致）
+        aboutWindow.setScene(new Scene(pane, 460, 420));
         aboutWindow.setOnCloseRequest(e -> aboutWindow = null);
         aboutWindow.show();
     }
@@ -371,9 +382,7 @@ public final class DesktopApp extends Application {
             return;
         }
         ServerLogPane pane = new ServerLogPane(this);
-        serverLogWindow = new Stage();
-        serverLogWindow.setTitle("服务端运行日志");
-        serverLogWindow.initOwner(sessionList.getScene().getWindow());
+        serverLogWindow = newOwnedWindow("服务端运行日志");
         serverLogWindow.setScene(new Scene(pane, 900, 540));
         serverLogWindow.setOnCloseRequest(e -> {
             pane.stop();
@@ -390,9 +399,7 @@ public final class DesktopApp extends Application {
             return;
         }
         UsageStatsPane pane = new UsageStatsPane(this);
-        usageWindow = new Stage();
-        usageWindow.setTitle("用量统计");
-        usageWindow.initOwner(sessionList.getScene().getWindow());
+        usageWindow = newOwnedWindow("用量统计");
         usageWindow.setScene(new Scene(pane, 760, 520));
         usageWindow.setOnCloseRequest(e -> usageWindow = null);
         usageWindow.show();
@@ -406,9 +413,7 @@ public final class DesktopApp extends Application {
             return;
         }
         TrashPane pane = new TrashPane(this);
-        trashWindow = new Stage();
-        trashWindow.setTitle("会话回收站");
-        trashWindow.initOwner(sessionList.getScene().getWindow());
+        trashWindow = newOwnedWindow("会话回收站");
         trashWindow.setScene(new Scene(pane, 720, 520));
         trashWindow.setOnCloseRequest(e -> trashWindow = null);
         trashWindow.show();
@@ -423,9 +428,7 @@ public final class DesktopApp extends Application {
         }
         AccountManagerPane pane = new AccountManagerPane(accountManager, settings,
                 this::onAccountsChanged);
-        accountWindow = new Stage();
-        accountWindow.setTitle("账号管理");
-        accountWindow.initOwner(sessionList.getScene().getWindow());
+        accountWindow = newOwnedWindow("账号管理");
         accountWindow.setScene(new Scene(pane, 720, 460));
         accountWindow.setOnCloseRequest(e -> accountWindow = null);
         accountWindow.show();
