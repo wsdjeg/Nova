@@ -44,17 +44,25 @@ import net.wsdjeg.nova.VoiceTextNormalizer;
  * 聊天面板（JavaFX）
  *
  * 复用 :core 的消息层：
- * - GET /messages 拉历史 -> ChatMessageMapper 转 Message
+ * - GET /messages?since= 分页拉历史 -> ChatMessageMapper 转 Message
  * - POST / 发送 -> SSE（ChatStreamHelper）渲染未落库的尾部内容
+ *
+ * 历史消息的分页规则与 Android ChatActivity 完全一致（不要再退回整份拉取）：
+ *
+ *   打开会话   GET /session/:id 取 message_count
+ *              -> since = max(1, message_count - PAGE_SIZE + 1) 拉最后一页
+ *   滚到顶部   递减 PAGE_SIZE 再补一页（triggerLoadOlder，300ms 节流）
+ *   SSE done   since = processedServerMessageCount + 1 只拉增量
+ *   删除消息   整体重载（服务端索引已整体位移，本地不能自己挪）
  *
  * done 之后的交接（与 Android 端 ChatActivity 同一条路径，见 AGENTS.md
  * 的 "SSE done Freeze"）：
  *
  *   done(complete=true) -> ChatStreamHelper#freezeTail：尾部项保留成最终文本
  *                          并标记 streamSettled，缓冲不丢
- *   onStreamCompleted   -> 只触发一次历史刷新，**不** clearBuffer
+ *   onStreamCompleted   -> 只触发一次增量刷新，**不** clearBuffer
  *                          （否则两次网络往返之间整条回复会闪一下消失）
- *   历史真的落地      -> addedNew && streamingActive -> clearBuffer() 收尾
+ *   历史真的落地      -> added > 0 && streamingActive -> clearBuffer() 收尾
  *   complete=false     -> ChatStreamHelper 自己已经把尾部项丢掉，这里只刷新
  *
  * 图片（见 AGENTS.md 的 "Image Attachments" / "Bubble Image Thumbnails"）：
@@ -145,8 +153,48 @@ final class ChatPane extends BorderPane {
     /** 尾部项是否存在（对应 Android 的 streamingActive） */
     private boolean streamingActive;
 
-    /** 上一批历史消息的指纹，用于判断「这次刷新是否真的带回新消息」 */
-    private String lastHistoryFingerprint = "";
+    // ── 历史消息分页状态（与 Android ChatActivity 同一套规则）──
+    // 打开会话只拉「最后一页」；向上滚到顶再补一页更早的；SSE done / 重试 /
+    // 删除之后只做增量（since = processedServerMessageCount + 1）。
+    // 以前这里是 getMessages() 整份历史，会话越长越慢，也和安卓不同。
+
+    /** 每页消息数（与 Android ChatActivity#PAGE_SIZE 一致） */
+    private static final int PAGE_SIZE = 50;
+    /** 补页触发的最小间隔（与 Android MIN_LOAD_INTERVAL_MS 一致） */
+    private static final long MIN_LOAD_INTERVAL_MS = 300;
+
+    /** 服务端消息总数（GET /session/:id 的 message_count） */
+    private int totalMessageCount;
+    /** 已加载区间的最小服务端索引（1-based） */
+    private int currentSince;
+    /** 已处理到的服务端消息索引（增量拉取的游标） */
+    private int processedServerMessageCount;
+    /** 正在向上补拉更早的一页 */
+    private boolean isLoadingOlder;
+    /** 上一次补页触发时间（节流用） */
+    private long lastLoadTriggerTime;
+    /**
+     * 增量结果落地后是否要滚到底部
+     *
+     * 在「请求发出时」取一次 isAtBottom()（对应 Android 的 wasAtBottom）：
+     * 回调到达时用户可能已经往上翻了，那时再判断就会把人拽回底部。
+     */
+    private boolean scrollToBottomOnAppend;
+    /**
+     * 已入库消息的服务端索引集合，用于增量 / 补页去重
+     *
+     * 用索引而不是内容指纹：同一段文本在会话里可以合法地出现多次
+     * （重复提问、重试），按内容去重会吞掉真正的新消息。
+     */
+    private final Set<Integer> loadedServerIndices = new HashSet<>();
+
+    /**
+     * 正在程序性滚动（scrollToBottom / scrollToPixels / renderMessages 恢复位置）
+     *
+     * 这些操作也会改 vvalue，若不屏蔽，「代码把视口滚到 0」会被当成用户滚到顶，
+     * 于是每次渲染都触发一次补页请求。
+     */
+    private boolean programmaticScroll;
 
     ChatPane(DesktopApp app) {
         this.app = app;
@@ -156,6 +204,18 @@ final class ChatPane extends BorderPane {
         scrollPane = new ScrollPane(messagesBox);
         scrollPane.setFitToWidth(true);
         setCenter(scrollPane);
+
+        // 滚到顶部自动补拉更早的一页：对应 Android 的 onScrollStateChanged ->
+        // triggerLoadOlder，同样带 300ms 节流（滚动事件很密，不节流会把同一页
+        // 反复请求多次）。这里只在已经接近顶部（vvalue <= 0.001）时触发。
+        scrollPane.vvalueProperty().addListener((obs, old, now) -> {
+            if (programmaticScroll) {
+                return;
+            }
+            if (now != null && now.doubleValue() <= 0.001) {
+                triggerLoadOlder();
+            }
+        });
 
         setTop(buildHeader());
 
@@ -416,38 +476,59 @@ final class ChatPane extends BorderPane {
             return;
         }
         final String requestingSession = sessionId;
-        apiClient.getSession(sessionId,
-                app.activeAccount() != null ? app.activeAccount().getId() : null,
-                new ApiClient.SessionCallback() {
-                    @Override
-                    public void onSuccess(Session fresh) {
-                        if (fresh == null || !requestingSession.equals(sessionId)) {
-                            return;
-                        }
-                        currentSession = fresh;
-                        updateSessionMetaDisplay();
-                        // 顺手写回本地缓存，会话列表的用量显示同步更新
-                        if (app.sessionStore() != null) {
-                            Session cached = app.sessionStore().getSession(fresh.getSessionId());
-                            if (cached != null) {
-                                cached.setTitle(fresh.getTitle());
-                                cached.setProvider(fresh.getProvider());
-                                cached.setModel(fresh.getModel());
-                                cached.setCwd(fresh.getCwd());
-                                cached.setUsageTotalTokens(fresh.getUsageTotalTokens());
-                                cached.setUsagePromptTokens(fresh.getUsagePromptTokens());
-                                cached.setUsageCompletionTokens(fresh.getUsageCompletionTokens());
-                                cached.setUsageCachedTokens(fresh.getUsageCachedTokens());
-                                app.sessionStore().updateSession(cached);
-                            }
-                        }
-                    }
+        apiClient.getSession(sessionId, accountId(), new ApiClient.SessionCallback() {
+            @Override
+            public void onSuccess(Session fresh) {
+                if (fresh == null || !requestingSession.equals(sessionId)) {
+                    return;
+                }
+                applySessionDetail(fresh);
+            }
 
-                    @Override
-                    public void onError(String error) {
-                        // 详情块是辅助信息：拉不到就保留上一次的值，不打扰用户
-                    }
-                });
+            @Override
+            public void onError(String error) {
+                // 详情块是辅助信息：拉不到就保留上一次的值，不打扰用户
+            }
+        });
+    }
+
+    /** 当前会话所属账号 ID（会话自带账号优先，退回当前默认账号） */
+    private String accountId() {
+        if (currentSession != null && currentSession.getAccountId() != null
+                && !currentSession.getAccountId().isEmpty()) {
+            return currentSession.getAccountId();
+        }
+        return app.activeAccount() != null ? app.activeAccount().getId() : null;
+    }
+
+    /**
+     * 应用一份会话详情：刷新详情块，并写回本地缓存
+     *
+     * 会话列表的用量显示与详情块读的是同一份数字，写回缓存让列表也同步更新。
+     */
+    private void applySessionDetail(Session fresh) {
+        currentSession = fresh;
+        // message_count 是分页的起点：每次拿到会话详情都同步一次游标基准
+        // （与 Android refreshSessionStatus 里 totalMessageCount = serverSession.getMessageCount() 一致）
+        totalMessageCount = fresh.getMessageCount();
+        updateSessionMetaDisplay();
+        if (app.sessionStore() == null) {
+            return;
+        }
+        Session cached = app.sessionStore().getSession(fresh.getSessionId());
+        if (cached == null) {
+            return;
+        }
+        cached.setTitle(fresh.getTitle());
+        cached.setProvider(fresh.getProvider());
+        cached.setModel(fresh.getModel());
+        cached.setCwd(fresh.getCwd());
+        cached.setMessageCount(fresh.getMessageCount());
+        cached.setUsageTotalTokens(fresh.getUsageTotalTokens());
+        cached.setUsagePromptTokens(fresh.getUsagePromptTokens());
+        cached.setUsageCompletionTokens(fresh.getUsageCompletionTokens());
+        cached.setUsageCachedTokens(fresh.getUsageCachedTokens());
+        app.sessionStore().updateSession(cached);
     }
 
     /** 判断点击点是否落在某个节点内（用屏幕坐标，避免与局部坐标混用） */
@@ -479,7 +560,14 @@ final class ChatPane extends BorderPane {
         this.pendingImages.clear();
         this.streamingMessage = null;
         this.streamingActive = false;
-        this.lastHistoryFingerprint = "";
+
+        // 换会话：分页状态全部重置（串到上一个会话的游标会让增量拉错区间）
+        this.loadedServerIndices.clear();
+        this.totalMessageCount = session.getMessageCount();
+        this.currentSince = 0;
+        this.processedServerMessageCount = 0;
+        this.isLoadingOlder = false;
+        this.lastLoadTriggerTime = 0;
 
         // 换会话：详情块回到默认折叠，内容按新会话重画（与展开状态无关地保持最新）
         sessionInfoExpanded = false;
@@ -502,7 +590,7 @@ final class ChatPane extends BorderPane {
             return;
         }
         apiClient.setSession(sessionId);
-        loadMessages();
+        loadInitialPage();
         startStreamHelper();
     }
 
@@ -626,47 +714,148 @@ final class ChatPane extends BorderPane {
         attachmentsBox.setManaged(true);
     }
 
-    // ==================== 历史消息 ====================
+    // ==================== 历史消息（分页 + 增量，与 Android 同一套规则）====================
 
-    private void loadMessages() {
+    /**
+     * 打开会话的初始加载：先问会话详情拿 message_count，再拉最后一页
+     *
+     * 与 Android ChatActivity 的 refreshSessionStatus(() -> loadMessagesPage()) 一致：
+     * GET /messages 自己不带总数，不先取会话详情就只能整份拉全量历史
+     * （会话越长越慢，也和安卓行为不一致）。
+     */
+    private void loadInitialPage() {
         if (apiClient == null || sessionId == null) {
             return;
         }
         final String requestingSession = sessionId;
-        apiClient.getMessages(sessionId, new ApiClient.MessagesCallback() {
+        apiClient.getSession(sessionId, accountId(), new ApiClient.SessionCallback() {
+            @Override
+            public void onSuccess(Session fresh) {
+                if (fresh == null || !requestingSession.equals(sessionId)) {
+                    return;
+                }
+                applySessionDetail(fresh);
+                loadMessagesPage();
+            }
+
+            @Override
+            public void onError(String error) {
+                if (!requestingSession.equals(sessionId)) {
+                    return;
+                }
+                // 详情拉不到也要把消息加载出来：用本地缓存里的 message_count
+                totalMessageCount = currentSession != null ? currentSession.getMessageCount() : 0;
+                loadMessagesPage();
+            }
+        });
+    }
+
+    /**
+     * 拉最后一页（[message_count - PAGE_SIZE + 1, message_count]）
+     *
+     * 与 Android ChatActivity#loadMessagesPage 同规则：只拉最后一页，
+     * 更早的部分由 loadOlderMessages() 向上补。
+     */
+    private void loadMessagesPage() {
+        if (apiClient == null || sessionId == null) {
+            return;
+        }
+        if (totalMessageCount <= 0) {
+            // 服务端没有 message_count（旧版服务端 / 新会话）：退回 since=1 的一次性拉取，
+            // 并把游标对齐，后续增量仍然只拉新消息
+            messages.clear();
+            loadedServerIndices.clear();
+            currentSince = 0;
+            processedServerMessageCount = 0;
+            fetchMessagesFrom(1, true);
+            return;
+        }
+        final int since = Math.max(1, totalMessageCount - PAGE_SIZE + 1);
+        currentSince = since;
+        fetchMessagesFrom(since, true);
+    }
+
+    /**
+     * 从 since 开始拉一段（since >= 1），用于初始页 / 全量兜底
+     *
+     * @param replace true 表示整份替换列表（初始加载），false 表示增量追加
+     */
+    private void fetchMessagesFrom(final int since, final boolean replace) {
+        final String requestingSession = sessionId;
+        apiClient.getNewMessages(sessionId, since, new ApiClient.MessagesCallback() {
             @Override
             public void onSuccess(List<ChatMessage> chatMessages) {
                 // 迟到的响应（已经切到别的会话）直接丢弃
                 if (!requestingSession.equals(sessionId)) {
                     return;
                 }
-                List<Message> loaded = new ArrayList<>();
+                if (replace) {
+                    messages.clear();
+                    loadedServerIndices.clear();
+                }
+                int added = 0;
                 for (int i = 0; i < chatMessages.size(); i++) {
                     ChatMessage raw = chatMessages.get(i);
-                    Message msg = ChatMessageMapper.toMessage(raw, i + 1);
-                    if (msg.shouldDisplay()) {
-                        loaded.add(msg);
+                    int serverIndex = since + raw.rawIndex;
+                    // on_complete 标记：不显示，usage 归属到前一条 assistant 消息
+                    if (raw.isOnComplete()) {
+                        if (attachRoundUsage(raw.usage, serverIndex)) {
+                            added++;
+                        }
+                        continue;
                     }
+                    if (loadedServerIndices.contains(serverIndex)) {
+                        continue;
+                    }
+                    Message msg = ChatMessageMapper.toMessage(raw, serverIndex);
+
+                    // 待确认的 user 气泡：服务端把它写进历史后用正式消息替换同一位置，
+                    // 否则同一条消息会在列表里出现两次（pending 一条 + 历史一条）
+                    if (raw.error == null && "user".equals(raw.role)) {
+                        int pendingIndex = findPendingMessageIndex(raw.content, raw.images);
+                        if (pendingIndex >= 0) {
+                            messages.set(pendingIndex, msg);
+                            loadedServerIndices.add(serverIndex);
+                            added++;
+                            continue;
+                        }
+                    }
+
+                    if (!msg.shouldDisplay()) {
+                        loadedServerIndices.add(serverIndex);
+                        continue;
+                    }
+                    messages.add(msg);
+                    loadedServerIndices.add(serverIndex);
+                    added++;
                 }
-
-                String fingerprint = historyFingerprint(loaded);
-                boolean addedNew = !fingerprint.equals(lastHistoryFingerprint);
-
-                messages.clear();
-                messages.addAll(loaded);
-                lastHistoryFingerprint = fingerprint;
+                if (!chatMessages.isEmpty()) {
+                    // 用最后一条的 rawIndex 推算真实游标：被过滤掉的消息也算进去，
+                    // 否则下次会重复拉同一段（与 Android 同一条理由）
+                    processedServerMessageCount =
+                            since + chatMessages.get(chatMessages.size() - 1).rawIndex;
+                }
 
                 // 官方消息已进入历史：这时才释放冻结尾部项。
                 // 反过来（收到 done 就 clearBuffer）会在两次网络往返之间
                 // 让整条回复闪一下消失 —— 见类注释。
-                if (addedNew && streamingActive) {
+                if (added > 0 && streamingActive) {
                     clearStreamBuffer();
                 }
                 renderMessages();
 
+                // 初始页落地后直接停在底部（与 Android loadMessagesPage 的
+                // userAtBottom = true; scrollToBottomSmooth() 一致）；
+                // 增量追加只在「请求发出时本来就在底部」才跟随
+                if (replace) {
+                    scrollToBottom();
+                } else if (added > 0 && scrollToBottomOnAppend) {
+                    scrollToBottom();
+                }
+
                 // 新消息进来后 token 用量 / provider·model 都可能变了：
                 // 详情块折叠与否都要保持最新（展开时绝不显示旧数字）
-                if (addedNew) {
+                if (added > 0) {
                     refreshSessionDetail();
                 }
             }
@@ -681,17 +870,240 @@ final class ChatPane extends BorderPane {
         });
     }
 
-    private static String historyFingerprint(List<Message> list) {
-        if (list.isEmpty()) {
-            return "0";
+    /** 增量拉取：只拉 processedServerMessageCount 之后的新消息 */
+    private void fetchNewMessages() {
+        if (apiClient == null || sessionId == null) {
+            return;
         }
-        StringBuilder sb = new StringBuilder();
-        sb.append(list.size());
-        Message last = list.get(list.size() - 1);
-        sb.append('|').append(last.getRole())
-                .append('|').append(last.getCreated())
-                .append('|').append(last.getContent() != null ? last.getContent().length() : 0);
-        return sb.toString();
+        // 贴底跟随：只有「请求发出时用户就在底部」才在结果落地后滚到底，
+        // 否则用户正在翻历史，被拽回底部会很难受（与 Android userAtBottom 同规则）
+        scrollToBottomOnAppend = isAtBottom();
+        fetchMessagesFrom(processedServerMessageCount + 1, false);
+    }
+
+    /**
+     * 按内容 / 图片引用查找待确认的 user 气泡
+     *
+     * 纯图片消息（content 为空 + images 非空）必须按图片引用匹配：
+     * 只比 content 的话两条纯图消息（都是空字符串）会命中同一条气泡。
+     */
+    private int findPendingMessageIndex(String content, List<ImageRef> images) {
+        boolean hasImages = images != null && !images.isEmpty();
+        if (content == null && !hasImages) {
+            return -1;
+        }
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            Message msg = messages.get(i);
+            if (!msg.isPending() || !msg.isUser()) {
+                continue;
+            }
+            boolean contentEq = content != null && content.equals(msg.getContent());
+            // 只比路径：服务端回传的 media_type 可能省略或归一化，比它会让匹配失败
+            boolean imagesEq = ImageRef.pathsEqual(images, msg.getImages());
+            if (contentEq && imagesEq) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** 是否已滚到底部（自动跟随新消息用） */
+    private boolean isAtBottom() {
+        return scrollPane.getVvalue() >= 0.999;
+    }
+
+    private void scrollToBottom() {
+        javafx.application.Platform.runLater(() -> applyVvalue(scrollPane.getVmax()));
+    }
+
+    /** 程序性设置 vvalue：屏蔽「滚到顶触发补页」的监听（否则会被误当成用户滚动） */
+    private void applyVvalue(double value) {
+        programmaticScroll = true;
+        try {
+            scrollPane.setVvalue(value);
+        } finally {
+            programmaticScroll = false;
+        }
+    }
+
+    /**
+     * 当前视口顶部距离内容顶部的像素数
+     *
+     * JavaFX 的 ScrollPane 只给 0..1 的 vvalue，向上补页后内容高度会变，
+     * vvalue 也就跟着变了 —— 所以锚点必须换算成像素再换算回去。
+     */
+    private double currentScrollPixels() {
+        double contentHeight = messagesBox.getHeight();
+        double viewportHeight = scrollPane.getViewportBounds().getHeight();
+        double max = Math.max(0, contentHeight - viewportHeight);
+        return scrollPane.getVvalue() * max;
+    }
+
+    /** 把视口滚到指定像素位置（超出范围时由 ScrollPane 自己夹紧） */
+    private void scrollToPixels(double pixels) {
+        double contentHeight = messagesBox.getHeight();
+        double viewportHeight = scrollPane.getViewportBounds().getHeight();
+        double max = contentHeight - viewportHeight;
+        if (max <= 0) {
+            return;
+        }
+        applyVvalue(Math.max(0, Math.min(1, pixels / max)));
+    }
+
+    /** 是否还有更早的消息可加载（与 Android ChatActivity#canLoadMore 同判据） */
+    private boolean canLoadMore() {
+        return !isLoadingOlder && currentSince > 1 && totalMessageCount > 0;
+    }
+
+    /**
+     * 触发一次向上补页（带节流，对应 Android ChatActivity#triggerLoadOlder）
+     *
+     * 滚动事件很密，不节流会把同一页反复请求多次；300ms 与 Android
+     * MIN_LOAD_INTERVAL_MS 一致。
+     */
+    private void triggerLoadOlder() {
+        if (!canLoadMore()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastLoadTriggerTime < MIN_LOAD_INTERVAL_MS) {
+            return;
+        }
+        lastLoadTriggerTime = now;
+        loadOlderMessages();
+    }
+
+    /**
+     * 向上补拉一页更早的消息（[currentSince - PAGE_SIZE, currentSince - 1]）
+     *
+     * 与 Android ChatActivity#loadOlderMessages 同规则：把新页加在列表头部，
+     * 按服务端索引去重，结束后把 currentSince 往前推。
+     */
+    private void loadOlderMessages() {
+        if (apiClient == null || sessionId == null) {
+            return;
+        }
+        if (!canLoadMore()) {
+            isLoadingOlder = false;
+            app.setStatus("已到第一条消息");
+            return;
+        }
+        isLoadingOlder = true;
+        final int newSince = Math.max(1, currentSince - PAGE_SIZE);
+        final String requestingSession = sessionId;
+        // 补页前记住视口当前像素位置与内容高度：新的一页插到头部后按
+        // 「新增高度」补偿，否则用户正在看的那条消息会被顶下去
+        // （对应 Android 的 anchorStableKey + offsetToRestore）
+        final double oldScrollPixels = currentScrollPixels();
+        final double oldContentHeight = messagesBox.getHeight();
+        app.setStatus("加载更早的消息…");
+
+        apiClient.getNewMessages(sessionId, newSince, new ApiClient.MessagesCallback() {
+            @Override
+            public void onSuccess(List<ChatMessage> chatMessages) {
+                if (!requestingSession.equals(sessionId)) {
+                    isLoadingOlder = false;
+                    return;
+                }
+                if (chatMessages.isEmpty()) {
+                    currentSince = 1;
+                    isLoadingOlder = false;
+                    renderMessages();
+                    app.setStatus("已到第一条消息");
+                    return;
+                }
+
+                int added = 0;
+                // 逆序处理：加到队头，所以从页尾往回插，最终顺序才是正的。
+                // on_complete 标记的 usage 归属到同一批里的前一条 assistant 消息，
+                // 逆序时它还没被创建，因此直接写到 ChatMessage 上（与 Android 一致）。
+                for (int i = chatMessages.size() - 1; i >= 0; i--) {
+                    ChatMessage raw = chatMessages.get(i);
+                    int serverIndex = newSince + raw.rawIndex;
+                    if (raw.isOnComplete()) {
+                        if (i > 0 && raw.usage != null
+                                && "assistant".equals(chatMessages.get(i - 1).role)
+                                && chatMessages.get(i - 1).usage == null) {
+                            chatMessages.get(i - 1).usage = raw.usage;
+                        }
+                        continue;
+                    }
+                    if (loadedServerIndices.contains(serverIndex)) {
+                        continue;
+                    }
+                    Message msg = ChatMessageMapper.toMessage(raw, serverIndex);
+                    loadedServerIndices.add(serverIndex);
+                    if (!msg.shouldDisplay()) {
+                        continue;
+                    }
+                    messages.add(0, msg);
+                    added++;
+                }
+
+                currentSince = newSince;
+                isLoadingOlder = false;
+                renderMessages();
+                // 补页后的锚点补偿：新的一页插到头部，内容变高了，
+                // 视口按「新增的高度」往下挪，用户正在看的那条消息才不会被顶走。
+                // 必须等布局跑完拿新高度（与 Android 的 rvMessages.post 同理）。
+                if (added > 0) {
+                    javafx.application.Platform.runLater(() -> {
+                        double grown = messagesBox.getHeight() - oldContentHeight;
+                        scrollToPixels(oldScrollPixels + Math.max(0, grown));
+                    });
+                }
+                app.setStatus(added > 0 ? "已加载 " + added + " 条更早的消息" : "已到第一条消息");
+            }
+
+            @Override
+            public void onError(String error) {
+                isLoadingOlder = false;
+                if (!requestingSession.equals(sessionId)) {
+                    return;
+                }
+                app.setStatus("加载更早消息失败：" + error);
+            }
+        });
+    }
+
+    /**
+     * on_complete 标记的 usage 归属（与 Android ChatActivity#attachRoundUsage 同规则）
+     *
+     * 服务端在每次 LLM 请求完成后追加 {on_complete=true, usage=...}，紧跟在该次请求
+     * 产出的 assistant 消息之后，因此按「服务端索引恰好小 1」的邻接规则定位。
+     * 原地修改不会触发重绘，必须替换成 copyWithUsage 的新对象。
+     */
+    private boolean attachRoundUsage(MessageUsage usage, int markerServerIndex) {
+        if (usage == null || messages.isEmpty()) {
+            return false;
+        }
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            Message m = messages.get(i);
+            if (m.getServerIndex() == markerServerIndex - 1 && m.isAssistant()) {
+                if (m.getUsage() == null) {
+                    messages.set(i, m.copyWithUsage(usage));
+                    return true;
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 整体重载（清空 / 删除消息后服务端索引整体位移，本地不能自己挪）
+     *
+     * 与 Android ChatActivity#reloadMessages 一致：重置分页状态后重新拉最后一页。
+     */
+    private void reloadMessages() {
+        messages.clear();
+        loadedServerIndices.clear();
+        processedServerMessageCount = 0;
+        currentSince = 0;
+        totalMessageCount = 0;
+        isLoadingOlder = false;
+        renderMessages();
+        loadInitialPage();
     }
 
     // ==================== SSE ====================
@@ -708,11 +1120,11 @@ final class ChatPane extends BorderPane {
             @Override
             public void onStreamCompleted(boolean persisted) {
                 // persisted=true：尾部项已被 ChatStreamHelper 冻结（内容不再增长，
-                // streamSettled=true），这里只刷新历史把正式消息拉进来 ——
-                // 释放尾部项由 loadMessages 的 addedNew 分支负责。
+                // streamSettled=true），这里只做一次增量拉取把正式消息拉进来 ——
+                // 释放尾部项由 fetchMessagesFrom 的 added 分支负责。
                 // persisted=false：部分文本作废，ChatStreamHelper 已经回调过
                 // onStreamingMessage(null)，这里同样只刷新。
-                loadMessages();
+                fetchNewMessages();
             }
 
             @Override
@@ -827,7 +1239,9 @@ final class ChatPane extends BorderPane {
             @Override
             public void onSuccess() {
                 app.setStatus("已重试");
-                loadMessages();
+                // 重试会让服务端重跑最后一轮并在历史末尾追加新消息 ——
+                // 增量拉取即可（整份重载会把已经加载的更早分页丢掉）
+                fetchNewMessages();
             }
 
             @Override
@@ -863,7 +1277,12 @@ final class ChatPane extends BorderPane {
             @Override
             public void onSuccess() {
                 messages.clear();
-                lastHistoryFingerprint = "";
+                // 清空后服务端消息计数归零：分页游标一起重置，否则下次增量会带旧 since
+                loadedServerIndices.clear();
+                totalMessageCount = 0;
+                currentSince = 0;
+                processedServerMessageCount = 0;
+                isLoadingOlder = false;
                 clearStreamBuffer();
                 renderMessages();
                 app.setStatus("会话已清空");
@@ -934,7 +1353,9 @@ final class ChatPane extends BorderPane {
                     @Override
                     public void onSuccess() {
                         app.setStatus("消息已删除");
-                        loadMessages();
+                        // 服务端删掉一条后索引整体位移 —— 本地不能自己挪，
+                        // 只能整体重载（与 Android ChatActivity#deleteMessageFromServer 一致）
+                        reloadMessages();
                     }
 
                     @Override
@@ -1161,7 +1582,8 @@ final class ChatPane extends BorderPane {
             }
         }
         // 重建子节点会把滚动位置顶回顶部，这里恢复一次
-        scrollPane.setVvalue(scroll);
+        // （走 applyVvalue：这是程序性滚动，不能被当成「用户滚到顶」去触发补页）
+        applyVvalue(scroll);
     }
 
     private Node buildItem(Object item) {

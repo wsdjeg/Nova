@@ -1361,6 +1361,20 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `Message`, with the same 5-minute separator gap and the same stable keys.
   Fold state lives in `ChatPane` fields keyed by stable key, so an SSE refresh
   never loses an expansion.
+- **History paging.** `ChatPane` never calls `getMessages()` (full history).
+  Opening a session first reads `GET /session/:id` for `message_count`, then
+  fetches only the last page (`since = max(1, message_count - PAGE_SIZE + 1)`,
+  `PAGE_SIZE = 50`, same as Android). Scrolling to the top appends one older
+  page (`loadOlderMessages`, throttled by `MIN_LOAD_INTERVAL_MS = 300`), SSE
+  `done` / retry only fetch the delta
+  (`since = processedServerMessageCount + 1`), and deleting a message reloads
+  whole pages because the server indices shift. Dedup is by **server index**
+  (`loadedServerIndices`), never by content; `on_complete` usage is attached by
+  the server-index-adjacency rule (`attachRoundUsage`), and a pending user
+  bubble is replaced in place when the same message comes back from history
+  (`findPendingMessageIndex`). Scroll handling is programmatic-safe: every
+  `setVvalue` goes through `applyVvalue` so the "user scrolled to top" listener
+  cannot fire a paging request.
 - **Session info block.** Collapsed by default, title row carries the title
   only, detail block holds provider·model → cwd → token usage in that fixed
   order. Expanding is "tap the title row", collapsing is "tap anything else"
