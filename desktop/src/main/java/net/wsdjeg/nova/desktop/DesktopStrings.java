@@ -453,6 +453,55 @@ final class DesktopStrings {
         EN.put("保存中…", "Saving…");
         EN.put("设置已保存", "Settings saved");
         EN.put("保存失败", "Save failed");
+
+        // ── 聊天页（ChatPane）─────────────────────────────────
+        EN.put("发送", "Send");
+        EN.put("停止", "Stop");
+        EN.put("语音", "Voice");
+        EN.put("停止录音", "Stop recording");
+        EN.put("重试", "Retry");
+        EN.put("清空", "Clear");
+        EN.put("预览", "Preview");
+        EN.put("会话设置", "Session settings");
+        EN.put("输入消息，Ctrl+Enter 发送；输入 / 触发 skill 补全",
+                "Type a message, Ctrl+Enter to send; type / for skill completion");
+        EN.put("已上传 {0} 张，失败 {1} 张", "Uploaded {0}, failed {1}");
+        EN.put("已上传 {0} 张图片", "Uploaded {0} images");
+        EN.put("创建会话…", "Creating session…");
+        EN.put("已创建会话 {0}", "Session created: {0}");
+        EN.put("创建会话失败：{0}", "Failed to create session: {0}");
+        EN.put("移除这张图片", "Remove this image");
+        EN.put("消息加载失败：{0}", "Failed to load messages: {0}");
+        EN.put("已到第一条消息", "Reached the first message");
+        EN.put("加载更早的消息…", "Loading older messages…");
+        EN.put("已加载 {0} 条更早的消息", "Loaded {0} older messages");
+        EN.put("加载更早消息失败：{0}", "Failed to load older messages: {0}");
+        EN.put("SSE 不可用：{0}", "SSE unavailable: {0}");
+        EN.put("图片还在上传，请稍候…", "Images are still uploading, please wait…");
+        EN.put("已发送", "Sent");
+        EN.put("已停止", "Stopped");
+        EN.put("停止失败：{0}", "Stop failed: {0}");
+        EN.put("重试中…", "Retrying…");
+        EN.put("已重试", "Retried");
+        EN.put("重试失败：{0}", "Retry failed: {0}");
+        EN.put("清空这个会话的全部消息？", "Clear all messages in this session?");
+        EN.put("清空会话", "Clear session");
+        EN.put("正在清空会话…", "Clearing the session…");
+        EN.put("会话已清空", "Session cleared");
+        EN.put("生成预览…", "Generating preview…");
+        EN.put("预览已生成", "Preview generated");
+        EN.put("会话预览", "Session preview");
+        EN.put("预览失败：{0}", "Preview failed: {0}");
+        EN.put("这条消息还不能删除（缺少服务端索引）",
+                "This message cannot be deleted yet (no server index)");
+        EN.put("消息已删除", "Message deleted");
+        EN.put("从会话历史里删除这条消息？",
+                "Delete this message from the session history?");
+        EN.put("删除消息", "Delete message");
+        EN.put("🧠 思考中…", "🧠 Thinking…");
+        EN.put("🧠 思考过程", "🧠 Reasoning");
+        EN.put("收起 ▲", "Collapse ▲");
+        EN.put("展开 ▼", "Expand ▼");
     }
 
     /** 当前是否英文（进程级；设置页改了立刻重算，已建好的控件要重启才会变） */

@@ -1,5 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -153,10 +155,10 @@ final class ChatPane extends BorderPane {
     private final VBox messagesBox = new VBox(8);
     private final ScrollPane scrollPane;
     private final TextArea input = new TextArea();
-    private final Button sendButton = new Button("发送");
-    private final Button stopButton = new Button("停止");
-    private final Button attachButton = new Button("图片");
-    private final Button voiceButton = new Button("语音");
+    private final Button sendButton = new Button(t("发送"));
+    private final Button stopButton = new Button(t("停止"));
+    private final Button attachButton = new Button(t("图片"));
+    private final Button voiceButton = new Button(t("语音"));
 
     /** 附件条：先于输入行单独一行，空时 GONE，保证输入区高度不变 */
     private final FlowPane attachmentsBox = new FlowPane(6, 6);
@@ -393,7 +395,7 @@ final class ChatPane extends BorderPane {
             }
         });
 
-        input.setPromptText("输入消息，Ctrl+Enter 发送；输入 / 触发 skill 补全");
+        input.setPromptText(t("输入消息，Ctrl+Enter 发送；输入 / 触发 skill 补全"));
         input.setPrefRowCount(3);
         input.setOnKeyPressed(e -> {
             if (e.isControlDown() && e.getCode() == javafx.scene.input.KeyCode.ENTER) {
@@ -442,7 +444,7 @@ final class ChatPane extends BorderPane {
 
             @Override
             public void onListeningChanged(boolean listening) {
-                voiceButton.setText(listening ? "停止录音" : "语音");
+                voiceButton.setText(listening ? t("停止录音") : t("语音"));
             }
         }, app.settings());
     }
@@ -517,21 +519,21 @@ final class ChatPane extends BorderPane {
      * 预览把 GET /session?id= 返回的 HTML 弹出来，会话设置打开设置窗口。
      */
     private Node buildActionBar() {
-        Button retry = new Button("重试");
+        Button retry = new Button(t("重试"));
         retry.setOnAction(e -> retrySession());
 
-        Button clear = new Button("清空");
+        Button clear = new Button(t("清空"));
         clear.setOnAction(e -> clearSession());
 
-        Button preview = new Button("预览");
+        Button preview = new Button(t("预览"));
         preview.setOnAction(e -> showPreview());
 
-        Button settings = new Button("会话设置");
+        Button settings = new Button(t("会话设置"));
         settings.setOnAction(e -> {
             if (currentSession != null) {
                 app.openSessionSettingsFor(currentSession);
             } else {
-                app.setStatus("请先选择一个会话");
+                app.setStatus(t("请先选择一个会话"));
             }
         });
 
@@ -800,7 +802,7 @@ final class ChatPane extends BorderPane {
         }
 
         if (apiClient == null) {
-            app.setStatus("请先配置账号（服务器地址 + API Key）");
+            app.setStatus(t("请先配置账号（服务器地址 + API Key）"));
             return;
         }
         apiClient.setSession(sessionId);
@@ -980,8 +982,8 @@ final class ChatPane extends BorderPane {
             public void onUploadFinished(int success, int failed) {
                 renderAttachments();
                 app.setStatus(failed > 0
-                        ? "已上传 " + success + " 张，失败 " + failed + " 张"
-                        : "已上传 " + success + " 张图片");
+                        ? t("已上传 {0} 张，失败 {1} 张", success, failed)
+                        : t("已上传 {0} 张图片", success));
             }
         };
     }
@@ -995,7 +997,7 @@ final class ChatPane extends BorderPane {
      */
     void createSession() {
         if (apiClient == null) {
-            app.setStatus("请先配置账号（服务器地址 + API Key）");
+            app.setStatus(t("请先配置账号（服务器地址 + API Key）"));
             return;
         }
         String accountId = app.activeAccount() != null ? app.activeAccount().getId() : null;
@@ -1005,7 +1007,7 @@ final class ChatPane extends BorderPane {
         if (provider.isEmpty()) {
             model = "";
         }
-        app.setStatus("创建会话…");
+        app.setStatus(t("创建会话…"));
         apiClient.createSession(null,
                 provider.isEmpty() ? null : provider,
                 model.isEmpty() ? null : model,
@@ -1014,13 +1016,13 @@ final class ChatPane extends BorderPane {
                     public void onSuccess(Session session) {
                         app.sessionStore().addOrUpdateSession(session, accountId);
                         app.refreshSessions();
-                        app.setStatus("已创建会话 " + session.getSessionId());
+                        app.setStatus(t("已创建会话 {0}", session.getSessionId()));
                         openSession(session);
                     }
 
                     @Override
                     public void onError(String error) {
-                        app.setStatus("创建会话失败：" + error);
+                        app.setStatus(t("创建会话失败：{0}", error));
                     }
                 });
     }
@@ -1029,7 +1031,7 @@ final class ChatPane extends BorderPane {
 
     private void pickImages() {
         if (apiClient == null || sessionId == null || sessionId.isEmpty()) {
-            app.setStatus("请先选择一个会话");
+            app.setStatus(t("请先选择一个会话"));
             return;
         }
         uploadHelper.setSessionId(sessionId);
@@ -1055,7 +1057,7 @@ final class ChatPane extends BorderPane {
 
             Button remove = new Button("×");
             remove.setStyle("-fx-background-color: transparent; -fx-padding: 0 4 0 4;");
-            remove.setTooltip(new Tooltip("移除这张图片"));
+            remove.setTooltip(new Tooltip(t("移除这张图片")));
             remove.setOnAction(e -> {
                 pendingImages.remove(ref);
                 renderAttachments();
@@ -1256,7 +1258,7 @@ final class ChatPane extends BorderPane {
                 if (!requestingSession.equals(sessionId)) {
                     return;
                 }
-                app.setStatus("消息加载失败：" + error);
+                app.setStatus(t("消息加载失败：{0}", error));
             }
         });
     }
@@ -1376,7 +1378,7 @@ final class ChatPane extends BorderPane {
         }
         if (!canLoadMore()) {
             isLoadingOlder = false;
-            app.setStatus("已到第一条消息");
+            app.setStatus(t("已到第一条消息"));
             return;
         }
         isLoadingOlder = true;
@@ -1387,7 +1389,7 @@ final class ChatPane extends BorderPane {
         // （对应 Android 的 anchorStableKey + offsetToRestore）
         final double oldScrollPixels = currentScrollPixels();
         final double oldContentHeight = messagesBox.getHeight();
-        app.setStatus("加载更早的消息…");
+        app.setStatus(t("加载更早的消息…"));
 
         apiClient.getNewMessages(sessionId, newSince, new ApiClient.MessagesCallback() {
             @Override
@@ -1400,7 +1402,7 @@ final class ChatPane extends BorderPane {
                     currentSince = 1;
                     isLoadingOlder = false;
                     renderMessages();
-                    app.setStatus("已到第一条消息");
+                    app.setStatus(t("已到第一条消息"));
                     return;
                 }
 
@@ -1443,7 +1445,9 @@ final class ChatPane extends BorderPane {
                         scrollToPixels(oldScrollPixels + Math.max(0, grown));
                     });
                 }
-                app.setStatus(added > 0 ? "已加载 " + added + " 条更早的消息" : "已到第一条消息");
+                app.setStatus(added > 0
+                        ? t("已加载 {0} 条更早的消息", added)
+                        : t("已到第一条消息"));
             }
 
             @Override
@@ -1452,7 +1456,7 @@ final class ChatPane extends BorderPane {
                 if (!requestingSession.equals(sessionId)) {
                     return;
                 }
-                app.setStatus("加载更早消息失败：" + error);
+                app.setStatus(t("加载更早消息失败：{0}", error));
             }
         });
     }
@@ -1520,7 +1524,7 @@ final class ChatPane extends BorderPane {
 
             @Override
             public void onStreamUnavailable(String reason) {
-                app.setStatus("SSE 不可用：" + reason);
+                app.setStatus(t("SSE 不可用：{0}", reason));
             }
         });
         streamHelper.start();
@@ -1546,12 +1550,12 @@ final class ChatPane extends BorderPane {
 
     private void send() {
         if (sessionId == null || apiClient == null) {
-            app.setStatus("请先选择一个会话");
+            app.setStatus(t("请先选择一个会话"));
             return;
         }
         // 上传还没结束：path 还没回来，此刻发送等于把这批图片丢掉
         if (uploadHelper != null && uploadHelper.isUploading()) {
-            app.setStatus("图片还在上传，请稍候…");
+            app.setStatus(t("图片还在上传，请稍候…"));
             return;
         }
         String content = input.getText() != null ? input.getText().trim() : "";
@@ -1581,7 +1585,7 @@ final class ChatPane extends BorderPane {
                     public void onSuccess() {
                         sendButton.setDisable(false);
                         stopButton.setDisable(true);
-                        app.setStatus("已发送");
+                        app.setStatus(t("已发送"));
                     }
 
                     @Override
@@ -1603,12 +1607,12 @@ final class ChatPane extends BorderPane {
             public void onSuccess() {
                 stopButton.setDisable(true);
                 sendButton.setDisable(false);
-                app.setStatus("已停止");
+                app.setStatus(t("已停止"));
             }
 
             @Override
             public void onError(String error) {
-                app.setStatus("停止失败：" + error);
+                app.setStatus(t("停止失败：{0}", error));
             }
         });
     }
@@ -1622,14 +1626,14 @@ final class ChatPane extends BorderPane {
      */
     private void retrySession() {
         if (apiClient == null || sessionId == null) {
-            app.setStatus("请先选择一个会话");
+            app.setStatus(t("请先选择一个会话"));
             return;
         }
-        app.setStatus("重试中…");
+        app.setStatus(t("重试中…"));
         apiClient.retrySession(sessionId, new ApiClient.RetryCallback() {
             @Override
             public void onSuccess() {
-                app.setStatus("已重试");
+                app.setStatus(t("已重试"));
                 // 重试会让服务端重跑最后一轮并在历史末尾追加新消息 ——
                 // 增量拉取即可（整份重载会把已经加载的更早分页丢掉）
                 fetchNewMessages();
@@ -1637,7 +1641,7 @@ final class ChatPane extends BorderPane {
 
             @Override
             public void onError(String error) {
-                app.setStatus("重试失败：" + error);
+                app.setStatus(t("重试失败：{0}", error));
             }
         });
     }
@@ -1649,12 +1653,12 @@ final class ChatPane extends BorderPane {
      */
     private void clearSession() {
         if (apiClient == null || sessionId == null) {
-            app.setStatus("请先选择一个会话");
+            app.setStatus(t("请先选择一个会话"));
             return;
         }
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                "清空这个会话的全部消息？", ButtonType.OK, ButtonType.CANCEL);
-        alert.setTitle("清空会话");
+                t("清空这个会话的全部消息？"), ButtonType.OK, ButtonType.CANCEL);
+        alert.setTitle(t("清空会话"));
         alert.setHeaderText(null);
         if (app.mainWindow() != null) {
             alert.initOwner(app.mainWindow());
@@ -1663,7 +1667,7 @@ final class ChatPane extends BorderPane {
         if (!result.isPresent() || result.get() != ButtonType.OK) {
             return;
         }
-        app.setStatus("正在清空会话…");
+        app.setStatus(t("正在清空会话…"));
         apiClient.clearSession(sessionId, new ApiClient.ClearCallback() {
             @Override
             public void onSuccess() {
@@ -1676,12 +1680,12 @@ final class ChatPane extends BorderPane {
                 isLoadingOlder = false;
                 clearStreamBuffer();
                 renderMessages();
-                app.setStatus("会话已清空");
+                app.setStatus(t("会话已清空"));
             }
 
             @Override
             public void onError(String error) {
-                app.setStatus("清空失败：" + error);
+                app.setStatus(t("清空失败：{0}", error));
             }
         });
     }
@@ -1689,14 +1693,14 @@ final class ChatPane extends BorderPane {
     /** 预览会话（GET /session?id= 返回 HTML，放进文本框只读展示） */
     private void showPreview() {
         if (apiClient == null || sessionId == null) {
-            app.setStatus("请先选择一个会话");
+            app.setStatus(t("请先选择一个会话"));
             return;
         }
-        app.setStatus("生成预览…");
+        app.setStatus(t("生成预览…"));
         apiClient.getSessionPreview(sessionId, new ApiClient.ApiCallback() {
             @Override
             public void onSuccess(String html) {
-                app.setStatus("预览已生成");
+                app.setStatus(t("预览已生成"));
                 TextArea area = new TextArea(html != null ? html : "");
                 area.setEditable(false);
                 area.setWrapText(true);
@@ -1704,7 +1708,7 @@ final class ChatPane extends BorderPane {
                 area.setPrefRowCount(30);
 
                 Alert alert = new Alert(Alert.AlertType.INFORMATION);
-                alert.setTitle("会话预览");
+                alert.setTitle(t("会话预览"));
                 alert.setHeaderText(null);
                 alert.getDialogPane().setContent(area);
                 if (app.mainWindow() != null) {
@@ -1715,7 +1719,7 @@ final class ChatPane extends BorderPane {
 
             @Override
             public void onError(String error) {
-                app.setStatus("预览失败：" + error);
+                app.setStatus(t("预览失败：{0}", error));
             }
         });
     }
@@ -1732,18 +1736,18 @@ final class ChatPane extends BorderPane {
         }
         final int serverIndex = message.getServerIndex();
         if (apiClient == null || sessionId == null) {
-            app.setStatus("请先选择一个会话");
+            app.setStatus(t("请先选择一个会话"));
             return;
         }
         if (serverIndex < 1) {
-            app.setStatus("这条消息还不能删除（缺少服务端索引）");
+            app.setStatus(t("这条消息还不能删除（缺少服务端索引）"));
             return;
         }
         apiClient.deleteMessage(sessionId, serverIndex,
                 new ApiClient.DeleteMessageCallback() {
                     @Override
                     public void onSuccess() {
-                        app.setStatus("消息已删除");
+                        app.setStatus(t("消息已删除"));
                         // 服务端删掉一条后索引整体位移 —— 本地不能自己挪，
                         // 只能整体重载（与 Android ChatActivity#deleteMessageFromServer 一致）
                         reloadMessages();
@@ -1751,7 +1755,7 @@ final class ChatPane extends BorderPane {
 
                     @Override
                     public void onError(String error) {
-                        app.setStatus("删除失败：" + error);
+                        app.setStatus(t("删除失败：{0}", error));
                     }
                 });
     }
@@ -1775,16 +1779,16 @@ final class ChatPane extends BorderPane {
                 : msg.isError() ? msg.getError()
                 : msg.isNotice() ? msg.getNotice()
                 : msg.getContent();
-        MenuItem copy = new MenuItem("复制");
+        MenuItem copy = new MenuItem(t("复制"));
         copy.setDisable(copyText == null || copyText.isEmpty());
         copy.setOnAction(e -> copyToClipboard(copyText));
 
-        MenuItem delete = new MenuItem("删除…");
+        MenuItem delete = new MenuItem(t("删除…"));
         delete.setDisable(msg.getServerIndex() < 1);
         delete.setOnAction(e -> {
             Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
-                    "从会话历史里删除这条消息？", ButtonType.OK, ButtonType.CANCEL);
-            alert.setTitle("删除消息");
+                    t("从会话历史里删除这条消息？"), ButtonType.OK, ButtonType.CANCEL);
+            alert.setTitle(t("删除消息"));
             alert.setHeaderText(null);
             if (app.mainWindow() != null) {
                 alert.initOwner(app.mainWindow());
@@ -2237,7 +2241,7 @@ final class ChatPane extends BorderPane {
                 ? item.parent.getReasoningContent() : "";
         final boolean expanded = expandedReasoning.contains(key);
 
-        Label title = new Label(item.isThinking() ? "🧠 思考中…" : "🧠 思考过程");
+        Label title = new Label(item.isThinking() ? t("🧠 思考中…") : t("🧠 思考过程"));
         title.setStyle("-fx-text-fill: " + TEXT_SECONDARY + "; -fx-font-size: 12px;");
 
         HBox header = new HBox(title);
@@ -2251,7 +2255,7 @@ final class ChatPane extends BorderPane {
                 + " -fx-border-radius: 12;"
                 + " -fx-padding: 10;");
 
-        final Label hint = new Label(expanded ? "收起 ▲" : "展开 ▼");
+        final Label hint = new Label(expanded ? t("收起 ▲") : t("展开 ▼"));
         hint.setStyle("-fx-text-fill: " + TOOL_NAME_COLOR + "; -fx-font-size: 11px;"
                 + " -fx-padding: 4; -fx-cursor: hand;");
 
@@ -2278,7 +2282,7 @@ final class ChatPane extends BorderPane {
                 expandedReasoning.add(key);
             }
             rebuildBody[0].run();
-            hint.setText(expandedReasoning.contains(key) ? "收起 ▲" : "展开 ▼");
+            hint.setText(expandedReasoning.contains(key) ? t("收起 ▲") : t("展开 ▼"));
         };
         hint.setOnMouseClicked(e -> toggle.run());
         header.setOnMouseClicked(e -> toggle.run());
@@ -2391,7 +2395,7 @@ final class ChatPane extends BorderPane {
                 + " -fx-font-family: monospace; -fx-font-weight: bold;"
                 + " -fx-font-size: 13px;");
 
-        final Label hint = new Label(expanded ? "收起 ▲" : "展开 ▼");
+        final Label hint = new Label(expanded ? t("收起 ▲") : t("展开 ▼"));
         hint.setStyle("-fx-text-fill: " + TOOL_NAME_COLOR + "; -fx-font-size: 11px;"
                 + " -fx-padding: 4; -fx-cursor: hand;");
 
@@ -2427,7 +2431,7 @@ final class ChatPane extends BorderPane {
                 } else {
                     expandedSet.add(key);
                 }
-                hint.setText(expandedSet.contains(key) ? "收起 ▲" : "展开 ▼");
+                hint.setText(expandedSet.contains(key) ? t("收起 ▲") : t("展开 ▼"));
                 rebuildToolBody(card, content, monoFont, lineCount, expandedSet.contains(key));
             };
             hint.setOnMouseClicked(e -> toggle.run());
@@ -2842,7 +2846,7 @@ final class ChatPane extends BorderPane {
         ClipboardContent content = new ClipboardContent();
         content.putString(text);
         Clipboard.getSystemClipboard().setContent(content);
-        app.setStatus("已复制到剪贴板");
+        app.setStatus(t("已复制到剪贴板"));
     }
 
     private static void hide(Node node) {
