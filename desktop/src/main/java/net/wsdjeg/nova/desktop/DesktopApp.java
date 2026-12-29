@@ -444,6 +444,9 @@ public final class DesktopApp extends Application {
         rebuildApiClient();
         allSessions.clear();
         sessionList.getItems().clear();
+        // 列表被清空了，签名缓存也要作废：否则新账号的列表若恰好与旧签名相同，
+        // applySessionFilter 会认为「没变化」而跳过 setAll，界面一直是空的
+        lastListSignature = null;
         // 换账号后旧的「当前聊天会话」不再有效：不清掉的话，
         // 新账号里若恰好有同名 sessionId，选中它会被误判成「已经打开」而跳过
         openChatSessionId = null;
@@ -501,6 +504,15 @@ public final class DesktopApp extends Application {
         Session selected = sessionList.getSelectionModel().getSelectedItem();
         String selectedId = selected != null ? selected.getSessionId() : null;
 
+        // 内容与顺序都没变就直接返回：setAll 会把每个 ListCell 拆掉重建
+        // （每格都要重新解析 provider 展示名 JSON），而自动刷新每 10 秒跑一次。
+        // Session 没有 equals()，setAll 永远认为「全变了」，所以这里自己比签名。
+        String signature = listSignature(shown);
+        if (signature.equals(lastListSignature)) {
+            return;
+        }
+        lastListSignature = signature;
+
         sessionList.getItems().setAll(shown);
         if (selectedId != null) {
             for (Session s : shown) {
@@ -510,6 +522,36 @@ public final class DesktopApp extends Application {
                 }
             }
         }
+    }
+
+    /**
+     * 上一帧会话列表的内容签名（顺序 + 每行的可见字段）
+     *
+     * null 表示「还没画过」：首帧即使是空列表也要走一次 setAll，
+     * 否则「启动时无缓存会话」这一帧会被误判成「没变化」而跳过。
+     */
+    private String lastListSignature = null;
+
+    /**
+     * 会话列表的内容签名：顺序 + 每行的可见字段
+     *
+     * SessionListCell 只渲染标题 / 置顶 / provider·model / 时间 / 用量 / 生成中，
+     * 因此签名只覆盖这些字段 —— 覆盖不到的差异本来就不会改变界面。
+     */
+    private static String listSignature(List<Session> shown) {
+        StringBuilder sb = new StringBuilder(shown.size() * 32);
+        for (Session s : shown) {
+            sb.append(s.getSessionId()).append('|')
+                    .append(s.isPinned() ? 'P' : '-')
+                    .append(s.isInProgress() ? 'G' : '-')
+                    .append('|').append(s.getTitle())
+                    .append('|').append(s.getProvider())
+                    .append('|').append(s.getModel())
+                    .append('|').append(s.getLastMessageTime())
+                    .append('|').append(s.getUsageTotalTokens())
+                    .append('\n');
+        }
+        return sb.toString();
     }
 
     /** 拉取当前账号的会话列表 */

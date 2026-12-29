@@ -96,6 +96,11 @@ public class StreamSubscription {
 
     /**
      * 关闭订阅：停止重连并断开当前连接（阻塞中的 readLine 会立即抛异常返回）
+     *
+     * 断开动作必须放到后台线程：调用点通常是 UI 线程（切会话 / 关页面），
+     * 而 disconnect() 在另一个线程正阻塞于 readLine 时会等它返回 ——
+     * 直接把 UI 卡住。这里只置停止标记 + interrupt，剩下交给后台线程收尾。
+     * 读循环在 stopped 置位后自己退出（finally 里的 disconnect 也会关掉连接）。
      */
     public void stop() {
         if (stopped) {
@@ -109,14 +114,20 @@ public class StreamSubscription {
             conn = connection;
             connection = null;
         }
-        if (conn != null) {
-            try {
-                conn.disconnect();
-            } catch (Exception ignored) {
-            }
-        }
         if (worker != null) {
+            // interrupt 只能唤醒 sleep（重连退避），阻塞中的 socket 读要靠 disconnect
             worker.interrupt();
+        }
+        if (conn != null) {
+            final HttpURLConnection toClose = conn;
+            Thread t = new Thread(() -> {
+                try {
+                    toClose.disconnect();
+                } catch (Exception ignored) {
+                }
+            }, "nova-sse-stop");
+            t.setDaemon(true);
+            t.start();
         }
     }
 

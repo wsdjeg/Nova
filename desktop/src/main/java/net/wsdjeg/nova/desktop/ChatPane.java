@@ -200,22 +200,39 @@ final class ChatPane extends BorderPane {
                 }
             };
 
-    /** 一个会话在某一刻的已加载状态（消息列表 + 分页游标） */
+    /**
+     * 一个会话在某一刻的已加载状态（消息列表 + 分页游标 + 已渲染的控件树）
+     *
+     * 控件树也是快照的一部分：渲染 key 带会话作用域，切回来时旧 key 与新会话
+     * 一个都对不上，光有消息列表的话 renderMessages() 仍会把整批节点重建一遍
+     * （每条消息还要过 MarkdownRenderer）。存下节点直接挂回去 = 零重建。
+     */
     private static final class SessionSnapshot {
         final List<Message> messages;
         final Set<Integer> loadedServerIndices;
         final int totalMessageCount;
         final int currentSince;
         final int processedServerMessageCount;
+        /** 与 {@link #renderedNodes} 平行的 key 列表（切回来要一起还原） */
+        final List<String> renderedKeys;
+        /** 与 {@link #renderedNodes} 平行的内容签名列表 */
+        final List<String> renderedSignatures;
+        /** 上次渲染出的可见项节点（顺序与 messagesBox 的子节点一致） */
+        final List<Node> renderedNodes;
 
         SessionSnapshot(List<Message> messages, Set<Integer> loadedServerIndices,
                         int totalMessageCount, int currentSince,
-                        int processedServerMessageCount) {
+                        int processedServerMessageCount,
+                        List<String> renderedKeys, List<String> renderedSignatures,
+                        List<Node> renderedNodes) {
             this.messages = messages;
             this.loadedServerIndices = loadedServerIndices;
             this.totalMessageCount = totalMessageCount;
             this.currentSince = currentSince;
             this.processedServerMessageCount = processedServerMessageCount;
+            this.renderedKeys = renderedKeys;
+            this.renderedSignatures = renderedSignatures;
+            this.renderedNodes = renderedNodes;
         }
     }
 
@@ -223,6 +240,15 @@ final class ChatPane extends BorderPane {
     private final List<String> renderedKeys = new ArrayList<>();
     /** 上一帧已渲染可见项的内容签名（判断「内容有没有变」） */
     private final List<String> renderedSignatures = new ArrayList<>();
+    /**
+     * 上一帧里「属于历史消息」的项数（renderedKeys 的前缀长度）
+     *
+     * renderedKeys 的后缀是流式尾部项（对应 streamingMessage）。尾部项是
+     * 「这一轮还没落地」的临时状态，切走即作废 —— 存进快照会在恢复时让同一条
+     * 内容以「尾部气泡 + 历史气泡」出现两次（切走期间增量刷新已经把它拉进
+     * 历史了）。所以快照只收前缀这 renderedHistoryCount 项。
+     */
+    private int renderedHistoryCount;
 
     /** 正在流式渲染的尾部消息（不进入 messages 列表） */
     private Message streamingMessage;
@@ -263,6 +289,17 @@ final class ChatPane extends BorderPane {
      * （重复提问、重试），按内容去重会吞掉真正的新消息。
      */
     private final Set<Integer> loadedServerIndices = new HashSet<>();
+
+    /**
+     * 分页请求的序号（每发一次「整份替换」请求就自增）
+     *
+     * 冷切会话时最后一页是「先按列表里的 message_count 拉、再按详情回来后
+     * 的真实数量重拉」两路并行发出的（见 loadInitialPage）。两路都带了
+     * replace=true，谁晚到谁就会把列表覆盖成自己那个窗口 —— 只按 sessionId
+     * 判断「是否过期」挡不住同会话内的先发后到。这里用序号认「哪一路是最新的」，
+     * 非最新那一路的回包直接丢弃。
+     */
+    private int messagesRequestSeq;
 
     /**
      * 正在程序性滚动（scrollToBottom / scrollToPixels / renderMessages 恢复位置）
@@ -776,10 +813,30 @@ final class ChatPane extends BorderPane {
             snapshots.remove(key);
             return;
         }
+        // 连控件树一起存：渲染 key 带会话作用域，切回来时旧 key 一个都对不上，
+        // 只有消息列表的话 renderMessages() 仍要把整批节点重建一遍（每条消息
+        // 还要过 MarkdownRenderer）。存下节点直接挂回去 = 零重建。
+        //
+        // 只存「历史消息」那一部分（renderedHistoryCount 是分界点）：后缀是
+        // 流式尾部项，它是「这一轮还没落地」的临时状态，切走即作废 —— 存进
+        // 快照会在恢复时让同一条内容以「尾部气泡 + 历史气泡」出现两次
+        // （切走期间增量刷新已经把它从历史里拉回来了）。
+        final int keep = Math.min(renderedHistoryCount, renderedKeys.size());
+        List<String> keys = new ArrayList<>(renderedKeys.subList(0, keep));
+        List<String> signatures = new ArrayList<>(renderedSignatures.subList(0, keep));
+        List<Node> nodes = new ArrayList<>(messagesBox.getChildren());
+        if (nodes.size() < keep) {
+            keys = new ArrayList<>();
+            signatures = new ArrayList<>();
+            nodes = new ArrayList<>();
+        } else if (nodes.size() > keep) {
+            nodes = new ArrayList<>(nodes.subList(0, keep));
+        }
         snapshots.put(key, new SessionSnapshot(
                 new ArrayList<>(messages),
                 new HashSet<>(loadedServerIndices),
-                totalMessageCount, currentSince, processedServerMessageCount));
+                totalMessageCount, currentSince, processedServerMessageCount,
+                keys, signatures, nodes));
     }
 
     /**
@@ -811,6 +868,25 @@ final class ChatPane extends BorderPane {
         totalMessageCount = snap.totalMessageCount;
         currentSince = snap.currentSince;
         processedServerMessageCount = snap.processedServerMessageCount;
+
+        // 控件树一起挂回去（快照里存着上次渲染出的节点）：
+        // 渲染 key 带会话作用域，切回来时上一帧的 key 全是别的会话的，光靠
+        // renderMessages() 的 key 复用会把整批节点重建成新的 —— 每条消息还要
+        // 过一遍 MarkdownRenderer。这里直接把节点装回 messagesBox，零重建。
+        // 节点属于同一个 messagesBox（只是被切走那轮换下来过），setAll 即可。
+        if (!snap.renderedNodes.isEmpty()
+                && snap.renderedNodes.size() == snap.renderedKeys.size()
+                && snap.renderedSignatures.size() == snap.renderedKeys.size()) {
+            renderedKeys.clear();
+            renderedKeys.addAll(snap.renderedKeys);
+            renderedSignatures.clear();
+            renderedSignatures.addAll(snap.renderedSignatures);
+            // 快照里存的都是历史项（尾部项不进快照），所以分界点就是全集末尾
+            renderedHistoryCount = snap.renderedKeys.size();
+            messagesBox.getChildren().setAll(snap.renderedNodes);
+            return true;
+        }
+        // 快照里没有控件树（早先存的快照）：退回整份重绘
         renderMessages();
         return true;
     }
@@ -950,12 +1026,28 @@ final class ChatPane extends BorderPane {
      * 与 Android ChatActivity 的 refreshSessionStatus(() -> loadMessagesPage()) 一致：
      * GET /messages 自己不带总数，不先取会话详情就只能整份拉全量历史
      * （会话越长越慢，也和安卓行为不一致）。
+     *
+     * 但「串行等详情、再发消息请求」是冷切会话最大的等待来源（两次往返期间
+     * 界面全空）。会话列表的 Session 本来就带 message_count，所以这里先按它
+     * 把最后一页拉起来，与详情请求**并行**；详情回来只做校验 —— 数量一致
+     * （绝大多数情况）就什么都不用再发，不一致（切走期间又涨了消息）才
+     * 按新数字重拉一页。
      */
     private void loadInitialPage() {
         if (apiClient == null || sessionId == null) {
             return;
         }
         final String requestingSession = sessionId;
+        final int provisional = currentSession != null ? currentSession.getMessageCount() : 0;
+        // 已经用哪个 message_count 发起过分页请求（-1 表示还没发过）
+        final int[] usedCount = { -1 };
+
+        if (provisional > 0) {
+            totalMessageCount = provisional;
+            usedCount[0] = provisional;
+            loadMessagesPage();
+        }
+
         apiClient.getSession(sessionId, accountId(), new ApiClient.SessionCallback() {
             @Override
             public void onSuccess(Session fresh) {
@@ -963,7 +1055,15 @@ final class ChatPane extends BorderPane {
                     return;
                 }
                 applySessionDetail(fresh);
-                loadMessagesPage();
+                if (usedCount[0] < 0) {
+                    // 列表里没有 message_count（新会话 / 旧版服务端）：只能等详情
+                    loadMessagesPage();
+                    return;
+                }
+                if (fresh.getMessageCount() != usedCount[0]) {
+                    // 列表里的数量已经过期（切走期间消息又涨了）：重拉正确的那一页
+                    loadMessagesPage();
+                }
             }
 
             @Override
@@ -972,8 +1072,10 @@ final class ChatPane extends BorderPane {
                     return;
                 }
                 // 详情拉不到也要把消息加载出来：用本地缓存里的 message_count
-                totalMessageCount = currentSession != null ? currentSession.getMessageCount() : 0;
-                loadMessagesPage();
+                if (usedCount[0] < 0) {
+                    totalMessageCount = provisional;
+                    loadMessagesPage();
+                }
             }
         });
     }
@@ -1010,11 +1112,19 @@ final class ChatPane extends BorderPane {
      */
     private void fetchMessagesFrom(final int since, final boolean replace) {
         final String requestingSession = sessionId;
+        // 只有 replace 请求会整份覆盖列表，也只有它们需要认「谁是最新的」
+        // （增量请求是往末尾追加，晚到也只是多加几条，无害）
+        final int mySeq = replace ? ++messagesRequestSeq : messagesRequestSeq;
         apiClient.getNewMessages(sessionId, since, new ApiClient.MessagesCallback() {
             @Override
             public void onSuccess(List<ChatMessage> chatMessages) {
                 // 迟到的响应（已经切到别的会话）直接丢弃
                 if (!requestingSession.equals(sessionId)) {
+                    return;
+                }
+                // 同会话内也被更新的一路 replace 请求抢了先：这一份窗口已经过期，
+                // 再落地就会把列表覆盖成旧窗口（少几条 / 少几页）
+                if (replace && mySeq != messagesRequestSeq) {
                     return;
                 }
                 if (replace) {
@@ -1798,6 +1908,9 @@ final class ChatPane extends BorderPane {
         for (Message msg : messages) {
             lastTs = appendMessageItems(items, msg, lastTs);
         }
+        // 到这里为止是「历史消息」的可见项，后面追加的是流式尾部项。
+        // 这个分界点决定了快照能存多少（尾部项不进快照，见 renderedHistoryCount）。
+        final int historyItemCount = items.size();
         if (streamingMessage != null) {
             appendMessageItems(items, streamingMessage, lastTs);
         }
@@ -1821,7 +1934,11 @@ final class ChatPane extends BorderPane {
         List<String> newSignatures = new ArrayList<>(items.size());
         List<Node> newNodes = new ArrayList<>(items.size());
         Set<String> usedKeys = new HashSet<>();
-        for (Object item : items) {
+        // buildItem 可能返回 null（该项不渲染），所以历史项的真实数量要按
+        // 「实际进 children 的项」重新数，不能直接用 historyItemCount 下标
+        int historyKept = 0;
+        for (int i = 0; i < items.size(); i++) {
+            Object item = items.get(i);
             String key = scope + itemKey(item);
             String signature = itemSignature(item);
             Node node = oldNodes.get(key);
@@ -1838,12 +1955,16 @@ final class ChatPane extends BorderPane {
             newKeys.add(key);
             newSignatures.add(signature);
             newNodes.add(node);
+            if (i < historyItemCount) {
+                historyKept++;
+            }
         }
 
         renderedKeys.clear();
         renderedKeys.addAll(newKeys);
         renderedSignatures.clear();
         renderedSignatures.addAll(newSignatures);
+        renderedHistoryCount = historyKept;
         if (!sameNodes(children, newNodes)) {
             children.setAll(newNodes);
         }
