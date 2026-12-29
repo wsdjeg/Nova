@@ -68,6 +68,7 @@ public final class DesktopApp extends Application {
     private ChatPane chatPane;
     private Stage accountWindow;
     private Stage settingsWindow;
+    private Stage trashWindow;
 
     /** 数据目录（init 里解析一次；图片缓存目录由它派生） */
     private Path dataDir;
@@ -302,11 +303,30 @@ public final class DesktopApp extends Application {
         Button accounts = new Button("账号");
         accounts.setOnAction(e -> openAccountManager());
 
+        Button trash = new Button("回收站");
+        trash.setOnAction(e -> openTrash());
+
         accountLabel = new Label("账号：" + (activeAccount != null
                 ? activeAccount.getDisplayName()
                 : "未配置账号"));
 
-        return new ToolBar(refresh, newSession, accounts, accountLabel);
+        return new ToolBar(refresh, newSession, accounts, trash, accountLabel);
+    }
+
+    /** 打开会话回收站窗口（单实例；跨账号聚合，恢复 / 永久清除） */
+    private void openTrash() {
+        if (trashWindow != null && trashWindow.isShowing()) {
+            trashWindow.toFront();
+            return;
+        }
+        TrashPane pane = new TrashPane(this);
+        trashWindow = new Stage();
+        trashWindow.setTitle("会话回收站");
+        trashWindow.initOwner(sessionList.getScene().getWindow());
+        trashWindow.setScene(new Scene(pane, 720, 520));
+        trashWindow.setOnCloseRequest(e -> trashWindow = null);
+        trashWindow.show();
+        pane.load();
     }
 
     /** 打开账号管理窗口（单实例，重复点击只前置已有窗口） */
