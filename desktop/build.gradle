@@ -60,6 +60,9 @@ dependencies {
     // core 对 org.json 只声明 compileOnly（Android 端由平台自带），桌面端必须自带
     implementation 'org.json:json:20231013'
 
+    // 微信扫码登录要在本地把 qrcode_url 画成二维码（与 Android 端同版本号）
+    implementation 'com.google.zxing:core:3.5.3'
+
     implementation "org.openjfx:javafx-base:${javafxVersion}:${javafxClassifier}"
     implementation "org.openjfx:javafx-graphics:${javafxVersion}:${javafxClassifier}"
     implementation "org.openjfx:javafx-controls:${javafxVersion}:${javafxClassifier}"

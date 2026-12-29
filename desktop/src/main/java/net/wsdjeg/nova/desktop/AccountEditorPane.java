@@ -1,6 +1,7 @@
 package net.wsdjeg.nova.desktop;
 
 import javafx.geometry.Insets;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -9,6 +10,9 @@ import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 
 import net.wsdjeg.nova.Account;
 import net.wsdjeg.nova.ApiClient;
@@ -22,6 +26,12 @@ import net.wsdjeg.nova.core.AccountTagColors;
  *
  * 校验规则与 Android 一致（名称与服务器必填、端口必须是数字、默认 8080）。
  * 测试连接直接调 {@code ApiClient.testConnection}，与 Android 端同一入口。
+ *
+ * 另外带两个「每账号」的登录入口（见 AGENTS.md 的 "WeChat Login Entry" /
+ * "Lark User Authorization Entry"）：微信扫码登录与飞书用户授权。两者的凭证都
+ * 保存在**服务端**、跟账号走，所以入口在账号编辑页而不是全局设置页 ——
+ * 且只在**编辑已有账号**时可见：新建账号还没有 account_id，也还没保存服务器地址，
+ * 没有可登录的目标。
  */
 final class AccountEditorPane extends VBox {
 
@@ -33,6 +43,15 @@ final class AccountEditorPane extends VBox {
     private final ToggleGroup colorGroup = new ToggleGroup();
     private final Label statusLabel = new Label();
     private final Button testButton = new Button("测试连接");
+
+    /** 每账号的集成登录入口（只在编辑模式可见） */
+    private final VBox weixinSection = new VBox(6);
+    private final VBox larkSection = new VBox(6);
+    private final Button weixinButton = new Button("微信扫码登录…");
+    private final Button larkButton = new Button("飞书用户授权…");
+
+    /** 当前正在编辑的账号（null = 新建模式） */
+    private Account editingAccount;
 
     AccountEditorPane() {
         super(10);
@@ -66,7 +85,38 @@ final class AccountEditorPane extends VBox {
         statusLabel.setWrapText(true);
         statusLabel.setStyle("-fx-text-fill: #666666;");
 
-        getChildren().addAll(grid, actions, statusLabel);
+        buildIntegrationSections();
+
+        getChildren().addAll(grid, actions, statusLabel, weixinSection, larkSection);
+    }
+
+    /**
+     * 微信 / 飞书入口：两张独立的小节，各自一个按钮
+     *
+     * 新建模式下整节隐藏（见类注释），由 {@link #load} 控制可见性。
+     */
+    private void buildIntegrationSections() {
+        Label weixinTitle = new Label("微信登录");
+        weixinTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 11px;");
+        Label weixinHint = new Label("凭证保存在服务端，按账号分别登录");
+        weixinHint.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;");
+        weixinButton.setOnAction(e -> openWeChatLogin());
+        weixinSection.getChildren().addAll(weixinTitle, weixinHint, weixinButton);
+        weixinSection.setPadding(new Insets(8));
+        weixinSection.setStyle("-fx-background-color: #FAFAFA; -fx-background-radius: 4;"
+                + "-fx-border-color: #DDDDDD; -fx-border-radius: 4;");
+        hide(weixinSection);
+
+        Label larkTitle = new Label("飞书用户授权");
+        larkTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 11px;");
+        Label larkHint = new Label("同意授权在飞书站点完成：打开链接 -> 交回授权码");
+        larkHint.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;");
+        larkButton.setOnAction(e -> openLarkLogin());
+        larkSection.getChildren().addAll(larkTitle, larkHint, larkButton);
+        larkSection.setPadding(new Insets(8));
+        larkSection.setStyle("-fx-background-color: #FAFAFA; -fx-background-radius: 4;"
+                + "-fx-border-color: #DDDDDD; -fx-border-radius: 4;");
+        hide(larkSection);
     }
 
     /** 颜色选择：第一个按钮是「跟随全局」（index -1），其余对应调色板下标 */
@@ -92,6 +142,7 @@ final class AccountEditorPane extends VBox {
 
     /** 把一个账号的数据填进表单（新建时传 null 表示清空） */
     void load(Account account) {
+        this.editingAccount = account;
         if (account == null) {
             nameField.clear();
             hostField.clear();
@@ -99,6 +150,9 @@ final class AccountEditorPane extends VBox {
             apiKeyField.clear();
             selectColor(-1);
             statusLabel.setText("");
+            // 新建账号没有 account_id，也还没保存服务器地址：没有可登录的目标
+            hide(weixinSection);
+            hide(larkSection);
             return;
         }
         nameField.setText(account.getName() != null ? account.getName() : "");
@@ -107,6 +161,89 @@ final class AccountEditorPane extends VBox {
         apiKeyField.setText(account.getApiKey() != null ? account.getApiKey() : "");
         selectColor(account.getColorIndex());
         statusLabel.setText("");
+        show(weixinSection);
+        show(larkSection);
+    }
+
+    // ==================== 集成登录入口 ====================
+
+    /**
+     * 打开微信扫码登录窗口（针对当前正在编辑的账号）
+     *
+     * 用表单里的服务器地址 + API Key 现组一个 ApiClient —— 凭证存在那个服务端上，
+     * 所以必须打到用户正在编辑的这台服务器，而不是当前活跃账号。
+     */
+    private void openWeChatLogin() {
+        ApiClient client = clientForEditingAccount();
+        if (client == null) {
+            return;
+        }
+        WeChatLoginPane pane = new WeChatLoginPane(client, accountName());
+        Stage stage = new Stage();
+        stage.setTitle("微信登录");
+        stage.initModality(Modality.WINDOW_MODAL);
+        stage.initOwner(ownerWindow());
+        stage.setScene(new Scene(pane, 420, 560));
+        stage.setOnCloseRequest(e -> pane.stop());
+        // 关闭时（无论走哪个关闭路径）都要停掉轮询
+        stage.setOnHidden(e -> pane.stop());
+        stage.show();
+    }
+
+    /** 打开飞书用户授权窗口（针对当前正在编辑的账号） */
+    private void openLarkLogin() {
+        ApiClient client = clientForEditingAccount();
+        if (client == null) {
+            return;
+        }
+        LarkLoginPane pane = new LarkLoginPane(client, accountName());
+        Stage stage = new Stage();
+        stage.setTitle("飞书用户授权");
+        stage.initModality(Modality.WINDOW_MODAL);
+        stage.initOwner(ownerWindow());
+        stage.setScene(new Scene(pane, 480, 620));
+        stage.setOnCloseRequest(e -> pane.stop());
+        stage.setOnHidden(e -> pane.stop());
+        stage.show();
+    }
+
+    /**
+     * 按表单当前内容构造 ApiClient（与「测试连接」同一条校验路径）
+     *
+     * 表单不合法时把原因写到 statusLabel 并返回 null —— 绝不拿空的地址去请求。
+     */
+    private ApiClient clientForEditingAccount() {
+        String host = hostField.getText() != null ? hostField.getText().trim() : "";
+        if (host.isEmpty()) {
+            statusLabel.setText("请填写服务器地址");
+            return null;
+        }
+        Account probe = new Account();
+        String error = applyTo(probe);
+        if (error != null) {
+            statusLabel.setText(error);
+            return null;
+        }
+        return new ApiClient(probe.getUrl(), probe.getApiKey());
+    }
+
+    private String accountName() {
+        String name = nameField.getText() != null ? nameField.getText().trim() : "";
+        return name;
+    }
+
+    private Window ownerWindow() {
+        return getScene() != null ? getScene().getWindow() : null;
+    }
+
+    private static void show(javafx.scene.Node node) {
+        node.setVisible(true);
+        node.setManaged(true);
+    }
+
+    private static void hide(javafx.scene.Node node) {
+        node.setVisible(false);
+        node.setManaged(false);
     }
 
     private void selectColor(int colorIndex) {

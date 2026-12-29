@@ -115,8 +115,15 @@ final class AccountManagerPane extends BorderPane {
         formStatus.setWrapText(true);
         formStatus.setStyle("-fx-text-fill: #666666;");
 
-        VBox right = new VBox(8, editor, formActions, ioActions, formStatus);
-        VBox.setVgrow(editor, Priority.ALWAYS);
+        // 编辑器放进滚动容器：编辑模式多出「微信登录 / 飞书用户授权」两节，
+        // 窗口高度有限时不能把下面的内容裁掉
+        javafx.scene.control.ScrollPane editorScroll =
+                new javafx.scene.control.ScrollPane(editor);
+        editorScroll.setFitToWidth(true);
+        editorScroll.setStyle("-fx-background-color: transparent;");
+        VBox.setVgrow(editorScroll, Priority.ALWAYS);
+
+        VBox right = new VBox(8, editorScroll, formActions, ioActions, formStatus);
 
         setLeft(list);
         setCenter(right);
