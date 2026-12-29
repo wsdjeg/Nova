@@ -682,10 +682,22 @@ talk to chat.nvim the same way, and only the UI differs.
 
 ### Run it
 
-Grab the `Nova-v{version}-desktop-linux-x64.zip` asset from the
-[releases page](https://github.com/wsdjeg/Nova/releases), unzip it and run
-`Nova/bin/Nova` - the package carries its own Java runtime (jpackage
-`--type app-image`), so **no JDK is needed** on the target machine.
+Every release carries one zip per platform. Grab the asset that matches your
+machine from the [releases page](https://github.com/wsdjeg/Nova/releases),
+unzip it and start the app - each package carries its own Java runtime
+(jpackage `--type app-image`), so **no JDK is needed**:
+
+| Platform | Asset | After unzipping |
+| -------- | ----- | --------------- |
+| Linux x64 | `Nova-v{version}-desktop-linux-x64.zip` | run `Nova/bin/Nova` |
+| Windows x64 | `Nova-v{version}-desktop-win-x64.zip` | run `Nova\Nova.exe` |
+| macOS Apple Silicon | `Nova-v{version}-desktop-mac-arm64.zip` | open `Nova.app` |
+| macOS Intel | `Nova-v{version}-desktop-mac-x64.zip` | open `Nova.app` |
+
+> The macOS bundles are ad-hoc signed (no Apple Developer ID), so the first
+> launch needs **right-click → Open** to get past Gatekeeper. If macOS refuses
+> with "damaged", clear the download flag:
+> `xattr -dr com.apple.quarantine Nova.app`.
 
 Or build it yourself (needs a JDK 17+ on the build machine, because jpackage
 packs the runtime of the JDK that runs the build):
@@ -706,10 +718,11 @@ Data lives in the per-platform application directory -
 `%APPDATA%\Nova` (Windows) - using the same JSON structures as the Android
 stores, plus a `cache/img_cache` directory for bubble thumbnails.
 
-> jpackage cannot cross-build: the zip produced by CI contains the JavaFX
-> natives and the runtime for **linux-x64** only. On Windows / macOS run
-> `./gradlew :desktop:desktopAppImageZip` locally to get a package with the
-> right natives and runtime (jpackage needs the platform's own JDK).
+> jpackage cannot cross-build, so CI runs the desktop job on four runners
+> (ubuntu / windows / macOS arm64 / macOS x64) and uploads one zip per
+> platform. Building locally always produces the package for **your** machine:
+> the JavaFX natives and the jlink runtime inside the image come from the JDK
+> that ran the build.
 
 ## Build from source
 

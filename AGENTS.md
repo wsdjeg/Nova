@@ -1410,7 +1410,13 @@ zip, unzips and runs `Nova/bin/Nova` - no JDK on the target machine.
                                       --main-class Launcher
                                       --add-modules <runtimeModules>
                                       --dest build/jpackage  -> build/jpackage/Nova/
-:desktop:desktopAppImageZip     Zip   -> build/distributions/Nova-desktop-<platform>.zip
+                                                                 (macOS: Nova.app)
+:desktop:desktopAppImageSignMac Exec  codesign --force --deep --sign -   [macOS only]
+:desktop:desktopAppImageZipUnix Exec  zip -r -y -q ... Nova              [Linux only]
+:desktop:desktopAppImageZipDitto Exec ditto -c -k --keepParent Nova.app  [macOS only]
+:desktop:desktopAppImageZipArchive Zip ...                               [Windows only]
+:desktop:desktopAppImageZip     -     -> build/distributions/Nova-desktop-<platform>.zip
+                                       (delegates to the one matching the build OS)
 ```
 
 `distZip` / `distTar` (from the `application` plugin) are **disabled on
@@ -1441,15 +1447,37 @@ Rules to keep when touching this code path:
   `versionName` carry a `-dev` / `-<short sha>` suffix, so the build script takes
   only the leading `\d+(\.\d+){0,2}` prefix; the full version string lives in the
   CI-assigned asset name, never in the image metadata.
-- **jpackage cannot cross-build.** The CI runner is ubuntu, so the published zip
-  is `Nova-desktop-linux-x64.zip` (JavaFX natives *and* runtime are linux-x64
-  only). That platform tag is part of the asset name and the release notes link;
-  Windows / macOS users build locally with
-  `./gradlew :desktop:desktopAppImageZip`.
+- **jpackage cannot cross-build, so CI builds one package per platform.**
+  `build-desktop` is a matrix over four runners (ubuntu-latest / windows-latest
+  / macos-15 = arm64 / macos-15-intel = x64); each uploads
+  `nova-desktop-<tag>` and the release job downloads them with
+  `pattern: nova-desktop-*` + `merge-multiple: true`. The `tag` in the matrix
+  **must** equal `platformTags` in `desktop/build.gradle`
+  (`linux-x64` / `win-x64` / `mac-arm64` / `mac-x64`) - the artifact `path` is
+  built from it, and the rename step strips the `Nova-desktop-` prefix.
+  Adding a platform means touching both places plus the release-notes table and
+  the `gh release create` file list.
+- **Do not zip every platform with Gradle's `Zip` task.** Gradle's copy/archive
+  machinery **dereferences symlinks** (GHSA-43r3-pqhv-f7h9) and does not keep
+  Unix exec bits. On macOS that breaks `Nova.app` (bundle layout + 0755 launcher
+  + signature), and on Linux `bin/Nova` and `runtime/bin/java` must stay 0755.
+  So: macOS -> `ditto -c -k --keepParent`, Linux -> `zip -r -y -q`, Windows
+  (no permission bits at all) -> the Gradle `Zip`. `desktopAppImageZip` is a
+  plain delegating task that picks the right one from the build OS - never call
+  the platform sub-tasks from CI directly.
+- **macOS needs the ad-hoc signature before zipping**
+  (`codesign --force --deep --sign -`). Without any signature the kernel refuses
+  to start the bundle on Apple Silicon; with only an ad-hoc one Gatekeeper still
+  warns, so the README tells users to right-click -> Open (or
+  `xattr -dr com.apple.quarantine Nova.app`). There is no Developer ID in CI -
+  do not invent a `--mac-signing-key-*` argument, and do not drop the ad-hoc
+  step as "useless" (it is what makes the arm64 bundle runnable at all).
+- `--mac-package-identifier net.wsdjeg.nova` is passed only on macOS
+  (`isMacOs`), otherwise jpackage derives the id from the main class name.
 - `-Dfile.encoding=UTF-8` is passed as a `--java-options`: the bundled runtime
   must not inherit an unknown default charset from the target machine.
-- The `Zip` task uses `archiveVersion = ''` - the root project has no version and
-  Gradle would otherwise append `-unspecified`.
+- The Windows `Zip` task uses `archiveVersion = ''` - the root project has no
+  version and Gradle would otherwise append `-unspecified`.
 
 ---
 

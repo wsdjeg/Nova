@@ -154,24 +154,53 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 1
 
-      # ── 桌面端（JavaFX）app-image ────────────────────────────────
-      # 与 APK 一样挂到 release / prerelease 上，桌面用户不用自己编译。
-      # :desktop:desktopAppImageZip 走 jpackage --type app-image：产物里内置
-      # jlink 裁出来的运行时，下载解压后直接运行，目标机器不需要 JDK。
-      # 注意 jpackage 不支持交叉打包 —— ubuntu runner 产出的包只含 linux-x64
-      # 的运行库，文件名里带平台标签（Nova-desktop-linux-x64.zip）。
+  # ── 桌面端（JavaFX）app-image：每个平台在自己的 runner 上打包 ────────
+  # jpackage 不能交叉打包 —— 产物里的 JavaFX 原生库和 jlink 运行时都是
+  # 「构建机器」那一份，所以 linux / windows / macOS(arm64, x64) 必须各用
+  # 一个对应架构的 runner，各自出一个 zip。
+  # 产物文件名里的平台标签必须与 desktop/build.gradle 的 platformTags 一致
+  # （linux-x64 / win-x64 / mac-arm64 / mac-x64），下面的 path 就是按它拼的。
+  # 打出来的包内置运行时，用户解压即用，不需要装 JDK。
+  build-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            tag: linux-x64
+          - runner: windows-latest
+            tag: win-x64
+          - runner: macos-15          # Apple Silicon (arm64)
+            tag: mac-arm64
+          - runner: macos-15-intel    # Intel (x64)
+            tag: mac-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.0"
+
       - name: Build Desktop app image
         run: gradle :desktop:desktopAppImageZip --no-daemon --stacktrace
 
       - name: Upload Desktop artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nova-desktop
-          path: desktop/build/distributions/Nova-desktop-linux-x64.zip
+          name: nova-desktop-${{ matrix.tag }}
+          path: desktop/build/distributions/Nova-desktop-${{ matrix.tag }}.zip
           retention-days: 1
 
   pr-check:
-    needs: build
+    needs: [build, build-desktop]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -179,7 +208,7 @@ jobs:
         run: echo "PR build completed successfully"
 
   prerelease:
-    needs: build
+    needs: [build, build-desktop]
     if: "github.event_name == 'push' && github.ref == 'refs/heads/master' && !contains(github.event.head_commit.message, 'chore: release')"
     runs-on: ubuntu-latest
     steps:
@@ -191,18 +220,24 @@ jobs:
           name: nova-apk
           path: ./apk
 
-      - name: Download Desktop distribution
+      - name: Download Desktop distributions
         uses: actions/download-artifact@v4
         with:
-          name: nova-desktop
+          pattern: nova-desktop-*
           path: ./desktop-dist
+          merge-multiple: true
 
       - name: Rename assets for prerelease
         env:
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
           mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
-          mv ./desktop-dist/Nova-desktop-linux-x64.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop-linux-x64.zip
+          # Nova-desktop-<tag>.zip -> Nova-v<version>-desktop-<tag>.zip
+          for f in ./desktop-dist/Nova-desktop-*.zip; do
+            tag=$(basename "$f" .zip)
+            tag=${tag#Nova-desktop-}
+            mv "$f" "./desktop-dist/Nova-v${VERSION_NAME}-desktop-${tag}.zip"
+          done
           ls -l ./apk ./desktop-dist
 
       - name: Delete old prerelease
@@ -243,6 +278,9 @@ jobs:
             echo "|------|------|------|"
             echo "| Android 7.0+ | [Nova-v${VERSION_NAME}.apk](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}.apk) | Debug 签名，首次安装即可 |"
             echo "| Linux x64 | [Nova-v${VERSION_NAME}-desktop-linux-x64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-linux-x64.zip) | 内置运行时，解压后运行 Nova/bin/Nova（不需要 JDK） |"
+            echo "| Windows x64 | [Nova-v${VERSION_NAME}-desktop-win-x64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-win-x64.zip) | 内置运行时，解压后运行 Nova\\Nova.exe（不需要 JDK） |"
+            echo "| macOS Apple Silicon | [Nova-v${VERSION_NAME}-desktop-mac-arm64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-mac-arm64.zip) | 内置运行时，解压后打开 Nova.app（未签名，首次需右键「打开」） |"
+            echo "| macOS Intel | [Nova-v${VERSION_NAME}-desktop-mac-x64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-mac-x64.zip) | 同上（x64 构建） |"
             echo ""
             echo "> 开发版，可能包含未完成功能"
           } > ./release_notes.md
@@ -260,12 +298,15 @@ jobs:
               --title "PreRelease v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
               ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-linux-x64.zip
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-linux-x64.zip \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-win-x64.zip \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-mac-arm64.zip \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-mac-x64.zip
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   release:
-    needs: build
+    needs: [build, build-desktop]
     # 正式发版两种触发方式：
     # 1. push "chore: release" 到 master（主要方式，action 自动创建 tag）
     # 2. 手动推送 v* tag（兼容方式）
@@ -280,18 +321,23 @@ jobs:
           name: nova-apk
           path: ./apk
 
-      - name: Download Desktop distribution
+      - name: Download Desktop distributions
         uses: actions/download-artifact@v4
         with:
-          name: nova-desktop
+          pattern: nova-desktop-*
           path: ./desktop-dist
+          merge-multiple: true
 
       - name: Rename assets for release
         env:
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
           mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
-          mv ./desktop-dist/Nova-desktop-linux-x64.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop-linux-x64.zip
+          for f in ./desktop-dist/Nova-desktop-*.zip; do
+            tag=$(basename "$f" .zip)
+            tag=${tag#Nova-desktop-}
+            mv "$f" "./desktop-dist/Nova-v${VERSION_NAME}-desktop-${tag}.zip"
+          done
           ls -l ./apk ./desktop-dist
 
       - name: Read CHANGELOG
@@ -333,6 +379,9 @@ jobs:
             echo "|------|------|------|"
             echo "| Android 7.0+ | [Nova-v${VERSION_NAME}.apk](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}.apk) | Debug 签名，首次安装即可 |"
             echo "| Linux x64 | [Nova-v${VERSION_NAME}-desktop-linux-x64.zip](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}-desktop-linux-x64.zip) | 内置运行时，解压后运行 Nova/bin/Nova（不需要 JDK） |"
+            echo "| Windows x64 | [Nova-v${VERSION_NAME}-desktop-win-x64.zip](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}-desktop-win-x64.zip) | 内置运行时，解压后运行 Nova\\Nova.exe（不需要 JDK） |"
+            echo "| macOS Apple Silicon | [Nova-v${VERSION_NAME}-desktop-mac-arm64.zip](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}-desktop-mac-arm64.zip) | 内置运行时，解压后打开 Nova.app（未签名，首次需右键「打开」） |"
+            echo "| macOS Intel | [Nova-v${VERSION_NAME}-desktop-mac-x64.zip](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}-desktop-mac-x64.zip) | 同上（x64 构建） |"
             echo ""
             echo "${CHANGELOG}"
           } > ./release_notes.md
@@ -349,7 +398,10 @@ jobs:
               --title "Release v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
               ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-linux-x64.zip
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-linux-x64.zip \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-win-x64.zip \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-mac-arm64.zip \
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-mac-x64.zip
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

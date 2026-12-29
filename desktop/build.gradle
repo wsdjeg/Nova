@@ -32,9 +32,8 @@ tasks.named('jar') {
 // 启动脚本，运行仍依赖机器上的 JDK 17。
 //
 // 注意：app-image 是**按构建机器**生成的（jpackage 本身不支持交叉打包），
-// 所以产物文件名里带平台标签。CI 跑在 ubuntu-latest 上，发布出来的包只含
-// linux-x64 的运行库；Windows / macOS 需要在本机执行
-// `./gradlew :desktop:desktopAppImageZip` 自行打包。
+// 所以产物文件名里带平台标签，CI 用四个 runner（ubuntu / windows /
+// macos-arm64 / macos-intel）各出一个包。
 tasks.named('distZip') {
     enabled = false
 }
@@ -61,14 +60,15 @@ def javafxClassifier = {
     return aarch64 ? 'linux-aarch64' : 'linux'
 }()
 
-// 产物文件名里的平台标签（linux-x64 / win-x64 / mac-x64 / *-aarch64）
+// 产物文件名里的平台标签（linux-x64 / win-x64 / mac-x64 / *-arm64）。
+// CI matrix 里的 tag 与这里必须一致 —— upload-artifact 的 path 就是按它拼的。
 def platformTags = [
         'linux'        : 'linux-x64',
         'win'          : 'win-x64',
         'mac'          : 'mac-x64',
-        'linux-aarch64': 'linux-aarch64',
-        'win-aarch64'  : 'win-aarch64',
-        'mac-aarch64'  : 'mac-aarch64'
+        'linux-aarch64': 'linux-arm64',
+        'win-aarch64'  : 'win-arm64',
+        'mac-aarch64'  : 'mac-arm64'
 ]
 def platformTag = platformTags.get(javafxClassifier, javafxClassifier)
 
@@ -89,8 +89,10 @@ dependencies {
 // ── jpackage 参数 ───────────────────────────────────────────────────
 // jpackage / jlink 都来自构建用的这个 JDK（java.home），JDK 17 自带 jpackage。
 def jdkHome = System.getProperty('java.home')
-def isWindows = System.getProperty('os.name', '').toLowerCase().contains('win')
-def jpackageTool = file("${jdkHome}/bin/jpackage${isWindows ? '.exe' : ''}")
+def osName = System.getProperty('os.name', '').toLowerCase()
+def isWindowsOs = osName.contains('win')
+def isMacOs = osName.contains('mac')
+def jpackageTool = file("${jdkHome}/bin/jpackage${isWindowsOs ? '.exe' : ''}")
 
 // 版本号沿用 app/build.gradle 的 versionName（桌面端与 Android 同版本发布）。
 // jpackage 的 --app-version 只接受「数字加点」形式（3.3.0-dev 会被拒绝），
@@ -132,6 +134,13 @@ def runtimeModules = ['java.base', 'java.desktop', 'java.xml']
 
 def appImageInput = layout.buildDirectory.dir('jpackage-input')
 def appImageDest = layout.buildDirectory.dir('jpackage')
+def appImageDir = appImageDest.get().asFile
+// macOS 的 app-image 是 Nova.app 这个 bundle，另两个平台是同名的目录
+def macBundle = new File(appImageDir, 'Nova.app')
+
+def zipDistDir = layout.buildDirectory.dir('distributions').get().asFile
+def zipFileName = "Nova-desktop-${platformTag}.zip"
+def zipFile = new File(zipDistDir, zipFileName)
 
 // jpackage 会把 --input 目录里的所有文件原样放进 app-image 的 lib/app/，
 // 并把除 --main-jar 之外的 jar 全部写进启动器的 classpath（见
@@ -155,37 +164,99 @@ tasks.register('desktopAppImage', Exec) {
         project.delete(appImageDest)
     }
 
-    commandLine([
-            jpackageTool,
+    def jpackageArgs = [
+            jpackageTool.absolutePath,
             '--type', 'app-image',
             '--name', 'Nova',
             '--app-version', jpackageVersion,
             '--input', appImageInput.get().asFile.absolutePath,
             '--main-jar', 'nova-desktop.jar',
             '--main-class', application.mainClass.get(),
-            '--dest', appImageDest.get().asFile.absolutePath,
+            '--dest', appImageDir.absolutePath,
             '--add-modules', runtimeModules.join(','),
             // 运行时内置在 app-image 里，编码不能依赖目标机器的默认 locale
             '--java-options', '-Dfile.encoding=UTF-8'
-    ])
+    ]
+    // macOS 的 bundle identifier，不传会退化成主类名
+    if (isMacOs) {
+        jpackageArgs += ['--mac-package-identifier', 'net.wsdjeg.nova']
+    }
+    commandLine(jpackageArgs)
 }
 
-// 产物：desktop/build/distributions/Nova-desktop-<platform>.zip
-// 解压后得到 Nova/bin/Nova（Windows 为 Nova/Nova.exe，macOS 为 Nova/Nova.app），
-// 直接运行即可 —— 不再需要目标机器上有 JDK。
-tasks.register('desktopAppImageZip', Zip) {
+// ── 压缩：三个平台各走各的路 ────────────────────────────────────────
+// 为什么不用同一个 Zip 任务：Gradle 的 Copy / Zip 会把**符号链接解引用**
+// （Gradle 的已知行为，见 GHSA-43r3-pqhv-f7h9）并且不保留可执行位。而
+//   * macOS 的 Nova.app 依赖 bundle 结构 + 可执行位 + 代码签名，
+//     jpackage 出来的 app-image 若不签名，在 Apple Silicon 上直接被内核拒绝；
+//   * Linux 的 runtime/bin/java 与 bin/Nova 必须是 0755，
+// 所以 macOS 用 ditto、Linux 用 zip CLI、Windows（没有权限位概念）才用 Zip。
+
+// macOS：ad-hoc 签名。没有 Apple Developer ID 就只能自签（--sign -），
+// 但至少让 Apple Silicon 的代码签名要求过关；用户首次打开仍需右键「打开」
+// 来绕过 Gatekeeper 的「未验证开发者」提示。
+tasks.register('desktopAppImageSignMac', Exec) {
     group = 'distribution'
-    description = 'Zip the jpackage app image (download and run, no JDK needed)'
+    description = 'Ad-hoc sign the macOS app bundle'
     dependsOn tasks.named('desktopAppImage')
+    onlyIf { isMacOs }
+    commandLine(['codesign', '--force', '--deep', '--sign', '-', macBundle.absolutePath])
+}
 
-    // appImageDest 下已经是 Nova/ 目录（jpackage 按 --name 建的），
-    // 直接打包即可得到 Nova/bin/Nova 这一层，不要再套一层 into('Nova')
+// macOS：ditto 打包。--keepParent 让包内根目录就是 Nova.app 本身，
+// 与 Linux/Windows 包内根目录 Nova/ 的层级习惯一致（解压后直接是应用）。
+tasks.register('desktopAppImageZipDitto', Exec) {
+    group = 'distribution'
+    description = 'Zip the macOS app bundle with ditto (keeps symlinks / exec bits / signature)'
+    dependsOn tasks.named('desktopAppImageSignMac')
+    onlyIf { isMacOs }
+    doFirst {
+        project.mkdir(zipDistDir)
+        project.delete(zipFile)
+    }
+    commandLine(['ditto', '-c', '-k', '--keepParent', macBundle.absolutePath, zipFile.absolutePath])
+}
+
+// Linux：zip CLI。-y（--symlinks）保存符号链接，unix 权限位随条目写入，
+// 解压后 bin/Nova 直接可执行。
+tasks.register('desktopAppImageZipUnix', Exec) {
+    group = 'distribution'
+    description = 'Zip the app image with the zip CLI (keeps the exec bit on bin/Nova)'
+    dependsOn tasks.named('desktopAppImage')
+    onlyIf { !isWindowsOs && !isMacOs }
+    doFirst {
+        project.mkdir(zipDistDir)
+        project.delete(zipFile)
+        // workingDir 必须在 doFirst 里设：appImageDir 是 desktopAppImage
+        // 执行后才存在的，配置期设成不存在的目录会让 Exec 报错。
+        workingDir appImageDir
+    }
+    commandLine(['zip', '-r', '-y', '-q', zipFile.absolutePath, 'Nova'])
+}
+
+// Windows：没有权限位，Gradle 的 Zip 足够；包内根目录是 Nova\（含 Nova.exe）。
+tasks.register('desktopAppImageZipArchive', Zip) {
+    group = 'distribution'
+    description = 'Zip the Windows app image'
+    dependsOn tasks.named('desktopAppImage')
+    onlyIf { isWindowsOs }
     from appImageDest
-
     archiveBaseName = 'Nova-desktop'
     archiveClassifier = platformTag
     // 根工程没有 version，Gradle 会填成 'unspecified'，显式清空
     archiveVersion = ''
     destinationDirectory = layout.buildDirectory.dir('distributions')
+}
+
+// 唯一对外入口：不带 JDK 的绿色包，产物在
+// desktop/build/distributions/Nova-desktop-<platform>.zip
+//   Linux   -> 解压后 Nova/bin/Nova
+//   Windows -> 解压后 Nova\Nova.exe
+//   macOS   -> 解压后 Nova.app（右键打开，或 xattr -dr com.apple.quarantine Nova.app）
+tasks.register('desktopAppImageZip') {
+    group = 'distribution'
+    description = 'Zip the jpackage app image (download and run, no JDK needed)'
+    dependsOn(isMacOs ? 'desktopAppImageZipDitto'
+            : (isWindowsOs ? 'desktopAppImageZipArchive' : 'desktopAppImageZipUnix'))
 }
 
