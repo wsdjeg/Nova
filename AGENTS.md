@@ -1396,6 +1396,61 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `app/build.gradle#versionName` on release; the desktop module has no resource
   filtering on purpose.
 
+### Desktop Packaging (`jpackage --type app-image`)
+
+Desktop releases are packaged with **`jpackage --type app-image`**: the app
+image carries its **own jlink-trimmed Java runtime**, so a user downloads the
+zip, unzips and runs `Nova/bin/Nova` - no JDK on the target machine.
+
+```
+:desktop:desktopAppImageInput   Sync  jar + runtimeClasspath -> build/jpackage-input/
+:desktop:desktopAppImage        Exec  jpackage --type app-image --name Nova
+                                      --input build/jpackage-input
+                                      --main-jar nova-desktop.jar
+                                      --main-class Launcher
+                                      --add-modules <runtimeModules>
+                                      --dest build/jpackage  -> build/jpackage/Nova/
+:desktop:desktopAppImageZip     Zip   -> build/distributions/Nova-desktop-<platform>.zip
+```
+
+`distZip` / `distTar` (from the `application` plugin) are **disabled on
+purpose**: those archives hold only jars + a start script and still need a JDK 17
+on the user's machine. The `application` plugin stays because `:desktop:run` and
+the `mainClass` / `applicationName` wiring are still used.
+
+Rules to keep when touching this code path:
+
+- **`--add-modules` is not optional.** Without it jpackage falls back to jlink's
+  `ALL-DEFAULT` set, which is chosen by "modules that export an API" - provider
+  modules (`jdk.crypto.ec` for HTTPS/TLS, `jdk.unsupported` for
+  `sun.misc.Unsafe`) are silently dropped and the app dies at runtime with a
+  handshake failure / `NoClassDefFoundError`. `java.desktop` is needed for
+  `javax.imageio` (bubble thumbnails) and `javax.sound.sampled` (voice
+  recording); `java.xml` comes from `javafx.graphics`.
+- The provider modules are added **only when their `.jmod` exists** in
+  `${java.home}/jmods`: trimmed JDKs may lack them, and naming a missing module
+  fails the whole jlink step.
+- `--main-jar` must be a **version-independent file name**
+  (`tasks.named('jar') { archiveFileName = 'nova-desktop.jar' }`), otherwise
+  every version bump silently breaks the jpackage argument.
+- Every jar in `--input` ends up on the launcher classpath except the main jar
+  (`jdk.jpackage.internal.LauncherData#initClasspath`), so the flat `Sync` of
+  `jar` + `runtimeClasspath` is all the packaging needs - no manifest Class-Path,
+  no launcher script.
+- `--app-version` accepts only dotted numbers. `NovaVersion.VERSION` /
+  `versionName` carry a `-dev` / `-<short sha>` suffix, so the build script takes
+  only the leading `\d+(\.\d+){0,2}` prefix; the full version string lives in the
+  CI-assigned asset name, never in the image metadata.
+- **jpackage cannot cross-build.** The CI runner is ubuntu, so the published zip
+  is `Nova-desktop-linux-x64.zip` (JavaFX natives *and* runtime are linux-x64
+  only). That platform tag is part of the asset name and the release notes link;
+  Windows / macOS users build locally with
+  `./gradlew :desktop:desktopAppImageZip`.
+- `-Dfile.encoding=UTF-8` is passed as a `--java-options`: the bundled runtime
+  must not inherit an unknown default charset from the target machine.
+- The `Zip` task uses `archiveVersion = ''` - the root project has no version and
+  Gradle would otherwise append `-unspecified`.
+
 ---
 
 ## Notes

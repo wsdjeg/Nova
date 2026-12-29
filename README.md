@@ -213,7 +213,7 @@ flowchart LR
 | --------- | ----------- |
 | Server | [chat.nvim](https://github.com/wsdjeg/chat.nvim) with the HTTP Server enabled |
 | Device | Android 7.0 (API 24) or newer, reachable from the server's network |
-| Desktop | Any JDK 17+ machine (Windows / macOS / Linux) - see [Desktop client](#desktop-client) |
+| Desktop | Windows / macOS / Linux, no JDK needed - the release asset carries its own runtime - see [Desktop client](#desktop-client) |
 | API key | Required - the HTTP Server refuses to start without `http.api_key` |
 
 ### Configure the chat.nvim HTTP Server
@@ -682,13 +682,23 @@ talk to chat.nvim the same way, and only the UI differs.
 
 ### Run it
 
+Grab the `Nova-v{version}-desktop-linux-x64.zip` asset from the
+[releases page](https://github.com/wsdjeg/Nova/releases), unzip it and run
+`Nova/bin/Nova` - the package carries its own Java runtime (jpackage
+`--type app-image`), so **no JDK is needed** on the target machine.
+
+Or build it yourself (needs a JDK 17+ on the build machine, because jpackage
+packs the runtime of the JDK that runs the build):
+
 ```bash
-# run from the Gradle distribution
+# run straight from Gradle while developing
 ./gradlew :desktop:run
 
-# or build a self-contained distribution (bin/Nova + lib/)
-./gradlew :desktop:installDist
-./gradlew :desktop:distZip      # -> desktop/build/distributions/Nova-desktop.zip
+# self-contained app image: Nova/bin/Nova + its own runtime/
+./gradlew :desktop:desktopAppImage
+
+# zip it: desktop/build/distributions/Nova-desktop-<platform>.zip
+./gradlew :desktop:desktopAppImageZip
 ```
 
 Data lives in the per-platform application directory -
@@ -696,9 +706,10 @@ Data lives in the per-platform application directory -
 `%APPDATA%\Nova` (Windows) - using the same JSON structures as the Android
 stores, plus a `cache/img_cache` directory for bubble thumbnails.
 
-> The zip produced by CI contains the JavaFX natives for **linux-x64** only.
-> On Windows / macOS run `./gradlew :desktop:installDist` locally to get a
-> distribution with the right natives.
+> jpackage cannot cross-build: the zip produced by CI contains the JavaFX
+> natives and the runtime for **linux-x64** only. On Windows / macOS run
+> `./gradlew :desktop:desktopAppImageZip` locally to get a package with the
+> right natives and runtime (jpackage needs the platform's own JDK).
 
 ## Build from source
 

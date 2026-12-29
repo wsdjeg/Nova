@@ -14,24 +14,31 @@ application {
     // 主类不继承 Application：JavaFX 在 classpath 上运行时，
     // 若 main 类继承 Application 会报 "JavaFX runtime components are missing"
     mainClass = 'net.wsdjeg.nova.desktop.Launcher'
-    // 分发包里的启动脚本名（bin/Nova），不用默认的目录名 desktop
+    // 分发"目录/启动器"的名字，不用默认的模块目录名 desktop
     applicationName = 'Nova'
 }
 
-// ── 分发包命名 ──────────────────────────────────────────────────────
-// CI（.github/workflows/release.yml）把 distZip 的产物挂到 release / prerelease
-// 上，因此文件名必须稳定可知：Nova-desktop.zip。
-// 版本号不放进来（会随发行版变化）—— CI 再按 Nova-v{version}-desktop.zip 重命名，
-// 与 APK 的命名规则保持一致。
-//
-// 注意：distZip 里的 JavaFX jar 是**按构建机器**选的 classifier（见下面
-// javafxClassifier），CI 跑在 ubuntu-latest 上，因此发布出来的包只含 linux-x64
-// 的原生库。Windows / macOS 需要在本机跑 gradle :desktop:installDist 自行打包。
-tasks.named('distZip') {
-    archiveFileName = 'Nova-desktop.zip'
+// 主 jar 用固定文件名：jpackage 的 --main-jar 需要一个与版本无关的名字，
+// 否则每次升版本都要改这个参数（版本号走 --app-version / 产物文件名）。
+tasks.named('jar') {
+    archiveFileName = 'nova-desktop.jar'
 }
 
-// 没人用 tar 包，不必每次构建都生成一份
+// ── 分发包：jpackage --type app-image ───────────────────────────────
+// 正式分发走 jpackage 的 app-image：产物里**内置 jlink 裁出来的运行时**，
+// 下载解压后直接运行，目标机器不需要装 JDK。
+//
+// 因此不用 application 插件自带的 distZip/distTar —— 那两个包只有 jar +
+// 启动脚本，运行仍依赖机器上的 JDK 17。
+//
+// 注意：app-image 是**按构建机器**生成的（jpackage 本身不支持交叉打包），
+// 所以产物文件名里带平台标签。CI 跑在 ubuntu-latest 上，发布出来的包只含
+// linux-x64 的运行库；Windows / macOS 需要在本机执行
+// `./gradlew :desktop:desktopAppImageZip` 自行打包。
+tasks.named('distZip') {
+    enabled = false
+}
+
 tasks.named('distTar') {
     enabled = false
 }
@@ -54,6 +61,17 @@ def javafxClassifier = {
     return aarch64 ? 'linux-aarch64' : 'linux'
 }()
 
+// 产物文件名里的平台标签（linux-x64 / win-x64 / mac-x64 / *-aarch64）
+def platformTags = [
+        'linux'        : 'linux-x64',
+        'win'          : 'win-x64',
+        'mac'          : 'mac-x64',
+        'linux-aarch64': 'linux-aarch64',
+        'win-aarch64'  : 'win-aarch64',
+        'mac-aarch64'  : 'mac-aarch64'
+]
+def platformTag = platformTags.get(javafxClassifier, javafxClassifier)
+
 dependencies {
     implementation project(':core')
 
@@ -66,5 +84,108 @@ dependencies {
     implementation "org.openjfx:javafx-base:${javafxVersion}:${javafxClassifier}"
     implementation "org.openjfx:javafx-graphics:${javafxVersion}:${javafxClassifier}"
     implementation "org.openjfx:javafx-controls:${javafxVersion}:${javafxClassifier}"
+}
+
+// ── jpackage 参数 ───────────────────────────────────────────────────
+// jpackage / jlink 都来自构建用的这个 JDK（java.home），JDK 17 自带 jpackage。
+def jdkHome = System.getProperty('java.home')
+def isWindows = System.getProperty('os.name', '').toLowerCase().contains('win')
+def jpackageTool = file("${jdkHome}/bin/jpackage${isWindows ? '.exe' : ''}")
+
+// 版本号沿用 app/build.gradle 的 versionName（桌面端与 Android 同版本发布）。
+// jpackage 的 --app-version 只接受「数字加点」形式（3.3.0-dev 会被拒绝），
+// 所以这里只取数字前缀；带 -dev / 短 sha 的完整版本号由 CI 写进产物文件名。
+def appVersionName = { ->
+    def f = rootProject.file('app/build.gradle')
+    if (f.exists()) {
+        def m = f.text =~ /versionName\s*["']([^"']+)["']/
+        if (m.find()) {
+            return m.group(1)
+        }
+    }
+    return '0.0.0'
+}()
+
+def jpackageVersion = { ->
+    def m = appVersionName =~ /^\d+(\.\d+){0,2}/
+    return m.find() ? m.group(0) : '0.0.0'
+}()
+
+// app-image 内置的运行时由 jlink 生成，只含这里列出的模块。
+//
+// 不传 --add-modules 时 jpackage 会退化成 jlink 的「默认集合」（ALL-DEFAULT），
+// 那套集合是按「导出 API 的模块」挑的 —— 不导出任何 API 的 provider 模块会全漏，
+// 所以这里显式列出是有意的：
+//   java.desktop    —— javax.imageio / java.awt.image（气泡缩略图）、
+//                      javax.sound.sampled（录音）
+//   java.xml        —— javafx.graphics 的模块依赖
+// 两个 provider 模块不导出 API，jlink 不会自己带上，缺了运行时才炸；jmod 存在
+// 才加，免得在裁剪过的 JDK 上直接构建失败：
+//   jdk.unsupported —— sun.misc.Unsafe，JavaFX 内部在用
+//   jdk.crypto.ec   —— HTTPS/TLS 的 EC / ECDHE 实现（缺了握手失败）
+def runtimeModules = ['java.base', 'java.desktop', 'java.xml']
+['jdk.unsupported', 'jdk.crypto.ec'].each { m ->
+    if (file("${jdkHome}/jmods/${m}.jmod").exists()) {
+        runtimeModules += m
+    }
+}
+
+def appImageInput = layout.buildDirectory.dir('jpackage-input')
+def appImageDest = layout.buildDirectory.dir('jpackage')
+
+// jpackage 会把 --input 目录里的所有文件原样放进 app-image 的 lib/app/，
+// 并把除 --main-jar 之外的 jar 全部写进启动器的 classpath（见
+// jdk.jpackage.internal.LauncherData#initClasspath），所以这里平铺一份
+// 主 jar + 运行时依赖即可。
+tasks.register('desktopAppImageInput', Sync) {
+    group = 'distribution'
+    description = 'Collect the desktop jars that jpackage packs into the app image'
+    from tasks.named('jar')
+    from configurations.runtimeClasspath
+    into appImageInput
+}
+
+tasks.register('desktopAppImage', Exec) {
+    group = 'distribution'
+    description = 'Self-contained desktop app image (bundled runtime) via jpackage --type app-image'
+    dependsOn tasks.named('desktopAppImageInput')
+
+    // jpackage 不会覆盖已存在的目标目录，先清掉上一轮产物
+    doFirst {
+        project.delete(appImageDest)
+    }
+
+    commandLine([
+            jpackageTool,
+            '--type', 'app-image',
+            '--name', 'Nova',
+            '--app-version', jpackageVersion,
+            '--input', appImageInput.get().asFile.absolutePath,
+            '--main-jar', 'nova-desktop.jar',
+            '--main-class', application.mainClass.get(),
+            '--dest', appImageDest.get().asFile.absolutePath,
+            '--add-modules', runtimeModules.join(','),
+            // 运行时内置在 app-image 里，编码不能依赖目标机器的默认 locale
+            '--java-options', '-Dfile.encoding=UTF-8'
+    ])
+}
+
+// 产物：desktop/build/distributions/Nova-desktop-<platform>.zip
+// 解压后得到 Nova/bin/Nova（Windows 为 Nova/Nova.exe，macOS 为 Nova/Nova.app），
+// 直接运行即可 —— 不再需要目标机器上有 JDK。
+tasks.register('desktopAppImageZip', Zip) {
+    group = 'distribution'
+    description = 'Zip the jpackage app image (download and run, no JDK needed)'
+    dependsOn tasks.named('desktopAppImage')
+
+    // appImageDest 下已经是 Nova/ 目录（jpackage 按 --name 建的），
+    // 直接打包即可得到 Nova/bin/Nova 这一层，不要再套一层 into('Nova')
+    from appImageDest
+
+    archiveBaseName = 'Nova-desktop'
+    archiveClassifier = platformTag
+    // 根工程没有 version，Gradle 会填成 'unspecified'，显式清空
+    archiveVersion = ''
+    destinationDirectory = layout.buildDirectory.dir('distributions')
 }
 

@@ -154,17 +154,20 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 1
 
-      # ── 桌面端（JavaFX）分发包 ────────────────────────────────────
+      # ── 桌面端（JavaFX）app-image ────────────────────────────────
       # 与 APK 一样挂到 release / prerelease 上，桌面用户不用自己编译。
-      # :desktop 用 application 插件，distZip 产出可执行的 bin 脚本 + lib/ 依赖。
-      - name: Build Desktop distribution
-        run: gradle :desktop:distZip --no-daemon --stacktrace
+      # :desktop:desktopAppImageZip 走 jpackage --type app-image：产物里内置
+      # jlink 裁出来的运行时，下载解压后直接运行，目标机器不需要 JDK。
+      # 注意 jpackage 不支持交叉打包 —— ubuntu runner 产出的包只含 linux-x64
+      # 的运行库，文件名里带平台标签（Nova-desktop-linux-x64.zip）。
+      - name: Build Desktop app image
+        run: gradle :desktop:desktopAppImageZip --no-daemon --stacktrace
 
       - name: Upload Desktop artifact
         uses: actions/upload-artifact@v4
         with:
           name: nova-desktop
-          path: desktop/build/distributions/Nova-desktop.zip
+          path: desktop/build/distributions/Nova-desktop-linux-x64.zip
           retention-days: 1
 
   pr-check:
@@ -199,7 +202,7 @@ jobs:
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
           mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
-          mv ./desktop-dist/Nova-desktop.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop.zip
+          mv ./desktop-dist/Nova-desktop-linux-x64.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop-linux-x64.zip
           ls -l ./apk ./desktop-dist
 
       - name: Delete old prerelease
@@ -239,7 +242,7 @@ jobs:
             echo "| 平台 | 文件 | 说明 |"
             echo "|------|------|------|"
             echo "| Android 7.0+ | [Nova-v${VERSION_NAME}.apk](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}.apk) | Debug 签名，首次安装即可 |"
-            echo "| Windows / macOS / Linux | [Nova-v${VERSION_NAME}-desktop.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop.zip) | 需要 JDK 17+，解压后运行 bin/Nova |"
+            echo "| Linux x64 | [Nova-v${VERSION_NAME}-desktop-linux-x64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-linux-x64.zip) | 内置运行时，解压后运行 Nova/bin/Nova（不需要 JDK） |"
             echo ""
             echo "> 开发版，可能包含未完成功能"
           } > ./release_notes.md
@@ -257,7 +260,7 @@ jobs:
               --title "PreRelease v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
               ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop.zip
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-linux-x64.zip
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -288,7 +291,7 @@ jobs:
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
           mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
-          mv ./desktop-dist/Nova-desktop.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop.zip
+          mv ./desktop-dist/Nova-desktop-linux-x64.zip ./desktop-dist/Nova-v${VERSION_NAME}-desktop-linux-x64.zip
           ls -l ./apk ./desktop-dist
 
       - name: Read CHANGELOG
@@ -329,7 +332,7 @@ jobs:
             echo "| 平台 | 文件 | 说明 |"
             echo "|------|------|------|"
             echo "| Android 7.0+ | [Nova-v${VERSION_NAME}.apk](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}.apk) | Debug 签名，首次安装即可 |"
-            echo "| Windows / macOS / Linux | [Nova-v${VERSION_NAME}-desktop.zip](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}-desktop.zip) | 需要 JDK 17+，解压后运行 bin/Nova |"
+            echo "| Linux x64 | [Nova-v${VERSION_NAME}-desktop-linux-x64.zip](https://github.com/${REPO}/releases/download/v${VERSION_NAME}/Nova-v${VERSION_NAME}-desktop-linux-x64.zip) | 内置运行时，解压后运行 Nova/bin/Nova（不需要 JDK） |"
             echo ""
             echo "${CHANGELOG}"
           } > ./release_notes.md
@@ -346,7 +349,7 @@ jobs:
               --title "Release v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
               ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop.zip
+              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-linux-x64.zip
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
