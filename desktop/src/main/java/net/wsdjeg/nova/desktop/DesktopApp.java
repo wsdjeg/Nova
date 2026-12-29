@@ -315,7 +315,8 @@ public final class DesktopApp extends Application {
             accountWindow.toFront();
             return;
         }
-        AccountManagerPane pane = new AccountManagerPane(accountManager, this::onAccountsChanged);
+        AccountManagerPane pane = new AccountManagerPane(accountManager, settings,
+                this::onAccountsChanged);
         accountWindow = new Stage();
         accountWindow.setTitle("账号管理");
         accountWindow.initOwner(sessionList.getScene().getWindow());

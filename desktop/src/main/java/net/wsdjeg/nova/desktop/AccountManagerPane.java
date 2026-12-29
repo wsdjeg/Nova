@@ -1,23 +1,39 @@
 package net.wsdjeg.nova.desktop;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 
 import net.wsdjeg.nova.Account;
+import net.wsdjeg.nova.ApiClient;
+import net.wsdjeg.nova.core.AccountStore;
+import net.wsdjeg.nova.core.Log;
+import net.wsdjeg.nova.core.SettingsStore;
 
 /**
  * 账号管理面板（桌面端）
  *
- * 左侧账号列表（名称 + 服务器地址 + 「当前」标记），右侧编辑表单。
+ * 左侧账号列表（名称 + 连接/当前徽标 + 服务器地址 + 最后使用时间），右侧编辑表单。
  * 增删改与默认账号规则全部落在 core 的 AccountStore（由 DesktopAccountManager 继承），
  * 本类只负责界面与调用顺序：
  *   - 选中列表里的一行 -> 表单载入该账号
@@ -25,16 +41,33 @@ import net.wsdjeg.nova.Account;
  *   - 「设为当前」 -> setDefaultAccount
  *   - 「删除」 -> deleteAccount（会经由 SessionHook 清掉该账号的本地会话）
  *
- * 保存后通过 {@link Listener} 通知 DesktopApp 重建 ApiClient 并刷新会话列表。
+ * 行结构对齐 Android 端 AccountAdapter（见 AGENTS.md 的 "Account Row Layout"）：
+ * - 左缘 4dp 色条（账号颜色 > 全局设置，色值取自 AccountStore#getAccountColor）
+ * - 第 1 行：名称 + 徽标组（当前账号徽标、连接状态徽标）
+ * - 第 2 行：服务器地址
+ * - 第 3 行：最后使用时间（24h 内用相对时间，之后 MM-dd）
+ * - 右侧：星标（设为当前）、铅笔（编辑）、垃圾桶（删除）
+ *
+ * 连接状态不持久化：每次载入列表都用 ServerApi#testConnection 探一遍，
+ * 结果推回 {@link #setConnectionStatus}。UNKNOWN 不显示徽标，徽标组全隐藏时
+ * 整组 GONE，让名称独占整行。
  */
 final class AccountManagerPane extends BorderPane {
 
-    /** 账号数据发生变化（保存 / 删除 / 切换默认）时的回调 */
+    /** 账号数据发生变化（保存 / 删除 / 切换默认 / 导入）时的回调 */
     interface Listener {
         void onAccountsChanged();
     }
 
+    // 连接状态（与 Android 的 STATUS_* 常量一一对应）
+    static final int STATUS_UNKNOWN = 0;
+    static final int STATUS_CHECKING = 1;
+    static final int STATUS_CONNECTED = 2;
+    static final int STATUS_ERROR = 3;
+
     private final DesktopAccountManager accountManager;
+    /** 全局设置：色条的「跟随全局」与自动配色都要读它（不能传 null） */
+    private final SettingsStore settings;
     private final Listener listener;
 
     private final ListView<Account> list = new ListView<>();
@@ -43,19 +76,26 @@ final class AccountManagerPane extends BorderPane {
     private final Button setDefaultButton = new Button("设为当前");
     private final Button deleteButton = new Button("删除");
     private final Button newButton = new Button("新建");
+    private final Button exportButton = new Button("导出 JSON");
+    private final Button importButton = new Button("导入 JSON");
     private final Label formStatus = new Label();
 
     /** 当前正在编辑的账号；null 表示「新建」模式 */
     private Account editing;
 
-    AccountManagerPane(DesktopAccountManager accountManager, Listener listener) {
+    /** 连接状态：accountId -> STATUS_*（不持久化，载入列表时重新探测） */
+    private final Map<String, Integer> connectionStatus = new HashMap<>();
+
+    AccountManagerPane(DesktopAccountManager accountManager, SettingsStore settings,
+                       Listener listener) {
         this.accountManager = accountManager;
+        this.settings = settings;
         this.listener = listener;
 
         setPadding(new Insets(8));
 
         list.setCellFactory(view -> new AccountCell());
-        list.setPrefWidth(280);
+        list.setPrefWidth(340);
         list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) -> {
             if (sel != null) {
                 editing = sel;
@@ -67,12 +107,15 @@ final class AccountManagerPane extends BorderPane {
         setDefaultButton.setOnAction(e -> setDefault());
         deleteButton.setOnAction(e -> delete());
         newButton.setOnAction(e -> startNew());
+        exportButton.setOnAction(e -> exportJson());
+        importButton.setOnAction(e -> importJson());
 
         HBox formActions = new HBox(8, saveButton, newButton, setDefaultButton, deleteButton);
+        HBox ioActions = new HBox(8, exportButton, importButton);
         formStatus.setWrapText(true);
         formStatus.setStyle("-fx-text-fill: #666666;");
 
-        VBox right = new VBox(8, editor, formActions, formStatus);
+        VBox right = new VBox(8, editor, formActions, ioActions, formStatus);
         VBox.setVgrow(editor, Priority.ALWAYS);
 
         setLeft(list);
@@ -113,6 +156,44 @@ final class AccountManagerPane extends BorderPane {
             startNew();
         }
         updateButtonState();
+        probeAllConnections();
+    }
+
+    /**
+     * 探测每个账号的连接状态（GET /sessions）
+     *
+     * 连接状态不落盘：只反映「这一次打开面板时能不能连上」。
+     * 探测前先置 CHECKING，让列表立刻显示「连接中…」而不是上一轮的结果。
+     */
+    private void probeAllConnections() {
+        for (Account account : list.getItems()) {
+            final String id = account.getId();
+            if (id == null || id.isEmpty()) {
+                continue;
+            }
+            setConnectionStatus(id, STATUS_CHECKING);
+            ApiClient.testConnection(account.getUrl(), account.getApiKey(),
+                    new ApiClient.ApiCallback() {
+                        @Override
+                        public void onSuccess(String response) {
+                            setConnectionStatus(id, STATUS_CONNECTED);
+                        }
+
+                        @Override
+                        public void onError(String error) {
+                            setConnectionStatus(id, STATUS_ERROR);
+                        }
+                    });
+        }
+    }
+
+    /** 更新某账号的连接状态并重画那一行 */
+    private void setConnectionStatus(String accountId, int status) {
+        if (accountId == null) {
+            return;
+        }
+        connectionStatus.put(accountId, status);
+        list.refresh();
     }
 
     private void startNew() {
@@ -170,6 +251,87 @@ final class AccountManagerPane extends BorderPane {
         afterChange(null, "账号已删除");
     }
 
+    // ==================== JSON 导入 / 导出 ====================
+
+    /**
+     * 导出全部账号为 JSON 文件（AccountStore#toJson）
+     *
+     * 文件里带 apiKey，界面上要明确提示这一点 —— 用户常常会把导出文件
+     * 随手丢进网盘或贴进聊天窗口。
+     */
+    private void exportJson() {
+        String json = accountManager.toJson();
+        if (json == null || json.isEmpty()) {
+            formStatus.setText("导出失败：没有可导出的账号数据");
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("导出账号");
+        chooser.setInitialFileName("nova-accounts.json");
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("JSON", "*.json"));
+        File file = chooser.showSaveDialog(window());
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.write(file.toPath(), json.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.e("AccountManagerPane", "export failed", e);
+            formStatus.setText("导出失败：" + e.getMessage());
+            return;
+        }
+        Alert alert = new Alert(Alert.AlertType.INFORMATION,
+                "已导出 " + list.getItems().size() + " 个账号到：\n" + file.getAbsolutePath()
+                        + "\n\n注意：文件里包含 API Key，请勿随意分享。",
+                ButtonType.OK);
+        alert.setTitle("导出成功");
+        alert.setHeaderText(null);
+        alert.showAndWait();
+        formStatus.setText("已导出账号到 " + file.getName());
+    }
+
+    /**
+     * 从 JSON 文件导入账号（追加模式，host 已存在的账号会被跳过）
+     *
+     * 追加而不是覆盖：导入不该悄悄改掉现有账号的 API Key。
+     */
+    private void importJson() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("导入账号");
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("JSON", "*.json"));
+        File file = chooser.showOpenDialog(window());
+        if (file == null) {
+            return;
+        }
+        String json;
+        try {
+            json = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            Log.e("AccountManagerPane", "import read failed", e);
+            formStatus.setText("读取文件失败：" + e.getMessage());
+            return;
+        }
+        int imported;
+        try {
+            imported = accountManager.importFromJson(json);
+        } catch (Exception e) {
+            Log.e("AccountManagerPane", "import parse failed", e);
+            formStatus.setText("导入失败：" + e.getMessage());
+            return;
+        }
+        if (imported <= 0) {
+            formStatus.setText("没有导入任何账号（可能 host 已存在）");
+            return;
+        }
+        afterChange(null, "已导入 " + imported + " 个账号");
+    }
+
+    private javafx.stage.Window window() {
+        return list != null && list.getScene() != null ? list.getScene().getWindow() : null;
+    }
+
     private void afterChange(String preferId, String message) {
         reload(preferId);
         formStatus.setText(message != null ? message : "");
@@ -182,9 +344,15 @@ final class AccountManagerPane extends BorderPane {
         boolean isNew = editing == null;
         setDefaultButton.setDisable(isNew);
         deleteButton.setDisable(isNew);
+        exportButton.setDisable(list.getItems().isEmpty());
     }
 
-    /** 列表单元格：名称（加粗）+ 服务器地址；当前账号追加「· 当前」 */
+    /**
+     * 列表单元格：左缘色条 + 三行信息 + 右侧动作按钮
+     *
+     * 与 Android 的 AccountAdapter / item_account.xml 一一对应：
+     * 当前账号只是打了徽标，行结构完全一样（不换布局）。
+     */
     private final class AccountCell extends ListCell<Account> {
 
         @Override
@@ -196,18 +364,138 @@ final class AccountManagerPane extends BorderPane {
                 return;
             }
 
-            Label name = new Label(account.getDisplayName()
-                    + (account.isActive() ? "  · 当前" : ""));
-            name.setStyle("-fx-font-weight: bold;");
+            // 左缘 4dp 色条：账号自己的颜色 > 全局设置（与 Android 同一条规则）
+            Region colorBar = new Region();
+            colorBar.setPrefWidth(4);
+            colorBar.setMinWidth(4);
+            colorBar.setMinHeight(44);
+            String color = AccountStore.getAccountColor(account, settings);
+            if (color != null && !color.isEmpty()) {
+                colorBar.setStyle("-fx-background-color: " + color + "; -fx-background-radius: 2;");
+            }
 
+            // 第 1 行：名称 + 徽标组
+            Label name = new Label(account.getDisplayName());
+            name.setStyle("-fx-font-weight: bold;");
+            HBox badges = new HBox(4);
+            badges.setAlignment(Pos.CENTER_LEFT);
+            if (account.isActive()) {
+                badges.getChildren().add(badge("当前", "#1976D2", "#E3F2FD"));
+            }
+            int status = statusOf(account.getId());
+            if (status == STATUS_CHECKING) {
+                badges.getChildren().add(badge("连接中", "#666666", "#EEEEEE"));
+            } else if (status == STATUS_CONNECTED) {
+                badges.getChildren().add(badge("已连接", "#2E7D32", "#E8F5E9"));
+            } else if (status == STATUS_ERROR) {
+                badges.getChildren().add(badge("连接失败", "#B00020", "#FFEBEE"));
+            }
+            boolean hasBadges = !badges.getChildren().isEmpty();
+            badges.setVisible(hasBadges);
+            badges.setManaged(hasBadges);
+
+            HBox line1 = new HBox(6, name, badges);
+            line1.setAlignment(Pos.CENTER_LEFT);
+
+            // 第 2 行：服务器地址
             Label url = new Label(account.getUrl());
             url.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
 
-            VBox box = new VBox(2, name, url);
-            box.setPadding(new Insets(4, 2, 4, 2));
+            // 第 3 行：最后使用时间
+            Label lastUsed = new Label(formatLastUsed(account.getLastUsedAt()));
+            lastUsed.setStyle("-fx-text-fill: #999999; -fx-font-size: 11px;");
+
+            VBox texts = new VBox(1, line1, url, lastUsed);
+            HBox.setHgrow(texts, Priority.ALWAYS);
+
+            // 右侧动作：星标（设为当前）/ 铅笔（编辑）/ 垃圾桶（删除）
+            Button star = iconButton(account.isActive() ? "★" : "☆",
+                    account.isActive() ? "当前账号" : "设为当前账号");
+            star.setDisable(account.isActive());
+            star.setOnAction(e -> {
+                accountManager.setDefaultAccount(account.getId());
+                afterChange(account.getId(), "已设为当前账号");
+            });
+
+            Button edit = iconButton("✎", "编辑这个账号");
+            edit.setOnAction(e -> {
+                list.getSelectionModel().select(account);
+                editing = account;
+                editor.load(account);
+                updateButtonState();
+            });
+
+            Button remove = iconButton("🗑", "删除这个账号");
+            remove.setOnAction(e -> {
+                list.getSelectionModel().select(account);
+                delete();
+            });
+
+            HBox actions = new HBox(2, star, edit, remove);
+            actions.setAlignment(Pos.CENTER_RIGHT);
+
+            HBox row = new HBox(6, colorBar, texts, actions);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.setPadding(new Insets(4, 2, 4, 2));
+
             setText(null);
-            setGraphic(box);
+            setGraphic(row);
         }
+
+        private int statusOf(String accountId) {
+            Integer status = accountId != null ? connectionStatus.get(accountId) : null;
+            return status != null ? status : STATUS_UNKNOWN;
+        }
+    }
+
+    private static Label badge(String text, String fg, String bg) {
+        Label label = new Label(text);
+        label.setStyle("-fx-font-size: 9px; -fx-text-fill: " + fg
+                + "; -fx-background-color: " + bg + "; -fx-background-radius: 3;"
+                + " -fx-padding: 0 4 0 4;");
+        return label;
+    }
+
+    private static Button iconButton(String glyph, String tooltip) {
+        Button button = new Button(glyph);
+        button.setStyle("-fx-background-color: transparent; -fx-padding: 1 4 1 4;");
+        button.setTooltip(new Tooltip(tooltip));
+        return button;
+    }
+
+    /**
+     * 最后使用时间：24 小时内显示相对时间，更早显示 MM-dd
+     *
+     * 与 Android 端 AccountAdapter 的显示规则一致 —— 列表里「两天前」比
+     * 一串完整日期时间更好读，而超过一天后相对时间会变得含糊。
+     */
+    private static String formatLastUsed(long lastUsedAt) {
+        if (lastUsedAt <= 0) {
+            return "从未使用";
+        }
+        long diff = System.currentTimeMillis() - lastUsedAt;
+        if (diff < 0) {
+            diff = 0;
+        }
+        long minutes = diff / 60000L;
+        if (minutes < 1) {
+            return "刚刚使用";
+        }
+        if (minutes < 60) {
+            return minutes + " 分钟前";
+        }
+        long hours = minutes / 60;
+        if (hours < 24) {
+            return hours + " 小时前";
+        }
+        Calendar cal = Calendar.getInstance();
+        cal.setTime(new Date(lastUsedAt));
+        int year = cal.get(Calendar.YEAR);
+        int month = cal.get(Calendar.MONTH) + 1;
+        int day = cal.get(Calendar.DAY_OF_MONTH);
+        String md = (month < 10 ? "0" : "") + month + "-" + (day < 10 ? "0" : "") + day;
+        int nowYear = Calendar.getInstance().get(Calendar.YEAR);
+        return year == nowYear ? md : year + "-" + md;
     }
 }
 
