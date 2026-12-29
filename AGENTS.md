@@ -1433,6 +1433,60 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `app/build.gradle#versionName` on release; the desktop module has no resource
   filtering on purpose.
 
+### Desktop UI Strings (`DesktopStrings`)
+
+The desktop module has no resource step (no AAPT, no `R` class), so there is no
+`strings.xml` and no `values-en/` - they would never be compiled into the
+artifact. The desktop "strings table" is `DesktopStrings`: one Java file,
+**Chinese text as the key, English as the value**.
+
+```
+import static net.wsdjeg.nova.desktop.DesktopStrings.t;
+new Button(t("发送"));
+setStatus(t("已加载 {0} 个会话", sessions.size()));
+```
+
+Rules to keep when touching this code path:
+
+- **The key is the Chinese source text.** `t()` returns its argument unchanged
+  in Chinese mode (no lookup, no substitution); in English mode it looks up the
+  `EN` map and falls back to the Chinese text when the entry is missing. A
+  missing translation therefore never yields an empty string and never throws,
+  so a new string may ship Chinese-only and get its translation later.
+- **Dynamic values go through placeholders** (`{0}` / `{1}` ...):
+  `t("共 {0} 个会话，已筛选 {1} 个", total, shown)`. Never concatenate the
+  sentence outside the table - English word order differs from Chinese and only
+  the whole sentence lets the translation decide the order. `t()` replaces
+  `{n}` literally (no `String.format`), because the Chinese text contains `%`
+  and 「」.
+- **Translate only human-readable text.** Protocol values (`role`,
+  `reasoning_effort`, ASR engine names, provider module names, language codes,
+  the `?level=` filter values) are sent to the server and must never enter the
+  table. Model names, engine display names and provider `display_name` come
+  from the server and are not translated either.
+- Language comes from `SettingsStore#getLanguage()` (the same key Android uses):
+  `LANGUAGE_ENGLISH` / `LANGUAGE_CHINESE` / `LANGUAGE_SYSTEM` (follows the
+  system Locale - anything not starting with `zh` counts as English).
+  `DesktopApp#start` calls `DesktopStrings.applySettings(...)` once, before any
+  control is built.
+- Language is a **process-level** setting: changing it does not re-text already
+  built controls (a JavaFX `Label`'s text is a creation-time snapshot), so the
+  settings page says "takes effect after restart", same wording as the theme.
+- **Label arrays are instance fields, not `static`.** A `static final String[]`
+  built with `t(...)` can be initialized before `applySettings()` runs (first
+  touch of the class), freezing the pre-setting language. Keep them as instance
+  fields (`windowLabels`, `levelLabels`, `effortLabels`, `allLabel`,
+  `modelsLoading`) so they cannot be computed earlier than the panel.
+- Only the "all / default" entry of a protocol dropdown is translated
+  (`t("全部")` in `levelLabels`, `t("默认")` in `effortLabels`); the remaining
+  entries (`error`/`warn`/`info`/`debug`, `low`/`medium`/`high`) are request
+  values. "Is this the all/default entry" is decided by comparing against the
+  translated label field (`allLabel`, `modelsLoading`), never against a
+  hardcoded Chinese literal.
+- The table is grouped by screen (`// ── 页面（Class）──`); adding a translation
+  touches this one file only. Migrating a screen moves its whole string set in
+  one commit together with the `import static ...DesktopStrings.t;` line.
+
 ### Desktop Message Rendering (`ChatPane` mirrors `MessageAdapter`)
 
 Desktop message rendering is a **1:1 transcription of Android's `MessageAdapter`**,
