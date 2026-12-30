@@ -144,16 +144,47 @@ applied to the bubble `VBox` and the reasoning card.
 
 Rules to keep when touching this code path:
 
-- `message_shadow_color` is its own color (`values/colors.xml` `#221E3C64`,
-  alpha ≈ 13%; `values-night/colors.xml` `#3D000000`). Do **not** reuse
-  `card_shadow_color` - that one belongs to the big settings / about cards and is
-  deliberately stronger. Chat bubbles must stay light.
+- `message_shadow_color` is its own color (`values/colors.xml` `#991E3C64`,
+  alpha ≈ 60%; `values-night/colors.xml` `#B3000000`, alpha ≈ 70%). Do **not**
+  reuse `card_shadow_color` - that one belongs to the big settings / about cards
+  and is deliberately stronger. Chat bubbles must stay light.
+- **The color alpha is a weight, not the final opacity.** hwui's `drawShadow`
+  multiplies it by the theme's `ambientShadowAlpha` / `spotShadowAlpha`, which
+  Material / AppCompat on API 28+ lowered to **0.039 / 0.19** (it was 0.15 / 0.30
+  before P):
+
+  ```
+  final ambient = colorAlpha × 0.039   ->  the ring on all four sides
+  final spot    = colorAlpha × 0.19    ->  the offset blob on one side
+  ```
+
+  So the old `0x22` (13%) really drew 0.5% / 2.5%: the surrounding ring did not
+  exist, and bumping `0x22` to `0x40` only moved it to 0.5% -> 1.5% (still
+  invisible). That is why the shadow looked absent no matter how the color was
+  tuned. The 60% / 70% values are the *weight* that lands ambient ≈ 2.3% and
+  spot ≈ 11–13% - still below the platform default (all-black at 3.9% / 19%),
+  which is what keeps a bubble from looking like it floats. Do not drop back
+  under `0x80`: that is the invisible range again.
+- **Ambient ignores the RGB.** `SkShadowUtils` forces the ambient color to
+  `SkColorSetARGB(alpha, 0, 0, 0)`, so the blue-grey `1E3C64` only tints the spot
+  blob. Making the ring stronger is alpha-only.
+- **Do not raise `ambientShadowAlpha` / `spotShadowAlpha` to fix this.** Both are
+  read once per *window* (`HardwareRenderer#setLightSourceAlpha` from
+  `obtainStyledAttributes(null, R.styleable.Lighting)`), not per view, so a
+  `android:theme` overlay on a bubble does nothing - and putting them on the
+  activity theme (or `Base.Theme.MyAndroidApp`) drags the Toolbar, the FAB and
+  the skills popup along with it.
 - Elevation stays 3dp. Raising it (or reusing the 4dp of `Widget.Nova.Card`) makes
   a message bubble look like it is floating above the page; dropping it back to
   2dp makes the shadow invisible on the `#FFFFFF` chat page.
-- Elevation (spread) and the color alpha (density) are tuned **together**: the
-  10% + 2dp pair was invisible, the 13% + 3dp pair is the current spec. Changing
-  one without the other either flattens the card or makes it float.
+- Elevation (spread) and the color alpha (density) are tuned **together**:
+  ambient blur radius is ≈ `elevation / 2` (3dp -> 1.5dp) while the alpha decides
+  the density. The 10% + 2dp pair was invisible, 13% + 3dp was still invisible
+  (see the multiplier above); the current spec is 60% + 3dp.
+- API 24-27 ignore `outlineAmbient/SpotShadowColor` and always use the platform
+  default (all-black at the light-source alpha), i.e. those versions were already
+  drawing 3.9% / 19%; raising the weight brings 28+ up to the same visible range
+  instead of making the two disagree.
 - The shadow follows the **background outline**, so the elevation goes on the view
   that owns the rounded background: `messageText` for the user bubble, the card
   `LinearLayout` for reasoning, the `CardView` for the assistant bubble. Never

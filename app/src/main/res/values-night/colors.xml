@@ -27,10 +27,13 @@
     <color name="user_message_text">#FFFFFF</color>
     <color name="ai_message_text">#FFFFFF</color>
 
-    <!-- 聊天页消息卡片阴影（见 values/colors.xml 的说明）。夜间页面底色 #121212
-         已经很暗，阴影只能是同族的黑色低透明度，比亮色略深一点才看得出来；
-         alpha 同样抬了一档（0x33 ≈ 20% -> 0x3D ≈ 24%），配合 elevation 3dp。 -->
-    <color name="message_shadow_color">#3D000000</color>
+    <!-- 聊天页消息卡片阴影（见 values/colors.xml 的完整说明）。
+
+         同一个乘法规则：最终不透明度 = 颜色 alpha × 主题系数（ambient 0.039 /
+         spot 0.19）。夜间页面底色 #121212 本身很暗，阴影只能是同族的黑色，
+         所以这里比亮色再重一档（0xB3 ≈ 70% → ambient ≈2.7%、spot ≈13%），
+         保证在深色底上仍能看出卡片边缘的一层层次。 -->
+    <color name="message_shadow_color">#B3000000</color>
 
     <!-- Tool name / emphasis color (tool cards, expand hint) -->
     <color name="tool_name_color">#64B5F6</color>

@@ -140,8 +140,11 @@ final class ChatPane extends BorderPane {
     private static final String TIME_TEXT_COLOR = "#999999";
 
     // ── 消息卡片阴影（用户气泡 / 思考卡片 / Content 卡片三种共用这一组参数）──
-    // 对应 Android 侧的 message_shadow_color + elevation 2dp：
-    // 透明度低（约 10%）、模糊半径适中、垂直偏移 2px，只做轻微的层次区分。
+    // 对应 Android 侧的 message_shadow_color + elevation 3dp。
+    // JavaFX 的 DropShadow 没有平台那层折扣，这里的 0.10 就是最终不透明度；
+    // Android 那边颜色 alpha 只是权重（还会再乘主题的 0.039 / 0.19），所以它的
+    // message_shadow_color 写的是 0x99（≈60%）而不是 10% —— 两端数值不同、
+    // 观感对齐才是目标，不要直接把 0.10 抄回 Android 的 colors.xml。
     // JavaFX 没有 elevation，只能用 DropShadow；这里统一走 createCardShadow()，
     // 不要在各个 builder 里各写一份参数（两端必须看起来是同一个产品）。
 
@@ -3096,8 +3099,11 @@ final class ChatPane extends BorderPane {
     /**
      * 消息卡片的统一阴影（用户气泡 / 思考卡片 / Content 卡片共用）
      *
-     * 与 Android 的 message_shadow_color + elevation 2dp 对应：透明度低、
+     * 与 Android 的 message_shadow_color + elevation 3dp 观感对应：透明度低、
      * 模糊半径适中、垂直偏移小，只起轻微的层次区分作用。
+     * 注意两端的数值不是同一个量：JavaFX 的 0.10 是最终不透明度，Android 的
+     * 颜色 alpha 是会被主题系数（0.039 / 0.19）再乘一次的权重，所以那边写的是
+     * 0x99（≈60%）。对齐的是观感，不是数字。
      * 偏移以向下为主（offsetX = 0），避免出现明显的黑色边缘；
      * 模糊半径 / 颜色集中在静态常量里，两端调参数只改这一处。
      *

@@ -37,15 +37,41 @@
     <color name="ai_message_text">#000000</color>
 
     <!-- 聊天页消息卡片阴影（用户气泡 / 思考卡片 / Content 卡片 三种共用）。
-         和 card_shadow_color 同一族墨色，但 alpha 从原来的 0x1A（≈10%）抬到
-         0x22（≈13%）：10% 在浅色页面 #FFFFFF 上几乎看不出卡片四周有阴影。
-         同时配合 elevation 3dp 使用（见 item_message_user.xml / item_message_bot.xml /
-         item_reasoning.xml）：elevation 决定阴影往四周扩散的范围，alpha 决定浓度，
-         两者一起抬一档才看得出来。
-         仍不复用 card_shadow_color —— 那是设置页 / 关于页大卡片的阴影，两处独立调参。
-         outlineAmbientShadowColor / outlineSpotShadowColor 只在 API 28+ 生效，
-         低版本退化成系统的默认浅阴影。 -->
-    <color name="message_shadow_color">#221E3C64</color>
+
+         这里最容易搞错的一点：这个 alpha 不是画出来的不透明度。
+         hwui 的 drawShadow 会再乘一次主题的 ambientShadowAlpha / spotShadowAlpha
+         （见 Theme.Material3.…，API 28+ 把默认值从 0.15 / 0.30 降到了
+         0.039 / 0.19）：
+
+             最终 ambient = 颜色 alpha × 0.039   → 四周那一圈
+             最终 spot    = 颜色 alpha × 0.19    → 偏向一侧、带偏移的那块
+
+         所以旧值 0x22（≈13%）实际只有 0.5% / 2.5% —— 四周那圈等于不存在，
+         这就是「阴影看不见」的真正原因；把 0x22 调到 0x40 也只是 0.5% → 1.5%，
+         肉眼一样看不出来（这两个系数是乘数，alpha 只是权重）。
+
+         现在的取值是「权重」而不是「最终浓度」：
+         0x99（≈60%）→ ambient ≈2.3%、spot ≈11.4%，与桌面端 ChatPane 的
+         DropShadow（rgba(30,60,100,0.10)，JavaFX 没有这层折扣）观感接近。
+
+         三条约束，改的时候别踩：
+         1. 不要再回到低 alpha。平台的默认阴影是「全黑 + 主题系数」= 3.9% / 19%；
+            这里刻意低于它（60% 权重），所以卡片仍然是轻轻一层，不会浮起来。
+            但低于 0x80 就又回到看不见的档位了。
+         2. RGB 只对 spot 有效。Skia 会把 ambient 的 RGB 强制成黑色
+            （SkColorSetARGB(alpha, 0, 0, 0)），所以 #1E3C64 那点蓝灰只在
+            带偏移的 spot 上看得见；想让四周那圈变浓，只有 alpha 一条路。
+         3. elevation 仍然是 3dp，不在这里调。elevation 决定扩散范围
+            （ambient 模糊半径 ≈ elevation/2，3dp → 1.5dp），alpha 决定浓度，
+            两者是一起看的一组参数：先用这里的权重决定浓度，不够再谈 elevation。
+            也不要试图用 android:theme 抬窗口的 ambientShadowAlpha /
+            spotShadowAlpha —— 那两个是窗口级属性，会把同一窗口里的 Toolbar、
+            FAB、技能弹窗的阴影一起染重。
+
+         outlineAmbientShadowColor / outlineSpotShadowColor 只在 API 28+ 生效；
+         24–27 忽略它们、固定用平台默认的「全黑 + 主题系数」（3.9% / 19%），
+         也就是那些版本本来就比 28+ 更明显。抬权重顺带把两端拉回一致。 -->
+    <color name="message_shadow_color">#991E3C64</color>
 
     <!-- Tool name / emphasis color (tool cards, expand hint) -->
     <color name="tool_name_color">#2196F3</color>
