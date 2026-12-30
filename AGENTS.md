@@ -228,6 +228,22 @@ Rules to keep when touching this code path:
   (`tool_content_bg`) is what does it.
 - Error / notice bubbles are **not** part of this set: they keep their own 12dp
   radius, their 1dp border and no shadow (they are system text, not a card).
+- **A sibling under an elevated card must be lifted above it via `translationZ`.**
+  `item_message_bot.xml` puts `usageText` (the token badge) right under the
+  `CardView`, in the same `LinearLayout`. `ViewGroup#dispatchDraw` sorts children
+  by Z (`buildOrderedChildList`) as soon as any child has elevation, so the
+  `CardView` (3dp) is drawn **after** `usageText` (0) and its shadow paints over
+  the digits — the badge looks "3/4 covered" and only on the last content card
+  (the spot displacement grows with the distance from the window's light centre,
+  so the lowest / tallest card shows it most). `usageText` therefore carries
+  `android:translationZ="1dp"` (draw order only — no background, hence no
+  outline, hence no shadow of its own) plus `layout_marginTop="6dp"` to leave the
+  shadow room (previous item's 6dp padding + 2dp margin = the 8dp
+  `RoundUsageItem` effectively gets). Do not take `translationZ` off
+  `usageText`, and do not shrink that margin back to 2dp: the shadow is drawn
+  regardless of Z order, only the *text on top* is what the Z fixes.
+  `item_round_usage.xml` needs nothing — it is its own item, so no elevated
+  sibling shares its parent.
 - **Never write these literals again.** Radius / padding / elevation come from
   `dimens.xml` on Android (`@dimen/message_card_*`) and from `CARD_RADIUS` /
   `CARD_PADDING` on desktop (`cardSurfaceStyle()`); a literal `16` / `10` / `12`

@@ -56,16 +56,28 @@
 
     </androidx.cardview.widget.CardView>
 
-    <!-- 该次请求的 token 用量徽标（↑输入 ↓输出 ⚡缓存命中率），无 usage 时隐藏 -->
+    <!-- 该次请求的 token 用量徽标（↑输入 ↓输出 ⚡缓存命中率），无 usage 时隐藏。
+
+         这行文字必须画在卡片的下沿投影"上面"：CardView 带 elevation（3dp）而本
+         TextView 是 0，同一层 LinearLayout 会被 ViewGroup#dispatchDraw 按 Z 排序
+         （buildOrderedChildList），于是卡片连同它的投影后画、把数字盖掉。
+         translationZ 只改绘制顺序、不产生自己的投影（TextView 无 background，
+         没有 outline），拿到的是"文字在上"的层次而不是再加一层阴影。
+
+         marginTop 是给投影留的扩散空间，与 RoundUsageItem（previous item 的
+         6dp padding + 自己 2dp = 实际 8dp 间距）对齐，不能压回 2dp：投影下沿的
+         spot 位移随卡片下沿离光源轴心的距离增长（卡片越高 / 越靠页面底部越明显），
+         间距不够时最后一张卡片的投影会直接落到这行数字上。 -->
     <TextView
         android:id="@+id/usageText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="6dp"
         android:textSize="10sp"
         android:textColor="@color/text_secondary"
         android:maxLines="1"
+        android:translationZ="1dp"
         android:visibility="gone" />
 
 </LinearLayout>
