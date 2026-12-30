@@ -1353,10 +1353,27 @@ Three trigger scenarios:
 
 **Do NOT use GitHub Secret to store the debug keystore!**
 
-- The debug keystore must be cached using `actions/cache` with key `android-debug-keystore-v1`.
+- The debug keystore must be cached using `actions/cache` with key `android-debug-keystore-v2` (the key is `v2` since the cached path list gained `~/.android/debug.keystore`).
 - Do NOT base64-encode the keystore into a GitHub Secret (e.g. `DEBUG_KEYSTORE_BASE64`).
 - Do NOT reference any keystore-related Secret in the workflow.
 - When cache miss occurs, generate a new keystore using `keytool`.
+
+`actions/cache` entries are evicted after **7 days without access**, and an evicted
+keystore means the next build signs with a freshly generated certificate - the
+installed app then refuses the update (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`).
+`.github/workflows/keep-keystore.yml` therefore runs daily (`schedule` +
+`workflow_dispatch`) and does nothing but restore the same cache key, which
+refreshes its accessed time:
+
+- The `key` / `path` block and the `keytool` command line are a **copy** of
+  `release.yml`'s - change one and you must change the other, otherwise the job
+  "touches" a different cache entry and the real one still expires.
+- It deliberately does not reuse `release.yml`: that would drag the Android build
+  plus the four-platform desktop packaging into a daily run.
+- The job must keep its cache-miss `keytool` step: `actions/cache` only uploads
+  on a miss, so without it a lost entry would never be recreated.
+- GitHub disables `schedule` triggers after 60 days of repository inactivity;
+  re-enable the workflow in the Actions tab if it stops running.
 
 Rationale: GitHub Secrets have size limits, are complex to manage, and Secret rotation causes signing inconsistency. The cache approach is simpler, more reliable, and sufficient for debug signing consistency.
 
