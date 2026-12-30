@@ -2614,8 +2614,25 @@ final class ChatPane extends BorderPane {
             rebuildBody[0].run();
             hint.setExpanded(expandedReasoning.contains(key));
         };
-        hint.setOnMouseClicked(e -> toggle.run());
-        header.setOnMouseClicked(e -> toggle.run());
+        // 折叠开关绑在「按下」而不是「点击」上：
+        // 流式期间思考内容每 80ms 变一次，内容签名一变 renderMessages() 就整张
+        // 重建卡片（新节点），而 JavaFX 的 MOUSE_CLICKED 是松散开时把事件派给
+        // 「按下链 / 松开链的共同祖先」（Scene.ClickGenerator.postProcess）——
+        // 两次落点在不同节点实例上时共同祖先退化成 messagesBox，卡片收不到点击，
+        // 表现就是「思考中…」的卡片点不开。按下是单个事件，永远命中当下那一帧的
+        // 节点，不受重建影响（流式贴底时卡片还在往上长，位置漂移也一样免疫）。
+        hint.setOnMousePressed(e -> {
+            if (e.getButton() != javafx.scene.input.MouseButton.PRIMARY) {
+                return;
+            }
+            toggle.run();
+            e.consume();
+        });
+        header.setOnMousePressed(e -> {
+            if (e.getButton() == javafx.scene.input.MouseButton.PRIMARY) {
+                toggle.run();
+            }
+        });
 
         rebuildBody[0].run();
 
@@ -2773,11 +2790,24 @@ final class ChatPane extends BorderPane {
             };
             // hint 是 header 的子节点：不消费事件的话，点它会被 hint 和
             // header 各处理一次（toggle 两遍 = 看起来没反应）
-            hint.setOnMouseClicked(e -> {
+            //
+            // 与思考卡片同一条规则：绑在 MOUSE_PRESSED 而不是 MOUSE_CLICKED。
+            // 流式期间 tool_calls 的参数每 80ms 变一次，签名一变就整张卡片重建
+            // （新节点），而 MOUSE_CLICKED 是派给「按下链 / 松开链的共同祖先」
+            // 的（Scene.ClickGenerator.postProcess）：两次落点落在不同节点实例上
+            // 时共同祖先退化成 messagesBox，卡片收不到点击。
+            hint.setOnMousePressed(e -> {
+                if (e.getButton() != javafx.scene.input.MouseButton.PRIMARY) {
+                    return;
+                }
                 toggle.run();
                 e.consume();
             });
-            header.setOnMouseClicked(e -> toggle.run());
+            header.setOnMousePressed(e -> {
+                if (e.getButton() == javafx.scene.input.MouseButton.PRIMARY) {
+                    toggle.run();
+                }
+            });
         }
 
         rebuildBody.run();

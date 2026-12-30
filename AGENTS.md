@@ -1639,6 +1639,21 @@ icon.setPath(NovaIcons.CHEVRON_UP)                      // swap the glyph in pla
 - `FoldHint` (`ChatPane`) is the shared `展开` / `收起` widget (text + chevron
   icon); it `consume()`s its click so the enclosing card header cannot toggle
   a second time.
+- **Fold toggles are bound to `MOUSE_PRESSED`, never `MOUSE_CLICKED`.** While a
+  reply streams, `ChatStreamHelper` republishes every 80 ms and the item
+  signature (which hashes the reasoning text / tool arguments) changes with it,
+  so `renderMessages()` rebuilds the whole card - new `VBox`, new `header`, new
+  `FoldHint` instances. JavaFX does not deliver `MOUSE_CLICKED` to the node
+  that was pressed: `Scene.ClickGenerator.postProcess` walks the pressed and
+  released target chains and fires the event on their **common ancestor**. When
+  the two chains point at different node instances (the card was rebuilt, or
+  the streaming tail grew and shifted the pointer onto the body), the common
+  ancestor degrades to `messagesBox` and the card's handler never runs - the
+  symptom is exactly "思考中… 的卡片点不开". `MOUSE_PRESSED` is a single event
+  dispatched to the node hit at that instant, so it is immune to both the
+  rebuild and the layout drift. Do not "simplify" it back to
+  `setOnMouseClicked` - same rule on the reasoning card, the tool call card and
+  the tool result card.
 - Strings in `DesktopStrings` carry **no** icon glyphs: the ⚡ of a cache-hit
   fragment is `NovaIcons.BOLT` inserted next to `t("缓存命中 {0}%")`.
 
