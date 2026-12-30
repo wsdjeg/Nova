@@ -134,9 +134,9 @@ The three chat message cards share **one** corner radius (16dp), **no border** a
 
 | Card | Android host | Shadow |
 |------|--------------|--------|
-| User bubble | `item_message_user.xml` -> `messageText` (`user_message_bg`) | `android:elevation="2dp"` + `outlineAmbient/SpotShadowColor=@color/message_shadow_color` |
+| User bubble | `item_message_user.xml` -> `messageText` (`user_message_bg`) | `android:elevation="3dp"` + `outlineAmbient/SpotShadowColor=@color/message_shadow_color` |
 | Reasoning | `item_reasoning.xml` -> card `LinearLayout` (`reasoning_bg`) | same |
-| Content (assistant) | `item_message_bot.xml` -> `CardView` | `app:cardElevation="2dp"` + same outline colors |
+| Content (assistant) | `item_message_bot.xml` -> `CardView` | `app:cardElevation="3dp"` + same outline colors |
 
 Desktop (`ChatPane`) does the same through one helper: `createCardShadow()`
 (`CARD_SHADOW_COLOR` `rgba(30, 60, 100, 0.10)`, radius 6, offsetY 2, spread 0),
@@ -144,12 +144,16 @@ applied to the bubble `VBox` and the reasoning card.
 
 Rules to keep when touching this code path:
 
-- `message_shadow_color` is its own color (`values/colors.xml` `#1A1E3C64`,
-  alpha ≈ 10%; `values-night/colors.xml` `#33000000`). Do **not** reuse
+- `message_shadow_color` is its own color (`values/colors.xml` `#221E3C64`,
+  alpha ≈ 13%; `values-night/colors.xml` `#3D000000`). Do **not** reuse
   `card_shadow_color` - that one belongs to the big settings / about cards and is
   deliberately stronger. Chat bubbles must stay light.
-- Elevation stays 2dp. Raising it (or reusing the 4dp of `Widget.Nova.Card`) makes
-  a message bubble look like it is floating above the page.
+- Elevation stays 3dp. Raising it (or reusing the 4dp of `Widget.Nova.Card`) makes
+  a message bubble look like it is floating above the page; dropping it back to
+  2dp makes the shadow invisible on the `#FFFFFF` chat page.
+- Elevation (spread) and the color alpha (density) are tuned **together**: the
+  10% + 2dp pair was invisible, the 13% + 3dp pair is the current spec. Changing
+  one without the other either flattens the card or makes it float.
 - The shadow follows the **background outline**, so the elevation goes on the view
   that owns the rounded background: `messageText` for the user bubble, the card
   `LinearLayout` for reasoning, the `CardView` for the assistant bubble. Never

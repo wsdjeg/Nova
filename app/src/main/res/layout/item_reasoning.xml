@@ -9,8 +9,9 @@
      折叠方式：切换 reasoningText 的 maxLines，不套 ScrollView。
 
      卡片本身（与 Content 卡片同一个圆角 16dp，见 reasoning_bg.xml）带
-     轻微阴影：elevation 2dp + 低透明度阴影色，参数与用户气泡 / Content
-     卡片完全一致。轮廓来自卡片自己的 background，所以 elevation 写在这层
+     轻微阴影：elevation 3dp + 低透明度阴影色，参数与用户气泡 / Content
+     卡片完全一致（2dp 在浅色页面上几乎看不出阴影，统一抬到 3dp）。
+     轮廓来自卡片自己的 background，所以 elevation 写在这层
      LinearLayout 上；外层的 6dp padding 给阴影留出扩散空间。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -27,7 +28,7 @@
         android:orientation="vertical"
         android:background="@drawable/reasoning_bg"
         android:padding="10dp"
-        android:elevation="2dp"
+        android:elevation="3dp"
         android:outlineAmbientShadowColor="@color/message_shadow_color"
         android:outlineSpotShadowColor="@color/message_shadow_color">
 

@@ -9,7 +9,7 @@
     android:clipToPadding="false"
     android:gravity="start">
 
-    <!-- 阴影在 CardView 上（三种消息卡片统一参数：elevation 2dp + 低透明度阴影色）。
+    <!-- 阴影在 CardView 上（三种消息卡片统一参数：elevation 3dp + 低透明度阴影色）。
          不能写在里面的 messageText 上：CardView 会 setClipToOutline(true)，
          落在圆角轮廓外的子 View 阴影会被裁掉。
          cardBackgroundColor 保持透明、messageText 自己画 ai_message_bg，
@@ -20,7 +20,7 @@
         android:layout_height="wrap_content"
         android:maxWidth="320dp"
         app:cardCornerRadius="16dp"
-        app:cardElevation="2dp"
+        app:cardElevation="3dp"
         app:cardBackgroundColor="@android:color/transparent"
         android:outlineAmbientShadowColor="@color/message_shadow_color"
         android:outlineSpotShadowColor="@color/message_shadow_color">

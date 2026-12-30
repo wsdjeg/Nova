@@ -37,12 +37,15 @@
     <color name="ai_message_text">#000000</color>
 
     <!-- 聊天页消息卡片阴影（用户气泡 / 思考卡片 / Content 卡片 三种共用）。
-         和 card_shadow_color 同一族墨色，但 alpha 更低（0x1A ≈ 10%）：
-         消息卡片只做轻微的层次区分，不能像设置页的大卡片那样"浮起来"。
-         配合 elevation 2dp 使用（见 item_message_user.xml / item_message_bot.xml /
-         item_reasoning.xml）；outlineAmbientShadowColor / outlineSpotShadowColor
-         只在 API 28+ 生效，低版本退化成系统的默认浅阴影。 -->
-    <color name="message_shadow_color">#1A1E3C64</color>
+         和 card_shadow_color 同一族墨色，但 alpha 从原来的 0x1A（≈10%）抬到
+         0x22（≈13%）：10% 在浅色页面 #FFFFFF 上几乎看不出卡片四周有阴影。
+         同时配合 elevation 3dp 使用（见 item_message_user.xml / item_message_bot.xml /
+         item_reasoning.xml）：elevation 决定阴影往四周扩散的范围，alpha 决定浓度，
+         两者一起抬一档才看得出来。
+         仍不复用 card_shadow_color —— 那是设置页 / 关于页大卡片的阴影，两处独立调参。
+         outlineAmbientShadowColor / outlineSpotShadowColor 只在 API 28+ 生效，
+         低版本退化成系统的默认浅阴影。 -->
+    <color name="message_shadow_color">#221E3C64</color>
 
     <!-- Tool name / emphasis color (tool cards, expand hint) -->
     <color name="tool_name_color">#2196F3</color>
