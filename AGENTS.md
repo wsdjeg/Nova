@@ -174,6 +174,40 @@ Rules to keep when touching this code path:
 - This is a shadow + radius pass only: no layout, font, size, color, padding or
   spacing change.
 
+### Tool Card Inner Content Radius (concentric)
+
+The tool call / result card (`item_tool_call.xml` / `item_tool_result.xml`) is a
+16dp rounded card with 10dp padding. Its content block used to be filled with a
+**square** `@color/code_block_bg` rectangle, so the inner corners cut straight
+across the outer 16dp arc — the bottom-left / bottom-right corner of the card is
+where it reads as "round outside, square inside".
+
+```
+inner radius = card radius - card padding = 16dp - 10dp = 6dp
+```
+
+| Part | Where |
+|------|-------|
+| Card | `LinearLayout` with `@drawable/tool_call_bg` / `tool_result_bg` (16dp) + `padding="10dp"` |
+| Content block | **`ToolContentScrollView`** (`contentScrollV`) — `@drawable/tool_content_bg` (6dp) + `clipToOutline="true"` |
+| Text | `argsText` / `contentText` — no background any more |
+
+Rules to keep when touching this code path:
+
+- The background belongs on the **clipping viewport** (`ToolContentScrollView`),
+  never on the `TextView`. `applyFoldState` collapses that view to 1 line
+  (`setScrollViewHeight`), which clips the TextView — a radius drawn on the
+  TextView bottom is cut away and the corner is square again.
+- `tool_content_bg.xml` is radius **6dp**; do not reuse `@color/code_block_bg`
+  directly (that is the square fill) and do not put a radius on the TextViews.
+- The card and its wrapper keep `clipChildren="false"` / `clipToPadding="false"`;
+  turning clipping on there would cut the card fill outside the content radius.
+- `clipToOutline="true"` goes on `contentScrollV` so scrolled text stays inside
+  the rounded outline (`GradientDrawable` supplies the outline).
+- Desktop mirrors it: `ChatPane#toolTextNode` and the expanded `ScrollPane` both
+  use `-fx-background-radius: 6`.
+- No border / shadow is added by this pass — the tool cards still own no shadow.
+
 ### Table Pre-Measure (`TablePremeasurePlugin`) — no flicker while streaming
 
 Markwon 4.6.2's `TableRowSpan` only learns its width inside `draw()`

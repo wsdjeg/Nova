@@ -2646,9 +2646,10 @@ final class ChatPane extends BorderPane {
             scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
             scroll.setPrefViewportHeight(EXPANDED_TOOL_LINES * TOOL_LINE_HEIGHT);
             scroll.setMaxHeight(EXPANDED_TOOL_LINES * TOOL_LINE_HEIGHT);
+            // 圆角 6 = 卡片 16 - 卡片内边距 10（同心圆角，见 Android tool_content_bg.xml）
             scroll.setStyle("-fx-background-color: " + TOOL_CONTENT_BG + ";"
                     + " -fx-background: " + TOOL_CONTENT_BG + ";"
-                    + " -fx-background-radius: 4; -fx-padding: 0;");
+                    + " -fx-background-radius: 6; -fx-padding: 0;");
             body = scroll;
         } else {
             body = toolTextNode(content, contentWidth);
@@ -2665,7 +2666,9 @@ final class ChatPane extends BorderPane {
         }
     }
 
-    /** 工具卡片正文 Label：等宽 11sp / text_secondary，底色 code_block_bg */
+    /** 工具卡片正文 Label：等宽 11sp / text_secondary，底色 code_block_bg
+     *  圆角 6 = 卡片 16 - 卡片内边距 10（同心圆角，与 Android tool_content_bg.xml 一致：
+     *  内容块方角嵌在 16 圆弧的卡片里，下方左右角会压着卡片圆弧，看起来很别扭） */
     private static Label toolTextNode(String text, double maxWidth) {
         Label label = new Label(text);
         label.setWrapText(true);
@@ -2673,7 +2676,7 @@ final class ChatPane extends BorderPane {
         label.setStyle("-fx-font-family: " + MONO_FAMILY + "; -fx-font-size: 11px;"
                 + " -fx-text-fill: " + TEXT_SECONDARY + ";"
                 + " -fx-background-color: " + TOOL_CONTENT_BG + ";"
-                + " -fx-background-radius: 2;"
+                + " -fx-background-radius: 6;"
                 + " -fx-padding: 3 6 3 6;");
         return label;
     }

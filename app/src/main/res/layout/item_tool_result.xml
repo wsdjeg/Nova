@@ -4,6 +4,8 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="6dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:gravity="start">
 
     <!-- Tool result card -->
@@ -12,6 +14,8 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:background="@drawable/tool_result_bg"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:padding="10dp">
 
         <!-- Tool result header -->
@@ -62,12 +66,21 @@
             android:scrollbars="horizontal"
             android:fillViewport="false">
 
+            <!-- 底色 / 圆角挂在裁剪视口（本 ScrollView）上，而不是下面的 TextView：
+                 折叠态会把本 View 的高度压成 1 行，TextView 自己的底部圆角会被裁掉，
+                 等于又变回方角。圆角 6dp = 卡片 16dp - 卡片内边距 10dp（同心圆角），
+                 见 tool_content_bg.xml。clipToOutline 让内容也不越出圆角轮廓。
+                 这两层容器不能再裁子 View，否则圆角外的卡片底色会被切掉。 -->
             <net.wsdjeg.nova.ToolContentScrollView
                 android:id="@+id/contentScrollV"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:scrollbars="vertical"
-                android:fillViewport="false">
+                android:fillViewport="false"
+                android:background="@drawable/tool_content_bg"
+                android:clipToOutline="true"
+                android:clipChildren="false"
+                android:clipToPadding="false">
 
                 <TextView
                     android:id="@+id/contentText"
@@ -78,7 +91,6 @@
                     android:paddingBottom="3dp"
                     android:paddingStart="6dp"
                     android:paddingEnd="6dp"
-                    android:background="@color/code_block_bg"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp"
                     android:fontFamily="monospace"
