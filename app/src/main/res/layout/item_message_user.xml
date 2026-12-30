@@ -4,6 +4,8 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="6dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:gravity="end">
 
     <!-- 气泡本体：文本 + 图片（服务端只保存路径引用，像素来自
