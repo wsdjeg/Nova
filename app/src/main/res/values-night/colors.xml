@@ -31,8 +31,7 @@
          已经很暗，阴影只能是同族的黑色低透明度，比亮色略深一点才看得出来。 -->
     <color name="message_shadow_color">#33000000</color>
 
-    <!-- Tool call/result border -->
-    <color name="tool_border">#555555</color>
+    <!-- Tool name / emphasis color (tool cards, expand hint) -->
     <color name="tool_name_color">#64B5F6</color>
 
     <!-- Code block background (used in Markwon + tool card content) -->

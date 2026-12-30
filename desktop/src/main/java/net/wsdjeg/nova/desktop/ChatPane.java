@@ -131,9 +131,8 @@ final class ChatPane extends BorderPane {
     private static final String NOTICE_BORDER_COLOR = "#9E9E9E";
     private static final String NOTICE_TEXT_COLOR = "#616161";
 
-    /** 工具名 / 思考卡片底色描边 / 工具内容底色 */
+    /** 工具名 / 工具内容底色 */
     private static final String TOOL_NAME_COLOR = "#2196F3";
-    private static final String TOOL_BORDER_COLOR = "#BDBDBD";
     private static final String TOOL_CONTENT_BG = "#CCCCCC";
 
     /** 次级文字色（时间分隔条 / 用量徽标 / 思考内容 / 工具结果正文） */
@@ -2396,8 +2395,8 @@ final class ChatPane extends BorderPane {
      * 思考卡片（Android item_reasoning + bindReasoningViewHolder）
      *
      * 样式逐项对应 Android：
-     *   reasoning_bg      -> #E0E0E0 底 + 1dp #BDBDBD 描边，12dp 圆角
-     *   reasoningTitle    -> 12sp / text_secondary，文案「🧠 思考过程」/「🧠 思考中…」
+     *   reasoning_bg      -> #E0E0E0 底，无描边，16dp 圆角（与气泡同一档外观）
+     *   reasoningTitle    -> 12sp / text_secondary，文案「思考过程」/「思考中…」
      *   reasoningText     -> 12sp / text_secondary，默认折叠 2 行，Markdown 渲染
      *   expandHint        -> 11sp / tool_name_color，固定在卡片右下角，
      *                        内容不足折叠行数时不显示
@@ -2423,8 +2422,6 @@ final class ChatPane extends BorderPane {
         final VBox card = new VBox(4, header);
         card.setStyle("-fx-background-color: " + AI_BUBBLE_BG + ";"
                 + " -fx-background-radius: 16;"
-                + " -fx-border-color: " + TOOL_BORDER_COLOR + ";"
-                + " -fx-border-radius: 16;"
                 + " -fx-padding: 10;");
         card.setEffect(createCardShadow());
 

@@ -129,8 +129,8 @@ and tool cards is kept in adapter-level sets keyed by stable key, so
 
 ### Message Card Shadow & Radius (unified)
 
-The three chat message cards share **one** corner radius (16dp) and **one** shadow
-spec, so they read as one family:
+The three chat message cards share **one** corner radius (16dp), **no border** and
+**one** shadow spec, so they read as one family:
 
 | Card | Android host | Shadow |
 |------|--------------|--------|
@@ -161,7 +161,14 @@ Rules to keep when touching this code path:
 - `reasoning_bg.xml` radius is 16dp, the same as `ai_message_bg.xml`: the
   reasoning card is a content card, and a 12dp radius next to a 16dp one reads as
   a different component. Desktop's `buildReasoningCard` keeps
-  `-fx-background-radius: 16` / `-fx-border-radius: 16` for the same reason.
+  `-fx-background-radius: 16` for the same reason.
+- **No border on the reasoning card.** `reasoning_bg.xml` has no `<stroke>`, and
+  `buildReasoningCard` sets no `-fx-border-color`. The thinking card shares the
+  bubble's fill + radius + shadow only; a 1dp `#BDBDBD` outline next to the
+  borderless assistant bubble reads as a second component family (and is the
+  first thing users notice as "思考卡片还是有边框"). Do not re-add a stroke
+  there - if a card needs to be told apart from a bubble, use the text color /
+  title, not an outline.
 - Tool call / result cards and error / notice bubbles are **not** part of this
   set: they keep their own radius and no shadow.
 - This is a shadow + radius pass only: no layout, font, size, color, padding or
@@ -1631,8 +1638,8 @@ Rules to keep when touching this code path:
 - `buildMessageMenu(msg, copyOverride)` exists so tool-call cards (which have no
   `Message` of their own - they are split out of the assistant's `tool_calls`)
   can still copy `name + "\n" + rawArguments`.
-- Reasoning card colors/copy match Android: `#E0E0E0` card + 1dp `#BDBDBD`
-  border + 16dp radius (same as the bubble, see "Message Card Shadow & Radius"),
+- Reasoning card colors/copy match Android: `#E0E0E0` card, **no border**,
+  16dp radius (same as the bubble, see "Message Card Shadow & Radius"),
   title `思考过程` / `思考中…` **preceded by an SVG brain
   icon** (`NovaIcons.BRAIN`, 13px `text_secondary`) at 12sp `text_secondary`,
   body Markdown at 12sp `text_secondary`, a `展开` / `收起` hint (text + SVG
