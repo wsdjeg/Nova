@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 工具结果卡片：与用户气泡 / Content 卡片 / 思考卡片同一族
+     （同圆角 @dimen/message_card_radius、同内边距 @dimen/message_card_padding、
+     同阴影 @dimen/message_card_elevation + message_shadow_color），
+     结构与 item_tool_call.xml 完全对称。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -16,7 +20,10 @@
         android:background="@drawable/tool_result_bg"
         android:clipChildren="false"
         android:clipToPadding="false"
-        android:padding="10dp">
+        android:padding="@dimen/message_card_padding"
+        android:elevation="@dimen/message_card_elevation"
+        android:outlineAmbientShadowColor="@color/message_shadow_color"
+        android:outlineSpotShadowColor="@color/message_shadow_color">
 
         <!-- Tool result header -->
         <LinearLayout
@@ -68,8 +75,8 @@
 
             <!-- 底色 / 圆角挂在裁剪视口（本 ScrollView）上，而不是下面的 TextView：
                  折叠态会把本 View 的高度压成 1 行，TextView 自己的底部圆角会被裁掉，
-                 等于又变回方角。圆角 6dp = 卡片 16dp - 卡片内边距 10dp（同心圆角），
-                 见 tool_content_bg.xml。clipToOutline 让内容也不越出圆角轮廓。
+                 等于又变回方角。圆角 4dp = 卡片 16dp - 卡片内边距 12dp（同心圆角，
+                 见 tool_content_bg.xml / dimens.xml）。clipToOutline 让内容也不越出圆角轮廓。
                  这两层容器不能再裁子 View，否则圆角外的卡片底色会被切掉。 -->
             <net.wsdjeg.nova.ToolContentScrollView
                 android:id="@+id/contentScrollV"

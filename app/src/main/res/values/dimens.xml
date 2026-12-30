@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 聊天区卡片的统一表面参数（token）
+
+     四类卡片（用户气泡 / Content 卡片 / 思考卡片 / 工具卡片）共用同一组
+     圆角 / 内边距 / 阴影，只靠底色与对齐区分，不再各自写一份字面量。
+     桌面端 ChatPane 里有同名的 Java 常量（CARD_RADIUS / CARD_PADDING /
+     CARD_ELEVATION / TOOL_CONTENT_RADIUS），两端必须一一对应。 -->
+<resources>
+
+    <!-- 卡片圆角：四类卡片统一 16dp -->
+    <dimen name="message_card_radius">16dp</dimen>
+
+    <!-- 卡片内边距：四类卡片统一 12dp -->
+    <dimen name="message_card_padding">12dp</dimen>
+
+    <!-- 卡片阴影高度：3dp（2dp 在浅色页面上看不出，4dp 会让气泡"浮起来"） -->
+    <dimen name="message_card_elevation">3dp</dimen>
+
+    <!-- 工具卡片内容块的同心圆角 = 卡片圆角 - 卡片内边距 = 16 - 12 = 4dp
+         （见 drawable/tool_content_bg.xml；卡片改了圆角 / 内边距必须同步改这里） -->
+    <dimen name="tool_content_radius">4dp</dimen>
+
+</resources>
+

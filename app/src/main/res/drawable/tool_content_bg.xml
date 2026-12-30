@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 工具卡片（调用 / 结果）里的内容块底色（= code_block_bg）。
 
-     圆角是按"同心圆"算出来的：卡片外圆角 16dp，卡片内边距 10dp，
-     所以内容块圆角 = 16 - 10 = 6dp，内弧与外弧保持相同的圆心。
+     圆角是按"同心圆"算出来的：卡片外圆角 = @dimen/message_card_radius（16dp），
+     卡片内边距 = @dimen/message_card_padding（12dp），
+     所以内容块圆角 = 16 - 12 = 4dp（@dimen/tool_content_radius），
+     内弧与外弧保持相同的圆心。
      以前这里直接用 @color/code_block_bg 铺一个直角矩形，嵌在 16dp
-     圆弧的卡片里，内缩 10dp 后的方角落正好压在卡片拐角的圆弧上，
+     圆弧的卡片里，内缩后的方角落正好压在卡片拐角的圆弧上，
      下方左右角看着特别别扭。
 
      这个 drawable 必须挂在 ToolContentScrollView（裁剪视口）上，不能挂在
@@ -13,6 +15,6 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="@color/code_block_bg" />
-    <corners android:radius="6dp" />
+    <corners android:radius="@dimen/tool_content_radius" />
 </shape>
 

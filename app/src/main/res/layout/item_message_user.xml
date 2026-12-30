@@ -11,12 +11,11 @@
     <!-- 气泡本体：文本 + 图片（服务端只保存路径引用，像素来自
          GET /session/:id/file，文件名标签作为占位 / 失败兜底）。
 
-         阴影：elevation 3dp + 低透明度阴影色，三种消息卡片（用户气泡 /
-         思考卡片 / Content 卡片）用同一组参数，只做轻微的层次区分
-         （3dp 是"看得见但仍不觉得浮起来"的档位，2dp 在浅色页面上几乎看不出）。
-         轮廓来自 messageText 自己的 background（user_message_bg，16dp 圆角），
-         所以 elevation 写在 messageText 上而不是外层容器上。
-         中间这层 wrap_content 的容器会把子 View 的阴影裁掉
+         阴影 / 圆角 / 内边距：四类消息卡片（用户气泡 / 思考卡片 / Content 卡片 /
+         工具卡片）共用 dimens.xml 里同一组 token，只靠底色和对齐做区分。
+         轮廓来自 messageText 自己的 background（user_message_bg，
+         @dimen/message_card_radius），所以 elevation 写在 messageText 上而不是
+         外层容器上。中间这层 wrap_content 的容器会把子 View 的阴影裁掉
          （clipChildren 默认 true），因此显式关掉裁剪。 -->
     <LinearLayout
         android:layout_width="wrap_content"
@@ -31,12 +30,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxWidth="320dp"
-            android:padding="12dp"
+            android:padding="@dimen/message_card_padding"
             android:textSize="14sp"
             android:lineSpacingExtra="4dp"
             android:background="@drawable/user_message_bg"
             android:textColor="@color/user_message_text"
-            android:elevation="3dp"
+            android:elevation="@dimen/message_card_elevation"
             android:outlineAmbientShadowColor="@color/message_shadow_color"
             android:outlineSpotShadowColor="@color/message_shadow_color" />
 

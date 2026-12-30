@@ -129,18 +129,31 @@ and tool cards is kept in adapter-level sets keyed by stable key, so
 
 ### Message Card Shadow & Radius (unified)
 
-The three chat message cards share **one** corner radius (16dp), **no border** and
-**one** shadow spec, so they read as one family:
+The **four** chat message cards share **one** corner radius (16dp), **one** padding
+(12dp), **no border** and **one** shadow spec, so they read as one family. The
+values live in `res/values/dimens.xml` as tokens - never write the literals again:
+
+| Token | Value | Meaning |
+|-------|-------|---------|
+| `message_card_radius` | 16dp | every chat card's corner radius |
+| `message_card_padding` | 12dp | every chat card's inner padding |
+| `message_card_elevation` | 3dp | every chat card's shadow height |
+| `tool_content_radius` | 4dp | `message_card_radius - message_card_padding` (tool inner block) |
 
 | Card | Android host | Shadow |
 |------|--------------|--------|
-| User bubble | `item_message_user.xml` -> `messageText` (`user_message_bg`) | `android:elevation="3dp"` + `outlineAmbient/SpotShadowColor=@color/message_shadow_color` |
+| User bubble | `item_message_user.xml` -> `messageText` (`user_message_bg`) | `android:elevation="@dimen/message_card_elevation"` + `outlineAmbient/SpotShadowColor=@color/message_shadow_color` |
 | Reasoning | `item_reasoning.xml` -> card `LinearLayout` (`reasoning_bg`) | same |
-| Content (assistant) | `item_message_bot.xml` -> `CardView` | `app:cardElevation="3dp"` + same outline colors |
+| Content (assistant) | `item_message_bot.xml` -> `CardView` | `app:cardElevation="@dimen/message_card_elevation"` + same outline colors |
+| Tool call / result | `item_tool_call.xml` / `item_tool_result.xml` -> card `LinearLayout` (`tool_call_bg` / `tool_result_bg`) | same |
 
-Desktop (`ChatPane`) does the same through one helper: `createCardShadow()`
-(`CARD_SHADOW_COLOR` `rgba(30, 60, 100, 0.10)`, radius 6, offsetY 2, spread 0),
-applied to the bubble `VBox` and the reasoning card.
+Desktop (`ChatPane`) mirrors those tokens as Java constants (`CARD_RADIUS = 16`,
+`CARD_PADDING = 12`, `TOOL_CONTENT_RADIUS = CARD_RADIUS - CARD_PADDING`,
+`BUBBLE_PADDING = CARD_PADDING`) and applies them through two helpers:
+`cardSurfaceStyle()` (radius + padding, used by the bubble, the reasoning card and
+the tool cards) and `createCardShadow()` (`CARD_SHADOW_COLOR`
+`rgba(30, 60, 100, 0.10)`, radius 6, offsetY 2, spread 0), applied to the same
+three places plus the tool cards. Keep both ends in sync by name.
 
 Rules to keep when touching this code path:
 
@@ -193,10 +206,11 @@ Rules to keep when touching this code path:
 - The containers in between set `clipChildren="false"` / `clipToPadding="false"`,
   otherwise the shadow is cut at the item edge. The 6dp item padding is what
   leaves room for it - do not shrink it.
-- `reasoning_bg.xml` radius is 16dp, the same as `ai_message_bg.xml`: the
-  reasoning card is a content card, and a 12dp radius next to a 16dp one reads as
-  a different component. Desktop's `buildReasoningCard` keeps
-  `-fx-background-radius: 16` for the same reason.
+- `reasoning_bg.xml` radius is `@dimen/message_card_radius` (16dp), the same as
+  `ai_message_bg.xml`: the reasoning card is a content card, and a 12dp radius
+  next to a 16dp one reads as a different component. Desktop's
+  `buildReasoningCard` keeps `-fx-background-radius: 16` (via `CARD_RADIUS`) for
+  the same reason.
 - **No border on the reasoning card.** `reasoning_bg.xml` has no `<stroke>`, and
   `buildReasoningCard` sets no `-fx-border-color`. The thinking card shares the
   bubble's fill + radius + shadow only; a 1dp `#BDBDBD` outline next to the
@@ -204,27 +218,39 @@ Rules to keep when touching this code path:
   first thing users notice as "思考卡片还是有边框"). Do not re-add a stroke
   there - if a card needs to be told apart from a bubble, use the text color /
   title, not an outline.
-- Tool call / result cards and error / notice bubbles are **not** part of this
-  set: they keep their own radius and no shadow.
-- This is a shadow + radius pass only: no layout, font, size, color, padding or
-  spacing change.
+- **Tool call / result cards are part of this set.** They used to be the odd one
+  out: same fill and same 16dp radius as the content card but no shadow and a
+  10dp padding, so they read as "the content card with the shadow switched off" -
+  a flat block next to a lifted bubble. They now carry
+  `android:elevation="@dimen/message_card_elevation"` + `message_shadow_color`
+  and `padding="@dimen/message_card_padding"` like the other three. Do not strip
+  them again: if a tool card needs to be told apart, the monospace content block
+  (`tool_content_bg`) is what does it.
+- Error / notice bubbles are **not** part of this set: they keep their own 12dp
+  radius, their 1dp border and no shadow (they are system text, not a card).
+- **Never write these literals again.** Radius / padding / elevation come from
+  `dimens.xml` on Android (`@dimen/message_card_*`) and from `CARD_RADIUS` /
+  `CARD_PADDING` on desktop (`cardSurfaceStyle()`); a literal `16` / `10` / `12`
+  in a new card is exactly how the four cards drifted apart in the first place.
 
 ### Tool Card Inner Content Radius (concentric)
 
 The tool call / result card (`item_tool_call.xml` / `item_tool_result.xml`) is a
-16dp rounded card with 10dp padding. Its content block used to be filled with a
+16dp rounded card with 12dp padding (`@dimen/message_card_radius` /
+`@dimen/message_card_padding`). Its content block used to be filled with a
 **square** `@color/code_block_bg` rectangle, so the inner corners cut straight
 across the outer 16dp arc — the bottom-left / bottom-right corner of the card is
 where it reads as "round outside, square inside".
 
 ```
-inner radius = card radius - card padding = 16dp - 10dp = 6dp
+inner radius = card radius - card padding = 16dp - 12dp = 4dp
+               (@dimen/tool_content_radius)
 ```
 
 | Part | Where |
 |------|-------|
-| Card | `LinearLayout` with `@drawable/tool_call_bg` / `tool_result_bg` (16dp) + `padding="10dp"` |
-| Content block | **`ToolContentScrollView`** (`contentScrollV`) — `@drawable/tool_content_bg` (6dp) + `clipToOutline="true"` |
+| Card | `LinearLayout` with `@drawable/tool_call_bg` / `tool_result_bg` (`@dimen/message_card_radius`) + `padding="@dimen/message_card_padding"` |
+| Content block | **`ToolContentScrollView`** (`contentScrollV`) — `@drawable/tool_content_bg` (`@dimen/tool_content_radius`) + `clipToOutline="true"` |
 | Text | `argsText` / `contentText` — no background any more |
 
 Rules to keep when touching this code path:
@@ -233,15 +259,20 @@ Rules to keep when touching this code path:
   never on the `TextView`. `applyFoldState` collapses that view to 1 line
   (`setScrollViewHeight`), which clips the TextView — a radius drawn on the
   TextView bottom is cut away and the corner is square again.
-- `tool_content_bg.xml` is radius **6dp**; do not reuse `@color/code_block_bg`
-  directly (that is the square fill) and do not put a radius on the TextViews.
+- `tool_content_bg.xml` uses `@dimen/tool_content_radius`; do not reuse
+  `@color/code_block_bg` directly (that is the square fill) and do not put a
+  radius on the TextViews. The token is computed from the two card tokens, so
+  changing the card padding means changing `tool_content_radius` too
+  (16 - 12 = 4).
 - The card and its wrapper keep `clipChildren="false"` / `clipToPadding="false"`;
   turning clipping on there would cut the card fill outside the content radius.
 - `clipToOutline="true"` goes on `contentScrollV` so scrolled text stays inside
   the rounded outline (`GradientDrawable` supplies the outline).
 - Desktop mirrors it: `ChatPane#toolTextNode` and the expanded `ScrollPane` both
-  use `-fx-background-radius: 6`.
-- No border / shadow is added by this pass — the tool cards still own no shadow.
+  use `TOOL_CONTENT_RADIUS` (`CARD_RADIUS - CARD_PADDING`).
+- The tool cards now share the message-card shadow + padding (see "Message Card
+  Shadow & Radius"), so this section is only about the **inner** block radius -
+  do not re-flatten the card itself.
 
 ### Table Pre-Measure (`TablePremeasurePlugin`) — no flicker while streaming
 
@@ -1753,6 +1784,9 @@ Rules to keep when touching this code path:
   `NovaIcons.CHECK` / `NovaIcons.ERROR` for results, tinted
   `#4CAF50` / `#F44336`); the fold hint is the same `FoldHint` widget, and it
   `consume()`s its click so the enclosing header handler cannot toggle twice.
+  The card itself uses the shared `cardSurfaceStyle()` (radius + padding) **and**
+  `createCardShadow()`, i.e. the same surface as the bubble and the reasoning
+  card - they used to be the flat odd one out.
 - Token usage badges are node rows (`usageBadgeNode`): SVG `ARROW_UP` /
   `ARROW_DOWN` per side plus, when there is a cache hit, the SVG `BOLT` and the
   percentage. `usageSignature()` (field values, not rendered text) is what goes

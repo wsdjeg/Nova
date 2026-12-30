@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 思考过程卡片（thinking 模型的 reasoning_content）
-     与正文气泡同一档外观（同底色 + 16dp 圆角 + 阴影，无描边），
+     与正文气泡同一档外观（同底色 + 同圆角 + 同阴影，无描边），
      只靠弱化文字色和标题文案区分"这是模型在想，不是回答"。
      布局约定：
      - 左上角：状态文案（思考中 / 思考过程）
@@ -8,11 +8,11 @@
      - 右下角：展开 / 收起按钮
      折叠方式：切换 reasoningText 的 maxLines，不套 ScrollView。
 
-     卡片本身（与 Content 卡片同一个圆角 16dp，见 reasoning_bg.xml）带
-     轻微阴影：elevation 3dp + 低透明度阴影色，参数与用户气泡 / Content
-     卡片完全一致（2dp 在浅色页面上几乎看不出阴影，统一抬到 3dp）。
-     轮廓来自卡片自己的 background，所以 elevation 写在这层
-     LinearLayout 上；外层的 6dp padding 给阴影留出扩散空间。 -->
+     卡片本身带轻微阴影：elevation = @dimen/message_card_elevation（3dp）+
+     message_shadow_color，圆角 / 内边距 / 高度全部来自 dimens.xml 的 token，
+     与用户气泡 / Content 卡片 / 工具卡片完全一致。
+     轮廓来自卡片自己的 background（reasoning_bg，同 @dimen/message_card_radius），
+     所以 elevation 写在这层 LinearLayout 上；外层的 6dp padding 给阴影留出扩散空间。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -27,8 +27,8 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:background="@drawable/reasoning_bg"
-        android:padding="10dp"
-        android:elevation="3dp"
+        android:padding="@dimen/message_card_padding"
+        android:elevation="@dimen/message_card_elevation"
         android:outlineAmbientShadowColor="@color/message_shadow_color"
         android:outlineSpotShadowColor="@color/message_shadow_color">
 

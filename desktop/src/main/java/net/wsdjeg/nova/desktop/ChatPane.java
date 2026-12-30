@@ -185,8 +185,18 @@ final class ChatPane extends BorderPane {
     private static final double REASONING_MIN_WIDTH = 300;
     private static final double REASONING_MAX_WIDTH = 640;
 
-    /** 气泡内边距（正文可用宽度 = 气泡宽度 - 两侧内边距） */
-    private static final double BUBBLE_PADDING = 12;
+    // ── 消息卡片表面参数（Android 侧 res/values/dimens.xml 的同名 token）──
+    // 四类卡片（用户气泡 / Content / 思考 / 工具）共用同一组圆角 + 内边距 +
+    // 阴影，只靠底色与对齐区分；以前工具卡片独独少了阴影和内边距，看着像
+    // 「正文卡片去掉阴影的副本」。两端必须一一对应：改这里就同步改 dimens.xml。
+    /** 卡片圆角（= dimens.xml message_card_radius） */
+    private static final double CARD_RADIUS = 16;
+    /** 卡片内边距（= dimens.xml message_card_padding） */
+    private static final double CARD_PADDING = 12;
+    /** 工具卡片内容块的同心圆角 = 卡片圆角 - 卡片内边距（= dimens.xml tool_content_radius） */
+    private static final double TOOL_CONTENT_RADIUS = CARD_RADIUS - CARD_PADDING;
+    /** 气泡内边距（正文可用宽度 = 气泡宽度 - 两侧内边距），与 CARD_PADDING 同一个值 */
+    private static final double BUBBLE_PADDING = CARD_PADDING;
     /** messagesBox 两侧内边距之和（算可用宽度时要先扣掉） */
     private static final double MESSAGES_H_PADDING = 16;
 
@@ -2586,8 +2596,7 @@ final class ChatPane extends BorderPane {
 
         final VBox card = new VBox(4, header);
         card.setStyle("-fx-background-color: " + AI_BUBBLE_BG + ";"
-                + " -fx-background-radius: 16;"
-                + " -fx-padding: 10;");
+                + cardSurfaceStyle());
         card.setEffect(createCardShadow());
 
         final FoldHint hint = new FoldHint(expanded);
@@ -2758,7 +2767,8 @@ final class ChatPane extends BorderPane {
 
         final VBox card = new VBox(4, header);
         card.setStyle("-fx-background-color: " + AI_BUBBLE_BG + ";"
-                + " -fx-background-radius: 16; -fx-padding: 10;");
+                + cardSurfaceStyle());
+        card.setEffect(createCardShadow());
         card.setMaxWidth(Region.USE_PREF_SIZE);
 
         // 右键菜单：复制 / 删除（对应 Android 长按弹窗，工具卡片没有"选择文本"）
@@ -2841,10 +2851,11 @@ final class ChatPane extends BorderPane {
             scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
             scroll.setPrefViewportHeight(EXPANDED_TOOL_LINES * TOOL_LINE_HEIGHT);
             scroll.setMaxHeight(EXPANDED_TOOL_LINES * TOOL_LINE_HEIGHT);
-            // 圆角 6 = 卡片 16 - 卡片内边距 10（同心圆角，见 Android tool_content_bg.xml）
+            // 同心圆角 = 卡片圆角 - 卡片内边距（见 Android tool_content_bg.xml）
             scroll.setStyle("-fx-background-color: " + TOOL_CONTENT_BG + ";"
                     + " -fx-background: " + TOOL_CONTENT_BG + ";"
-                    + " -fx-background-radius: 6; -fx-padding: 0;");
+                    + " -fx-background-radius: " + fmt(TOOL_CONTENT_RADIUS) + ";"
+                    + " -fx-padding: 0;");
             body = scroll;
         } else {
             body = toolTextNode(content, contentWidth);
@@ -2862,8 +2873,9 @@ final class ChatPane extends BorderPane {
     }
 
     /** 工具卡片正文 Label：等宽 11sp / text_secondary，底色 code_block_bg
-     *  圆角 6 = 卡片 16 - 卡片内边距 10（同心圆角，与 Android tool_content_bg.xml 一致：
-     *  内容块方角嵌在 16 圆弧的卡片里，下方左右角会压着卡片圆弧，看起来很别扭） */
+     *  同心圆角 = 卡片圆角 - 卡片内边距（TOOL_CONTENT_RADIUS，与 Android
+     *  tool_content_bg.xml 一致：内容块方角嵌在圆弧的卡片里，下方左右角会压着
+     *  卡片圆弧，看起来很别扭） */
     private static Label toolTextNode(String text, double maxWidth) {
         Label label = new Label(text);
         label.setWrapText(true);
@@ -2871,7 +2883,7 @@ final class ChatPane extends BorderPane {
         label.setStyle("-fx-font-family: " + MONO_FAMILY + "; -fx-font-size: 11px;"
                 + " -fx-text-fill: " + TEXT_SECONDARY + ";"
                 + " -fx-background-color: " + TOOL_CONTENT_BG + ";"
-                + " -fx-background-radius: 6;"
+                + " -fx-background-radius: " + fmt(TOOL_CONTENT_RADIUS) + ";"
                 + " -fx-padding: 3 6 3 6;");
         return label;
     }
@@ -3122,6 +3134,25 @@ final class ChatPane extends BorderPane {
     }
 
     /**
+     * 卡片的统一表面样式串（圆角 + 内边距），四类卡片共用
+     *
+     * 与 Android 的 dimens.xml 一一对应：CARD_RADIUS / CARD_PADDING 改一处，
+     * 气泡 / 思考卡 / 工具卡同时跟着变（以前三处各写一份 16 / 10 / 12）。
+     */
+    private static String cardSurfaceStyle() {
+        return " -fx-background-radius: " + fmt(CARD_RADIUS) + ";"
+                + " -fx-padding: " + fmt(CARD_PADDING) + ";";
+    }
+
+    /** double -> JavaFX CSS 长度（整数时不带小数点：16 而不是 16.0） */
+    private static String fmt(double value) {
+        long rounded = Math.round(value);
+        return Math.abs(value - rounded) < 0.001
+                ? String.valueOf(rounded)
+                : String.valueOf(value);
+    }
+
+    /**
      * 消息气泡（与 Android MessageAdapter#bindMessageViewHolder 同一套规则）
      *
      *   user      -> 蓝底白字，右对齐（user_message_bg + 16dp 圆角 + 12dp 内边距）
@@ -3141,13 +3172,13 @@ final class ChatPane extends BorderPane {
         final boolean isUser = msg.isUser();
         final String content = msg.getContent();
 
-        // 气泡本体：背景 + 16dp 圆角 + 12dp 内边距（Android 两个气泡 drawable）
+        // 气泡本体：背景 + 圆角 + 内边距全部来自卡片 token（与思考 / 工具 /
+        // 用户气泡同一组，见 cardSurfaceStyle）
         // 宽度上限按当前窗口可用宽度实时算（自适应），不再是写死的 520
         VBox bubble = new VBox(4);
         bubble.setStyle("-fx-background-color: "
                 + (isUser ? USER_BUBBLE_BG : AI_BUBBLE_BG) + ";"
-                + " -fx-background-radius: 16;"
-                + " -fx-padding: 12;");
+                + cardSurfaceStyle());
         bubble.setEffect(createCardShadow());
         bubble.setMaxWidth(bubbleMaxWidth());
 
