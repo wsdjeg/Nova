@@ -1730,8 +1730,16 @@ final class ChatPane extends BorderPane {
         if (!images.isEmpty()) {
             pending.setImages(images);
         }
+        // 在「追加之前」取一次是否在底部（与 fetchNewMessages 的
+        // scrollToBottomOnAppend、Android 的 wasAtBottom 同一判据）：
+        // 追加之后内容已经变高，那时再看 vvalue 就分不清用户本来在哪了。
+        // 只有本来就在底部才自动下滚 —— 用户正翻历史时发消息不该把他拽走。
+        boolean wasAtBottom = isAtBottom();
         messages.add(pending);
         renderMessages();
+        if (wasAtBottom) {
+            scrollToBottom();
+        }
 
         sendButton.setDisable(true);
         stopButton.setDisable(false);
@@ -1748,8 +1756,13 @@ final class ChatPane extends BorderPane {
                     public void onError(String error) {
                         sendButton.setDisable(false);
                         stopButton.setDisable(true);
+                        // 同一条规则：只在本来就在底部时跟随
+                        boolean errorAtBottom = isAtBottom();
                         messages.add(new Message(error, System.currentTimeMillis() / 1000));
                         renderMessages();
+                        if (errorAtBottom) {
+                            scrollToBottom();
+                        }
                     }
                 });
     }
