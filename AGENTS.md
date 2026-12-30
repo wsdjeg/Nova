@@ -127,6 +127,46 @@ an empty bubble: the reasoning card is emitted instead. Fold state for reasoning
 and tool cards is kept in adapter-level sets keyed by stable key, so
 `notifyDataSetChangedWithUpdate` and SSE refreshes never lose expansion.
 
+### Message Card Shadow & Radius (unified)
+
+The three chat message cards share **one** corner radius (16dp) and **one** shadow
+spec, so they read as one family:
+
+| Card | Android host | Shadow |
+|------|--------------|--------|
+| User bubble | `item_message_user.xml` -> `messageText` (`user_message_bg`) | `android:elevation="2dp"` + `outlineAmbient/SpotShadowColor=@color/message_shadow_color` |
+| Reasoning | `item_reasoning.xml` -> card `LinearLayout` (`reasoning_bg`) | same |
+| Content (assistant) | `item_message_bot.xml` -> `CardView` | `app:cardElevation="2dp"` + same outline colors |
+
+Desktop (`ChatPane`) does the same through one helper: `createCardShadow()`
+(`CARD_SHADOW_COLOR` `rgba(30, 60, 100, 0.10)`, radius 6, offsetY 2, spread 0),
+applied to the bubble `VBox` and the reasoning card.
+
+Rules to keep when touching this code path:
+
+- `message_shadow_color` is its own color (`values/colors.xml` `#1A1E3C64`,
+  alpha ≈ 10%; `values-night/colors.xml` `#33000000`). Do **not** reuse
+  `card_shadow_color` - that one belongs to the big settings / about cards and is
+  deliberately stronger. Chat bubbles must stay light.
+- Elevation stays 2dp. Raising it (or reusing the 4dp of `Widget.Nova.Card`) makes
+  a message bubble look like it is floating above the page.
+- The shadow follows the **background outline**, so the elevation goes on the view
+  that owns the rounded background: `messageText` for the user bubble, the card
+  `LinearLayout` for reasoning, the `CardView` for the assistant bubble. Never
+  move the assistant elevation onto `messageText`: `CardView` calls
+  `setClipToOutline(true)` and clips a child's shadow away.
+- The containers in between set `clipChildren="false"` / `clipToPadding="false"`,
+  otherwise the shadow is cut at the item edge. The 6dp item padding is what
+  leaves room for it - do not shrink it.
+- `reasoning_bg.xml` radius is 16dp, the same as `ai_message_bg.xml`: the
+  reasoning card is a content card, and a 12dp radius next to a 16dp one reads as
+  a different component. Desktop's `buildReasoningCard` keeps
+  `-fx-background-radius: 16` / `-fx-border-radius: 16` for the same reason.
+- Tool call / result cards and error / notice bubbles are **not** part of this
+  set: they keep their own radius and no shadow.
+- This is a shadow + radius pass only: no layout, font, size, color, padding or
+  spacing change.
+
 ### Table Pre-Measure (`TablePremeasurePlugin`) — no flicker while streaming
 
 Markwon 4.6.2's `TableRowSpan` only learns its width inside `draw()`
@@ -1592,11 +1632,13 @@ Rules to keep when touching this code path:
   `Message` of their own - they are split out of the assistant's `tool_calls`)
   can still copy `name + "\n" + rawArguments`.
 - Reasoning card colors/copy match Android: `#E0E0E0` card + 1dp `#BDBDBD`
-  border + 12dp radius, title `思考过程` / `思考中…` **preceded by an SVG brain
+  border + 16dp radius (same as the bubble, see "Message Card Shadow & Radius"),
+  title `思考过程` / `思考中…` **preceded by an SVG brain
   icon** (`NovaIcons.BRAIN`, 13px `text_secondary`) at 12sp `text_secondary`,
   body Markdown at 12sp `text_secondary`, a `展开` / `收起` hint (text + SVG
   chevron, `FoldHint`) in `tool_name_color` pinned bottom-right and hidden
-  when the text does not exceed the 2-line fold.
+  when the text does not exceed the 2-line fold, plus the shared
+  `createCardShadow()` effect.
 - Tool cards: the status icon is an SVG (`NovaIcons.TOOL` for calls,
   `NovaIcons.CHECK` / `NovaIcons.ERROR` for results, tinted
   `#4CAF50` / `#F44336`); the fold hint is the same `FoldHint` widget, and it

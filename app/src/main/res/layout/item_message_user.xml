@@ -7,12 +7,21 @@
     android:gravity="end">
 
     <!-- 气泡本体：文本 + 图片（服务端只保存路径引用，像素来自
-         GET /session/:id/file，文件名标签作为占位 / 失败兜底） -->
+         GET /session/:id/file，文件名标签作为占位 / 失败兜底）。
+
+         阴影：elevation 2dp + 低透明度阴影色，三种消息卡片（用户气泡 /
+         思考卡片 / Content 卡片）用同一组参数，只做轻微的层次区分。
+         轮廓来自 messageText 自己的 background（user_message_bg，16dp 圆角），
+         所以 elevation 写在 messageText 上而不是外层容器上。
+         中间这层 wrap_content 的容器会把子 View 的阴影裁掉
+         （clipChildren 默认 true），因此显式关掉裁剪。 -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:gravity="end">
+        android:gravity="end"
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
         <TextView
             android:id="@+id/messageText"
@@ -23,7 +32,10 @@
             android:textSize="14sp"
             android:lineSpacingExtra="4dp"
             android:background="@drawable/user_message_bg"
-            android:textColor="@color/user_message_text" />
+            android:textColor="@color/user_message_text"
+            android:elevation="2dp"
+            android:outlineAmbientShadowColor="@color/message_shadow_color"
+            android:outlineSpotShadowColor="@color/message_shadow_color" />
 
         <!-- 图片容器：无图片时 GONE -->
         <LinearLayout

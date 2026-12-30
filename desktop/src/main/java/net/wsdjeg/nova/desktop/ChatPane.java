@@ -25,6 +25,8 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.Tooltip;
+import javafx.scene.effect.BlurType;
+import javafx.scene.effect.DropShadow;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
@@ -35,6 +37,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.util.Duration;
 
@@ -136,6 +139,19 @@ final class ChatPane extends BorderPane {
     /** 次级文字色（时间分隔条 / 用量徽标 / 思考内容 / 工具结果正文） */
     private static final String TEXT_SECONDARY = "#757575";
     private static final String TIME_TEXT_COLOR = "#999999";
+
+    // ── 消息卡片阴影（用户气泡 / 思考卡片 / Content 卡片三种共用这一组参数）──
+    // 对应 Android 侧的 message_shadow_color + elevation 2dp：
+    // 透明度低（约 10%）、模糊半径适中、垂直偏移 2px，只做轻微的层次区分。
+    // JavaFX 没有 elevation，只能用 DropShadow；这里统一走 createCardShadow()，
+    // 不要在各个 builder 里各写一份参数（两端必须看起来是同一个产品）。
+
+    /** 阴影色：同族墨色，alpha 约 10%（对应 request 里的"透明度低"） */
+    private static final String CARD_SHADOW_COLOR = "rgba(30, 60, 100, 0.10)";
+    /** 模糊半径：适中，既能看出层次又不会糊成一片 */
+    private static final double CARD_SHADOW_RADIUS = 6;
+    /** 垂直偏移：以向下扩散为主，不要明显的黑色边缘 */
+    private static final double CARD_SHADOW_OFFSET_Y = 2;
 
     /** 等宽字族（工具卡片正文 / 参数用） */
     private static final String MONO_FAMILY = "Monospaced";
@@ -2406,10 +2422,11 @@ final class ChatPane extends BorderPane {
 
         final VBox card = new VBox(4, header);
         card.setStyle("-fx-background-color: " + AI_BUBBLE_BG + ";"
-                + " -fx-background-radius: 12;"
+                + " -fx-background-radius: 16;"
                 + " -fx-border-color: " + TOOL_BORDER_COLOR + ";"
-                + " -fx-border-radius: 12;"
+                + " -fx-border-radius: 16;"
                 + " -fx-padding: 10;");
+        card.setEffect(createCardShadow());
 
         final FoldHint hint = new FoldHint(expanded);
 
@@ -2885,6 +2902,28 @@ final class ChatPane extends BorderPane {
     }
 
     /**
+     * 消息卡片的统一阴影（用户气泡 / 思考卡片 / Content 卡片共用）
+     *
+     * 与 Android 的 message_shadow_color + elevation 2dp 对应：透明度低、
+     * 模糊半径适中、垂直偏移小，只起轻微的层次区分作用。
+     * 偏移以向下为主（offsetX = 0），避免出现明显的黑色边缘；
+     * 模糊半径 / 颜色集中在静态常量里，两端调参数只改这一处。
+     *
+     * 还必须把气泡的外层 wrap 留白留够：JavaFX 的 DropShadow 会画到节点
+     * bounds 之外，外层容器若裁剪（ChatPane 的 messagesBox 不裁剪，但气泡
+     * 所在 HBox 的 padding 只有 8px）就会切掉阴影边缘。
+     */
+    private static DropShadow createCardShadow() {
+        DropShadow shadow = new DropShadow();
+        shadow.setBlurType(BlurType.GAUSSIAN);
+        shadow.setColor(Color.web(CARD_SHADOW_COLOR));
+        shadow.setRadius(CARD_SHADOW_RADIUS);
+        shadow.setOffsetY(CARD_SHADOW_OFFSET_Y);
+        shadow.setSpread(0);
+        return shadow;
+    }
+
+    /**
      * 消息气泡（与 Android MessageAdapter#bindMessageViewHolder 同一套规则）
      *
      *   user      -> 蓝底白字，右对齐（user_message_bg + 16dp 圆角 + 12dp 内边距）
@@ -2911,6 +2950,7 @@ final class ChatPane extends BorderPane {
                 + (isUser ? USER_BUBBLE_BG : AI_BUBBLE_BG) + ";"
                 + " -fx-background-radius: 16;"
                 + " -fx-padding: 12;");
+        bubble.setEffect(createCardShadow());
         bubble.setMaxWidth(bubbleMaxWidth());
 
         // 正文：纯图片消息 content 为空时不画空气泡

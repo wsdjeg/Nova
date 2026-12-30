@@ -6,12 +6,19 @@
      - 左上角：状态文案（思考中 / 思考过程）
      - 中间：思考内容（折叠时限制行数）
      - 右下角：展开 / 收起按钮
-     折叠方式：切换 reasoningText 的 maxLines，不套 ScrollView。 -->
+     折叠方式：切换 reasoningText 的 maxLines，不套 ScrollView。
+
+     卡片本身（与 Content 卡片同一个圆角 16dp，见 reasoning_bg.xml）带
+     轻微阴影：elevation 2dp + 低透明度阴影色，参数与用户气泡 / Content
+     卡片完全一致。轮廓来自卡片自己的 background，所以 elevation 写在这层
+     LinearLayout 上；外层的 6dp padding 给阴影留出扩散空间。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="6dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:gravity="start">
 
     <LinearLayout
@@ -19,7 +26,10 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:background="@drawable/reasoning_bg"
-        android:padding="10dp">
+        android:padding="10dp"
+        android:elevation="2dp"
+        android:outlineAmbientShadowColor="@color/message_shadow_color"
+        android:outlineSpotShadowColor="@color/message_shadow_color">
 
         <!-- 标题行（左上角状态文案；整行可点，展开/折叠切换） -->
         <LinearLayout
