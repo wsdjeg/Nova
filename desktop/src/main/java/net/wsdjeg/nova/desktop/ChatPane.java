@@ -189,6 +189,12 @@ final class ChatPane extends BorderPane {
 
     /** 宽度变化的重绘防抖：拖动窗口边框时 viewportBounds 每帧都在变 */
     private static final int RESIZE_DEBOUNCE_MS = 180;
+    /** 底部判定的像素容差（内容 / 视口高度的取整误差，与 Android 的 16dp 同量级） */
+    private static final double BOTTOM_SLOP_PX = 16;
+    /** 显式回到底部后的贴底锁定时长（与 Android scrollToBottomSmooth 的 600ms watcher 一致） */
+    private static final long EXPLICIT_SCROLL_PIN_MS = 600;
+    /** 流式内容更新时贴底锁定的续期时长（与 Android 的 STREAM_BOTTOM_FOLLOW_MS 一致） */
+    private static final long STREAM_BOTTOM_PIN_MS = 400;
     /** 宽度档位粒度：宽度按这个像素数取整，桶没变就不重建任何节点 */
     private static final int WIDTH_BUCKET_PX = 8;
 
@@ -419,6 +425,30 @@ final class ChatPane extends BorderPane {
      */
     private boolean programmaticScroll;
 
+    /**
+     * 贴底锁定：置位后内容每长高一次就再滚到底部一次，直到到期或被用户滚走
+     *
+     * 只 set 一次 vvalue **不足以** 贴住底部：ScrollPaneSkin 在内容高度变化后
+     * 会按比例重算滚动条的值（boundsChangeListener 里的
+     * newValueY = (oldPositionY / newPositionY) * vsb.getValue()），于是「加完消息
+     * 设 vvalue = vmax」在一次布局之后又被拉回到小于 1 的位置 —— 用户看到的
+     * 现象就是「发了消息并没有自动下滚」。所以必须锁定一段时间，
+     * 在每次布局之后补一次（与 Android 的 bottomAlignWatcher 同一思路）。
+     */
+    private boolean pinBottomActive;
+    /** 贴底锁定的到期时间（毫秒时间戳）；0 表示未锁定 */
+    private long pinBottomDeadline;
+    /** 贴底锁定期间监听 messagesBox 高度变化（内容长高一次就补滚一次） */
+    private javafx.beans.value.ChangeListener<Number> bottomPinWatcher;
+    /**
+     * 贴底锁定到期自动解除
+     *
+     * 光靠「下次事件到达时发现已过期」不够：锁定到期后可能长时间没有任何
+     * 高度 / vvalue 变化，pinBottomActive 就一直挂着，把之后的用户滚动也当成
+     * 「锁定期的布局修正」再拽回底部。定时器负责准时摘掉它。
+     */
+    private final PauseTransition pinExpiry = new PauseTransition();
+
     ChatPane(DesktopApp app) {
         this.app = app;
         setPadding(new Insets(8));
@@ -443,12 +473,40 @@ final class ChatPane extends BorderPane {
         // 滚到顶部自动补拉更早的一页：对应 Android 的 onScrollStateChanged ->
         // triggerLoadOlder，同样带 300ms 节流（滚动事件很密，不节流会把同一页
         // 反复请求多次）。这里只在已经接近顶部（vvalue <= 0.001）时触发。
+        //
+        // 这个监听同时负责贴底锁定的第 2 条维护：
+        // vvalue 被 ScrollPaneSkin 按比例拉回（内容长高时的默认行为，见
+        // ScrollPaneSkin#boundsChangeListener）-> 立刻再贴一次。
+        // 只 set 一次 vvalue = vmax 贴不住底，原因就是它。
+        // 用户意图（滚轮 / 按下滚动条 / 鼠标按在消息区）由下面两处 filter 解除锁定。
         scrollPane.vvalueProperty().addListener((obs, old, now) -> {
             if (programmaticScroll) {
                 return;
             }
+            if (pinBottomActive) {
+                if (System.currentTimeMillis() > pinBottomDeadline) {
+                    uninstallBottomPinWatcher();
+                } else if (now == null || now.doubleValue() < scrollPane.getVmax() - 1e-6) {
+                    applyVvalue(scrollPane.getVmax());
+                    return;
+                }
+            }
             if (now != null && now.doubleValue() <= 0.001) {
                 triggerLoadOlder();
+            }
+        });
+
+        // 用户主动操作就解除贴底锁定：
+        //   滚轮（ScrollEvent）是用户意图最直接的信号，且早于 vvalue 变化到达
+        //   鼠标按下覆盖拖滚动条 —— 按下时先解除，才不会和上面的贴底修正打架
+        scrollPane.addEventFilter(javafx.scene.input.ScrollEvent.SCROLL, e -> {
+            if (pinBottomActive) {
+                uninstallBottomPinWatcher();
+            }
+        });
+        scrollPane.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
+            if (pinBottomActive) {
+                uninstallBottomPinWatcher();
             }
         });
 
@@ -915,6 +973,8 @@ final class ChatPane extends BorderPane {
 
         stopStreamHelper();
         skillCompleter.hide();
+        // 换会话：上一会话的贴底锁定必须解除，否则新会话一进来就被拽到底部
+        uninstallBottomPinWatcher();
         // 换会话要放掉麦克风，并让在途的识别结果过期（否则会写进新会话的输入框）
         voiceHelper.cancel();
 
@@ -953,7 +1013,9 @@ final class ChatPane extends BorderPane {
         // 切回看过的会话：先用快照把界面填上（零等待），再去校验增量
         boolean restored = restoreSnapshot(session);
         if (restored) {
-            scrollToBottom();
+            // 快照恢复也要锁定贴底：节点是直接挂回 messagesBox 的，
+            // 布局在下一帧才跑，单次 setVvalue 会被 ScrollPane 的比例修正吃掉
+            scrollToBottom(EXPLICIT_SCROLL_PIN_MS);
         } else {
             renderMessages();
         }
@@ -1391,16 +1453,18 @@ final class ChatPane extends BorderPane {
                 if (added > 0 && streamingActive) {
                     clearStreamBuffer();
                 }
-                renderMessages();
 
                 // 初始页落地后直接停在底部（与 Android loadMessagesPage 的
                 // userAtBottom = true; scrollToBottomSmooth() 一致）；
-                // 增量追加只在「请求发出时本来就在底部」才跟随
+                // 增量追加只在「请求发出时本来就在底部」才跟随。
+                // 贴底必须在 renderMessages 之前调用：渲染里会用
+                // 「锁定 ? vmax : 旧 vvalue」恢复位置，先渲染就还是会恢复旧位置。
                 if (replace) {
-                    scrollToBottom();
+                    scrollToBottom(EXPLICIT_SCROLL_PIN_MS);
                 } else if (added > 0 && scrollToBottomOnAppend) {
-                    scrollToBottom();
+                    scrollToBottom(STREAM_BOTTOM_PIN_MS);
                 }
+                renderMessages();
 
                 // 新消息进来后 token 用量 / provider·model 都可能变了：
                 // 详情块折叠与否都要保持最新（展开时绝不显示旧数字）
@@ -1456,12 +1520,45 @@ final class ChatPane extends BorderPane {
         return -1;
     }
 
-    /** 是否已滚到底部（自动跟随新消息用） */
+    /**
+     * 是否已滚到底部（自动跟随新消息用）
+     *
+     * 按像素判定，不看 vvalue：ScrollPaneSkin 的 boundsChangeListener 在内容
+     * 高度变化时会按比例重算滚动条的值，vvalue 会从 1 掉回一个小于 1 的
+     * 数（即使视口实际仍停在末尾），用它当判据会把「已经在底部」误判成
+     * 「用户上滚了」，于是新消息不再自动下滚。
+     */
     private boolean isAtBottom() {
-        return scrollPane.getVvalue() >= 0.999;
+        double contentHeight = messagesBox.getHeight();
+        double viewportHeight = scrollPane.getViewportBounds().getHeight();
+        double max = contentHeight - viewportHeight;
+        if (max <= BOTTOM_SLOP_PX) {
+            // 内容还不满一屏（或还没布局完）：此时本来就没有可滚动的空间
+            return true;
+        }
+        double offset = scrollPane.getVvalue() * max;
+        return max - offset <= BOTTOM_SLOP_PX;
     }
 
-    private void scrollToBottom() {
+    /**
+     * 滚到底部，并在一段时间内锁定贴底
+     *
+     * @param pinMs 贴底锁定时长；<= 0 表示不锁定（只滚一次）
+     *
+     * 锁定是必须的：追加内容之后 ScrollPane 会在布局阶段按比例重算 vvalue，
+     * 单次 setVvalue(vmax) 会被它抵消掉。锁定期间每次布局完成都会再补一次，
+     * 直到到期或用户自己滚动（见 installBottomPinWatcher）。
+     */
+    private void scrollToBottom(long pinMs) {
+        if (pinMs > 0) {
+            pinBottomActive = true;
+            pinBottomDeadline = System.currentTimeMillis() + pinMs;
+            installBottomPinWatcher();
+            pinExpiry.stop();
+            pinExpiry.setDuration(Duration.millis(pinMs));
+            pinExpiry.setOnFinished(e -> uninstallBottomPinWatcher());
+            pinExpiry.playFromStart();
+        }
         javafx.application.Platform.runLater(() -> applyVvalue(scrollPane.getVmax()));
     }
 
@@ -1472,6 +1569,41 @@ final class ChatPane extends BorderPane {
             scrollPane.setVvalue(value);
         } finally {
             programmaticScroll = false;
+        }
+    }
+
+    /**
+     * 贴底锁定期间的内容高度监听：内容每长高一次就重新贴底
+     *
+     * 用 messagesBox 的布局高度变化当触发点（对应 Android 的
+     * ViewTreeObserver.OnGlobalLayoutListener）：折叠卡片展开、Markdown 重新
+     * 测量、新消息进树都会改这个高度，而 ScrollPane 的边框并不变。
+     */
+    private void installBottomPinWatcher() {
+        if (bottomPinWatcher != null) {
+            return;
+        }
+        bottomPinWatcher = (obs, old, now) -> {
+            if (!pinBottomActive) {
+                return;
+            }
+            if (System.currentTimeMillis() > pinBottomDeadline) {
+                uninstallBottomPinWatcher();
+                return;
+            }
+            applyVvalue(scrollPane.getVmax());
+        };
+        messagesBox.heightProperty().addListener(bottomPinWatcher);
+    }
+
+    /** 解除贴底锁定（用户自己滚动 / 切会话 / 关闭面板时调用） */
+    private void uninstallBottomPinWatcher() {
+        pinBottomActive = false;
+        pinBottomDeadline = 0L;
+        pinExpiry.stop();
+        if (bottomPinWatcher != null) {
+            messagesBox.heightProperty().removeListener(bottomPinWatcher);
+            bottomPinWatcher = null;
         }
     }
 
@@ -1665,6 +1797,12 @@ final class ChatPane extends BorderPane {
             public void onStreamingMessage(Message message) {
                 streamingMessage = message;
                 streamingActive = message != null;
+                // 用户停在底部时流式跟随（与 Android applyStreamingMessage 的
+                // `userAtBottom && !isUserScrolling` 同一判据）：续一次贴底锁定，
+                // 内容每长高一次都补滚，不会挤在视口下面看不见。
+                if (message != null && isAtBottom()) {
+                    scrollToBottom(STREAM_BOTTOM_PIN_MS);
+                }
                 renderMessages();
             }
 
@@ -1736,10 +1874,15 @@ final class ChatPane extends BorderPane {
         // 只有本来就在底部才自动下滚 —— 用户正翻历史时发消息不该把他拽走。
         boolean wasAtBottom = isAtBottom();
         messages.add(pending);
-        renderMessages();
         if (wasAtBottom) {
-            scrollToBottom();
+            // 追加后内容变高，ScrollPane 会在布局阶段把 vvalue 按比例拉回去 ——
+            // 单次 setVvalue 贴不住，必须锁定一段时间（Android 的
+            // scrollToBottomSmooth + bottomAlignWatcher 同一套做法）。
+            // 必须在 renderMessages 之前设：渲染里按「锁定 ? vmax : 旧 vvalue」
+            // 恢复滚动位置，先渲染就还是会把位置放回旧的一处。
+            scrollToBottom(EXPLICIT_SCROLL_PIN_MS);
         }
+        renderMessages();
 
         sendButton.setDisable(true);
         stopButton.setDisable(false);
@@ -1759,10 +1902,10 @@ final class ChatPane extends BorderPane {
                         // 同一条规则：只在本来就在底部时跟随
                         boolean errorAtBottom = isAtBottom();
                         messages.add(new Message(error, System.currentTimeMillis() / 1000));
-                        renderMessages();
                         if (errorAtBottom) {
-                            scrollToBottom();
+                            scrollToBottom(EXPLICIT_SCROLL_PIN_MS);
                         }
+                        renderMessages();
                     }
                 });
     }
@@ -2145,6 +2288,12 @@ final class ChatPane extends BorderPane {
     /** 重建消息区：历史消息 + 流式尾部项（内部按可见项展开） */
     private void renderMessages() {
         double scroll = scrollPane.getVvalue();
+        // 贴底锁定时不能恢复旧的 vvalue：内容刚刚变高，旧的 vvalue 换回像素
+        // 就是「停在旧位置」，发完消息不自动下滚正是这一条造成的。
+        // 锁定期间一律按 vmax 渲染，等锁到期 / 用户滚走再恢复原行为。
+        boolean pinned = pinBottomActive
+                && System.currentTimeMillis() <= pinBottomDeadline;
+        double targetVvalue = pinned ? scrollPane.getVmax() : scroll;
         // 先把当前宽度档位同步进来：档位进 itemSignature，所以第一次渲染
         // （窗口已布局）就要用真实档位，否则首帧签名是 -1 那一档，
         // 防抖一结束又整棵树重建一次。
@@ -2218,7 +2367,7 @@ final class ChatPane extends BorderPane {
 
         // 重建子节点会把滚动位置顶回顶部，这里恢复一次
         // （走 applyVvalue：这是程序性滚动，不能被当成「用户滚到顶」去触发补页）
-        applyVvalue(scroll);
+        applyVvalue(targetVvalue);
     }
 
     /** 两个节点列表是否逐项同一个实例（相同就完全不用动子节点） */
@@ -3143,6 +3292,8 @@ final class ChatPane extends BorderPane {
     void shutdown() {
         // 停掉宽度防抖：窗口关掉后它若还在跑，会去碰已经销毁的控件
         resizeDebounce.stop();
+        // 贴底锁定挂着 messagesBox 的高度监听，销毁前必须摘掉
+        uninstallBottomPinWatcher();
         stopStreamHelper();
         if (voiceHelper != null) {
             // 退出前必须放开麦克风，也避免迟到的识别结果回写已销毁的输入框
