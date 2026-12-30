@@ -1441,6 +1441,25 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `openAbout`): repeated clicks only `toFront()`. Anything that starts a timer
   must stop it on close - `ServerLogPane#stop`, `WeChatLoginPane#stop`,
   `LarkLoginPane#stop`.
+- **JavaFX version (IME candidate window).** `desktop/build.gradle` pins
+  `javafxVersion = '22.0.2'`. **Do not downgrade back to 21.0.x.** The IME
+  candidate window position depends on `GlassViewEventHandler#getInputMethodCandidatePos`
+  scaling the candidate coordinates to platform pixels
+  (`screen.toPlatformX/Y`) - that is JDK-8189282 + JDK-8254126 (one commit,
+  `5b1fce55`), and it only shipped in **JavaFX 22+**. `jfx21u` never got the
+  backport, so on 21.0.x a Chinese IME (Microsoft Pinyin) puts its candidate box
+  away from the caret on a Hi-DPI screen (Windows 125% / 150%, the common case).
+  This is a toolkit bug, not something `ChatPane` can fix: `TextInputControlSkin#getTextLocation`
+  returns logical coordinates and the glass layer is what had to scale them, so
+  no client-side `getInputMethodRequests` override can repair it.
+- **Input method state is never touched by app code.** `ChatPane` only reads
+  `input.getText()`; it does not install a `TextFormatter`, does not call
+  `setText` on every keystroke, and does not consume `KEY_PRESSED` except for
+  Ctrl+Enter. Anything that rewrites the input text while composing (a
+  formatter, a slash-normalisation rewrite, a `positionCaret` call inside the
+  text listener) breaks the IME composition and makes the candidate box jump.
+  The slash-variant normalisation lives in `SkillCompleter` (match-only) for
+  exactly that reason - keep it read-only.
 - **Visible items.** `ChatPane` mirrors Android's `MessageAdapter#visibleItems`:
   `TimeSeparatorItem` / `ReasoningItem` / `ToolCallItem` / `RoundUsageItem` /
   `Message`, with the same 5-minute separator gap and the same stable keys.

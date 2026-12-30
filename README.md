@@ -749,7 +749,7 @@ Open the project in Android Studio, let Gradle sync, then press **Run**
 | QR Code | ZXing Core 3.5.3 (local QR code generation) |
 | JSON | org.json |
 | NDK ABI | armeabi-v7a, arm64-v8a, x86_64, x86 |
-| Desktop (`:desktop`) | JavaFX 21 (base / graphics / controls), JDK 17+, Java Sound capture, ZXing Core 3.5.3 |
+| Desktop (`:desktop`) | JavaFX 22 (base / graphics / controls), JDK 17+, Java Sound capture, ZXing Core 3.5.3 |
 
 ## Contributing
 
