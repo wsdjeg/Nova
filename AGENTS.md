@@ -650,25 +650,87 @@ One row, laid out beside the window rows inside `ll_quota_meters`:
 | Amount | `¥110.00`, right-aligned monospace, `error` color when `available: false` |
 | Detail | `Granted ¥100.00 · Topped up ¥10.00` (only the parts the server sent); `GONE` when empty, replaced by the refusal hint when `available: false` |
 
-### Account Row Layout (`AccountAdapter` / `item_account.xml`)
+### Account Card Layout (`AccountAdapter` / `item_account.xml`)
 
-One uniform three-line row for every account (the current account is only
-marked, never laid out differently):
+Every account is its own **Material card** (`style="@style/Widget.Nova.Card"`,
+6dp gap between cards) - the same card family as the settings pages (18dp radius
+/ 4dp faint shadow / no stroke / `@color/ai_card_bg`). Never write
+`cardCornerRadius` / `cardElevation` / `stroke` into this layout again; only the
+margins and the inner composition belong there.
+
+All cards share one structure (the current account is only marked with a badge,
+never laid out differently):
 
 | Part | Content |
 |------|---------|
 | Left edge | 4dp color bar - account tag color (account color > global setting) |
-| Line 1 | Name + badge group: current-account badge, connection-status badge |
+| Line 1 | Name + badge group (current-account / connection-status) + **enable switch** |
 | Line 2 | Server URL |
 | Line 3 | Last-used time (relative under 24h, `MM-dd` afterwards) |
-| Right | Star (set current; solid + disabled on the current account), pencil (edit), trash (delete) |
+| Right (row 3) | Star (set current; solid + disabled on the current account), pencil (edit), trash (delete) |
 
-Connection status is not persisted: `AccountManagerActivity` probes every account
-once with `ServerApi#testConnection` (`GET /sessions`) on load / list change and
-pushes the result into `AccountAdapter#setConnectionStatus` (`STATUS_UNKNOWN` /
-`STATUS_CHECKING` / `STATUS_CONNECTED` / `STATUS_ERROR`). `STATUS_UNKNOWN` hides
-the badge, and the badge group collapses to `GONE` when both badges are hidden so
-the name can span the full row.
+Row 1 is a `LinearLayout` with the name at `layout_weight="1"`, so the badge
+group collapses to `GONE` and the name reclaims the space on its own - do not go
+back to `ConstraintLayout` + `goneMarginEnd` chains here (the old layout needed
+those patches because the name was anchored to a hideable badge).
+
+#### Enable / disable (`Account#isEnabled()`, `AccountStore#setAccountEnabled`)
+
+The whole feature is one boolean on `Account` plus a `MaterialSwitch`
+(`account_enabled_switch`) on line 1:
+
+```
+Account.enabled              persisted in the same accounts JSON ("enabled")
+AccountStore.setAccountEnabled(id, enabled)   -> boolean applied
+AccountStore.getEnabledAccounts()             -> the only list for aggregation
+```
+
+Rules to keep when touching this code path:
+
+- **Disabled != deleted.** `deleteOrphanSessions` keeps consuming the *full*
+  account list (`getAccounts()`), never `getEnabledAccounts()`; disabling must
+  leave local sessions, drafts, unread counts, trash snapshots and usage records
+  untouched, so re-enabling brings the account back exactly as it was.
+- What disabling actually changes is **aggregation and polling**:
+  `SessionListActivity` filters the merged list by `getEnabledAccounts()` and
+  `refreshAllAccountsSessions()` iterates that same list, so a disabled account is
+  never requested again by the 5 s auto refresh (that is the point: an offline
+  server otherwise costs a 30 s read timeout every round).
+- **The default account must be enabled.** `setDefaultAccount` refuses a disabled
+  account (early return, no `saveAccounts`), `setAccountEnabled(id, false)` hands
+  the default role to the first still-enabled account, `deleteAccount` picks the
+  next *enabled* account as successor, and `loadAccounts()` picks the first
+  enabled account when no default id is stored. Never leave `currentAccount`
+  pointing at a disabled account - every page builds its `ApiClient` from it.
+- **The last enabled account cannot be disabled**: `setAccountEnabled` returns
+  `false` and the UI shows `account_keep_one_enabled` / `至少需要保留一个启用的账号`
+  and re-binds the switch. Do not "fix" it by allowing zero enabled accounts.
+- Enable state is read back from `json.optBoolean("enabled", true)` in **both**
+  `loadAccounts()` and the two `importFromJson*` paths: old data (and old exports)
+  have no field and must stay enabled rather than silently becoming disabled.
+  `toJson()` / `saveAccounts()` both write it.
+- `AccountAdapter` guards the switch with a `bindingSwitch` flag: `setChecked`
+  during `onBindViewHolder` fires the listener, and without the guard every
+  scroll would toggle the persisted state back and forth.
+- The adapter renders the disabled state in three places at once: the status
+  badge becomes `account_disabled_badge` (`已禁用`, grey palette), the star is
+  disabled (`setEnabled(false)` + alpha 0.3) because a disabled account cannot be
+  current, and the text/badge/icon content is faded to alpha 0.45. The color bar
+  and the switch itself keep full alpha so they still read as active controls.
+- `AccountManagerActivity#checkAllConnections` skips disabled accounts and
+  `clearConnectionStatus` is called on disable - otherwise the "connection error"
+  badge would paint over the `` 已禁用 `` badge the user deliberately asked for.
+- Desktop mirrors this 1:1 in `AccountManagerPane` (a `ToggleButton` per row, the
+  same `setAccountEnabled` rules, the same `已禁用` badge and opacity), and its
+  `probeAllConnections` also skips disabled accounts.
+
+Connection status is not persisted: `AccountManagerActivity` probes every
+**enabled** account once with `ServerApi#testConnection` (`GET /sessions`) on
+load / list change and pushes the result into
+`AccountAdapter#setConnectionStatus` (`STATUS_UNKNOWN` / `STATUS_CHECKING` /
+`STATUS_CONNECTED` / `STATUS_ERROR`). `STATUS_UNKNOWN` hides the badge, and the
+badge group collapses to `GONE` when both badges are hidden so the name can span
+the full row.
 
 ### WeChat Login Entry (per account)
 
@@ -1760,12 +1822,12 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `VOICE_SERVER`), surfaces 503 verbatim, and retries once with the server
   default on 400 unknown engine. Recording *and* waiting for the reply both
   count as "listening", so a second tap during the wait is a no-op.
-- **Accounts.** Row structure follows Android's "Account Row Layout" (4 dp color
-  bar, name + badge group, URL, last-used). Connection status is **not**
-  persisted: `reload()` probes every account with `ApiClient#testConnection` and
-  pushes `STATUS_*` into the cell. `AccountStore#getAccountColor` needs the
-  global `SettingsStore` (passing `null` NPEs for accounts without a custom
-  color).
+- **Accounts.** Row structure follows Android's "Account Card Layout" (4 dp color
+  bar, name + badge group, URL, last-used, plus the enable toggle). Connection
+  status is **not** persisted: `reload()` probes every account with
+  `ApiClient#testConnection` and pushes `STATUS_*` into the cell.
+  `AccountStore#getAccountColor` needs the global `SettingsStore` (passing `null`
+  NPEs for accounts without a custom color).
 - **Session list account tag.** The account name belongs to the **row**, not to
   the window: `SessionListCell` line 1 renders pin → account tag → title (the
   same constraint chain as Android's `item_session.xml`: `imagePin` →
@@ -2305,8 +2367,9 @@ Rules to keep when touching this code path:
 6. Subscription quota (`GET /quota`) and reasoning effort
    (`PUT /session/:id/reasoning`) are independent from Nova's local token usage
    counters - see "Reasoning Effort & Subscription Quota" above.
-7. Account row structure and the connection-status probe are described under
-   "Account Row Layout" - keep `AccountAdapter` and `item_account.xml` in sync.
+7. Account card structure, the enable/disable switch and the connection-status
+   probe are described under "Account Card Layout" - keep `AccountAdapter`,
+   `item_account.xml` and the desktop `AccountManagerPane` in sync.
 8. Provider `display_name` is render-only; the module name stays the primary key on
    every path - see "Provider Display Name" above before changing any provider text.
 9. The WeChat login entry lives in the account editor (`AccountEditActivity`), not in

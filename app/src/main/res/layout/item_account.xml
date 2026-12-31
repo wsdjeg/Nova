@@ -1,183 +1,221 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-账号列表条目（AccountManagerActivity）
+账号卡片（AccountManagerActivity 列表项）
 
-布局说明（所有账号行结构完全一致，当前账号不再特殊排布）：
+与其它设置页同一种卡片外观：style="@style/Widget.Nova.Card"
+（18dp 圆角 / 4dp 极淡阴影 / 不描边 / 底色 @color/ai_card_bg）。
+本布局只写外边距（卡片之间 6dp 间隙）与卡片内部排版，不再逐张写
+cardCornerRadius / cardElevation / stroke。
+
+卡片内部结构（所有账号卡片结构完全一致，当前账号只是多一个徽标）：
 
   左侧 4dp 色条：账号标签颜色（账号自定义颜色 > 全局设置），
                  与 SessionAdapter / TrashAdapter 的账号标签取色逻辑一致
-  第一行：账号名称 + 徽标组（当前账号 / 连接状态）
+  第一行：账号名称 + 徽标组（当前账号 / 连接状态 / 已禁用）+ 启用开关
   第二行：服务器地址
-  第三行：最后使用时间（所有账号都显示，包括当前账号）
-  右侧：三个操作按钮（设为当前账号 / 编辑 / 删除），整行等高居中
+  第三行：最后使用时间 + 右侧三个操作按钮（设为当前账号 / 编辑 / 删除）
 
-徽标组刻意用可整体 GONE 的容器：名称的 end 锚定容器 start，
-容器 GONE 时靠 goneMarginEnd=0 让名称贴到按钮左侧；否则名称直接锚在
-某个可隐藏的徽标上，徽标一隐一显会让名称与另一个徽标重叠。
+徽标组刻意用可整体 GONE 的容器：名称用 layout_weight 占满剩余宽度，
+容器 GONE 时剩余空间自动回收，不需要 goneMargin 之类的补丁。
+
+启用开关（account_enabled_switch）是本卡片新增的「启用 / 禁用」切换：
+禁用后该账号不参与会话列表聚合、也不再被自动刷新请求，但本地会话不会
+删除（禁用 ≠ 删除）。禁用态下整块卡片内容变淡、星标按钮不可用
+（禁用账号不能作为当前账号，交接在 AccountStore#setAccountEnabled 里做）。
 -->
-<androidx.constraintlayout.widget.ConstraintLayout
+<com.google.android.material.card.MaterialCardView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/account_card"
+    style="@style/Widget.Nova.Card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="72dp"
-    android:paddingTop="10dp"
-    android:paddingEnd="4dp"
-    android:paddingBottom="10dp"
-    android:background="?attr/selectableItemBackground">
+    android:layout_marginStart="12dp"
+    android:layout_marginEnd="12dp"
+    android:layout_marginTop="6dp"
+    android:layout_marginBottom="6dp"
+    android:clickable="true"
+    android:focusable="true">
 
-    <!-- 左侧账号颜色条（颜色在代码里按账号标签颜色着色） -->
-    <View
-        android:id="@+id/account_color_bar"
-        android:layout_width="4dp"
-        android:layout_height="0dp"
-        android:layout_marginTop="14dp"
-        android:layout_marginBottom="14dp"
-        android:background="@color/primary"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
-
-    <!-- 右侧操作区：设为当前账号 / 编辑 / 删除 -->
-    <LinearLayout
-        android:id="@+id/account_actions"
-        android:layout_width="wrap_content"
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="6dp">
 
-        <!-- 设为当前账号（星标：已是当前账号时实心并禁用） -->
-        <ImageButton
-            android:id="@+id/account_default_button"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/set_default_account"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_account_star_border"
-            android:tint="@color/primary" />
+        <!-- 左侧账号颜色条（颜色在代码里按账号标签颜色着色） -->
+        <View
+            android:id="@+id/account_color_bar"
+            android:layout_width="4dp"
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:background="@color/primary"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- 编辑账号 -->
-        <ImageButton
-            android:id="@+id/account_edit_button"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/edit_account"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_account_edit"
-            android:tint="@color/text_secondary" />
+        <!-- 第一行：名称 + 徽标组 + 启用开关（LinearLayout 排布：名称 weight=1，
+             徽标组 GONE 时空间自动回收，不需要 goneMargin 补丁） -->
+        <LinearLayout
+            android:id="@+id/account_header_row"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toEndOf="@id/account_color_bar"
+            app:layout_constraintTop_toTopOf="parent">
 
-        <!-- 删除账号 -->
-        <ImageButton
-            android:id="@+id/account_delete_button"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/delete_account"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_account_delete"
-            android:tint="@color/error" />
+            <TextView
+                android:id="@+id/account_name"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
-    </LinearLayout>
+            <!-- 徽标组：当前账号徽标 + 连接状态徽标（都隐藏时整组 GONE） -->
+            <LinearLayout
+                android:id="@+id/account_badges"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
 
-    <!-- 第一行：账号名称 -->
-    <TextView
-        android:id="@+id/account_name"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:textColor="@color/text_primary"
-        app:layout_constraintEnd_toStartOf="@id/account_badges"
-        app:layout_constraintStart_toEndOf="@id/account_color_bar"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_goneMarginEnd="8dp" />
+                <!-- 当前账号徽标 -->
+                <TextView
+                    android:id="@+id/account_badge_current"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/ai_status_badge_bg"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
+                    android:text="@string/account_current_badge"
+                    android:textColor="@color/ai_status_checking_text"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
-    <!-- 徽标组：当前账号徽标 + 连接状态徽标（都隐藏时整组 GONE） -->
-    <LinearLayout
-        android:id="@+id/account_badges"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
-        android:layout_marginEnd="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@id/account_name"
-        app:layout_constraintEnd_toStartOf="@id/account_actions"
-        app:layout_constraintTop_toTopOf="@id/account_name">
+                <!-- 连接状态徽标（禁用时改为显示「已禁用」） -->
+                <TextView
+                    android:id="@+id/account_badge_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/ai_status_badge_bg"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
+                    android:text="@string/ai_status_disconnected"
+                    android:textColor="@color/ai_status_disconnected_text"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
 
-        <!-- 当前账号徽标 -->
+            <!-- 启用 / 禁用切换：只在 toggle 时改状态，不弹确认框 -->
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/account_enabled_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:contentDescription="@string/account_enabled"
+                android:minHeight="36dp"
+                android:minWidth="0dp" />
+        </LinearLayout>
+
+        <!-- 第二行：服务器地址 -->
         <TextView
-            android:id="@+id/account_badge_current"
+            android:id="@+id/account_url"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toEndOf="@id/account_color_bar"
+            app:layout_constraintTop_toBottomOf="@id/account_header_row" />
+
+        <!-- 第三行：最后使用时间（所有账号都显示，含当前账号） -->
+        <TextView
+            android:id="@+id/account_last_used"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_hint"
+            android:textSize="11sp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/account_actions"
+            app:layout_constraintStart_toEndOf="@id/account_color_bar"
+            app:layout_constraintTop_toBottomOf="@id/account_url" />
+
+        <!-- 操作区：设为当前账号 / 编辑 / 删除（放在最后一行右侧，
+             第一行右侧让给启用开关） -->
+        <LinearLayout
+            android:id="@+id/account_actions"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/ai_status_badge_bg"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp"
-            android:text="@string/account_current_badge"
-            android:textColor="@color/ai_status_checking_text"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:orientation="horizontal"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/account_url">
 
-        <!-- 连接状态徽标 -->
-        <TextView
-            android:id="@+id/account_badge_status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/ai_status_badge_bg"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:paddingTop="1dp"
-            android:paddingBottom="1dp"
-            android:text="@string/ai_status_disconnected"
-            android:textColor="@color/ai_status_disconnected_text"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            <!-- 设为当前账号（星标：已是当前账号时实心并禁用；账号禁用时同样禁用） -->
+            <ImageButton
+                android:id="@+id/account_default_button"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/set_default_account"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_account_star_border"
+                android:tint="@color/primary" />
 
-    </LinearLayout>
+            <!-- 编辑账号 -->
+            <ImageButton
+                android:id="@+id/account_edit_button"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/edit_account"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_account_edit"
+                android:tint="@color/text_secondary" />
 
-    <!-- 第二行：服务器地址 -->
-    <TextView
-        android:id="@+id/account_url"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="2dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textSize="13sp"
-        android:textColor="@color/text_secondary"
-        app:layout_constraintEnd_toStartOf="@id/account_actions"
-        app:layout_constraintStart_toEndOf="@id/account_color_bar"
-        app:layout_constraintTop_toBottomOf="@id/account_name" />
+            <!-- 删除账号 -->
+            <ImageButton
+                android:id="@+id/account_delete_button"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/delete_account"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_account_delete"
+                android:tint="@color/error" />
 
-    <!-- 第三行：最后使用时间（所有账号都显示，含当前账号） -->
-    <TextView
-        android:id="@+id/account_last_used"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textSize="11sp"
-        android:textColor="@color/text_hint"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toStartOf="@id/account_actions"
-        app:layout_constraintStart_toEndOf="@id/account_color_bar"
-        app:layout_constraintTop_toBottomOf="@id/account_url" />
+        </LinearLayout>
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+</com.google.android.material.card.MaterialCardView>
 

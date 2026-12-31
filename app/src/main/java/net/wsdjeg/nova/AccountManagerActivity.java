@@ -25,13 +25,15 @@ import net.wsdjeg.nova.api.ServerApi;
  * 显示所有账号列表，支持添加、编辑、删除账号
  * 添加功能通过右下角 FAB 按钮实现
  *
- * 每一行的三个按钮（见 item_account.xml）：
- *   星标 → 设为当前账号（已是当前账号时实心并禁用）
+ * 每一张账号卡片（见 item_account.xml）上的操作：
+ *   启用开关 → 启用 / 禁用该账号（禁用只影响会话聚合与后台刷新，不删数据）
+ *   星标 → 设为当前账号（已是当前账号时实心并禁用；账号禁用时同样禁用）
  *   铅笔 → 编辑账号
  *   垃圾桶 → 删除账号
  *
- * 连接状态：进入页面 / 账号列表变化时对每个账号探测一次
+ * 连接状态：进入页面 / 账号列表变化时对每个**启用**账号探测一次
  * （ServerApi#testConnection，GET /sessions），结果写到适配器的徽标上。
+ * 禁用账号不探测（那正是禁用它的原因），徽标改显示「已禁用」。
  */
 public class AccountManagerActivity extends AppCompatActivity implements AccountAdapter.OnAccountClickListener {
 
@@ -123,12 +125,16 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
     }
 
     /**
-     * 对列表里尚未探测过的账号发起连接探测
+     * 对列表里尚未探测过的**启用**账号发起连接探测
      * 已在探测中 / 已出结果的账号不重复请求
+     *
+     * 禁用账号刻意不探测：禁用它的原因往往就是服务器连不上（离线 / 已下线），
+     * 每进一次页面又去连一次既没意义，也会让那份「连接异常」的徽标盖掉
+     * 真正想表达的「已禁用」。
      */
     private void checkAllConnections(List<Account> accounts) {
         for (Account account : accounts) {
-            if (account == null) {
+            if (account == null || !account.isEnabled()) {
                 continue;
             }
             String id = account.getId();
@@ -288,10 +294,47 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
     }
 
     /**
+     * 启用开关键切换
+     *
+     * 规则全部在 AccountStore#setAccountEnabled 里（最后一个启用账号拒绝禁用、
+     * 禁用当前账号时把默认身份交给第一个仍启用的账号），这里只负责提示与刷新。
+     * 禁用不删任何本地数据；重新启用后会话列表会立刻把它接回来。
+     */
+    @Override
+    public void onEnabledChanged(Account account, boolean enabled) {
+        if (account == null) {
+            return;
+        }
+        boolean applied = accountManager.setAccountEnabled(account.getId(), enabled);
+        if (!applied) {
+            // 拒绝：最后一个启用账号不允许禁用（列表里的开关要退回原位）
+            Toast.makeText(this, R.string.account_keep_one_enabled, Toast.LENGTH_SHORT).show();
+            adapter.notifyDataSetChanged();
+            return;
+        }
+        if (!enabled) {
+            // 禁用的账号不再探测，旧的连接状态结果也没有意义了
+            adapter.clearConnectionStatus(account.getId());
+        }
+        loadAccounts();
+        Toast.makeText(this,
+                getString(enabled ? R.string.account_enabled_toast : R.string.account_disabled_toast,
+                        account.getDisplayName()),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /**
      * 将账号设为当前（默认）账号并提示
+     *
+     * 禁用账号不能当当前账号（默认账号必须是启用状态，与
+     * AccountStore#setAccountEnabled 的交接规则一致）：点它只提示，不切换。
      */
     private void setAsCurrentAccount(Account account) {
         if (account.isDefault()) {
+            return;
+        }
+        if (!account.isEnabled()) {
+            Toast.makeText(this, R.string.account_enable_first, Toast.LENGTH_SHORT).show();
             return;
         }
         accountManager.setDefaultAccount(account.getId());

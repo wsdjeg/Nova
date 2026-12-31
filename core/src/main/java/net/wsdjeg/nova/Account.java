@@ -7,6 +7,13 @@ import net.wsdjeg.nova.core.AccountTagColors;
 /**
  * 账号模型类
  * 支持多服务器账号管理
+ *
+ * enabled（启用 / 禁用）：
+ * - 禁用后该账号不参与会话列表聚合，也不再被自动刷新去请求（离线服务器不会再
+ *   让 5 秒一轮的刷新一直超时）；
+ * - 本地会话不会被删除（禁用 ≠ 删除），重新启用后照常出现；
+ * - 默认（当前）账号必须是启用状态：禁用当前账号时默认账号会交给第一个仍启用
+ *   的账号（见 AccountStore#setAccountEnabled）。
  */
 public class Account {
     private String id;          // 唯一标识
@@ -18,6 +25,7 @@ public class Account {
     private long createdAt;     // 创建时间
     private long lastUsedAt;    // 最后使用时间
     private int colorIndex;     // 颜色索引，-1表示使用全局设置
+    private boolean enabled;    // 是否启用（老数据缺省为启用）
 
     public Account() {
         this.id = UUID.randomUUID().toString();
@@ -25,6 +33,7 @@ public class Account {
         this.lastUsedAt = System.currentTimeMillis();
         this.port = 8080;  // 默认端口
         this.colorIndex = -1;  // 默认使用全局设置
+        this.enabled = true;   // 新账号默认启用
     }
 
     public Account(String name, String host, int port) {
@@ -150,6 +159,16 @@ public class Account {
     }
 
     /**
+     * 账号是否启用
+     *
+     * 禁用只是「不参与会话聚合 / 不被自动刷新请求」，本地会话与其它页面
+     * （回收站 / 用量统计 / 服务端日志）都不受影响。
+     */
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
      * 获取颜色索引
      * @return 颜色索引，-1表示使用全局设置
      */
@@ -215,6 +234,16 @@ public class Account {
     }
 
     /**
+     * 设置账号启用 / 禁用
+     *
+     * 这里只改标记本身：默认账号的交接需要看整个账号列表，放在
+     * AccountStore#setAccountEnabled 里做。
+     */
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    /**
      * 设置颜色索引
      * @param colorIndex 颜色索引，-1表示使用全局设置
      */
@@ -251,6 +280,7 @@ public class Account {
                 ", port=" + port +
                 ", colorIndex=" + colorIndex +
                 ", isDefault=" + isDefault +
+                ", enabled=" + enabled +
                 '}';
     }
 }

@@ -21,7 +21,16 @@ import org.json.JSONObject;
  * 3. 有账号时导入：导入的全部为非默认（保持现有默认账号）
  * 4. 删除默认账号：自动将第一个剩余账号设为默认
  *
- * 数据格式（JSON 字段名、colorIndex 语义）保持不变，老用户升级不丢配置。
+ * 启用 / 禁用规则（{@link Account#isEnabled()}）：
+ * 1. 禁用只是「不参与会话列表聚合、不被自动刷新请求」，本地会话不删
+ * 2. 禁用默认账号：默认身份交给第一个仍启用的账号（不能悬空，否则各页
+ *    取不到 ApiClient）
+ * 3. 至少保留一个启用账号：最后一个启用账号不允许禁用（{@link #setAccountEnabled}
+ *    返回 false，由界面提示）
+ * 4. 存储里缺 enabled 字段的老数据一律按启用处理
+ *
+ * 数据格式（JSON 字段名、colorIndex / enabled 语义）保持向前兼容，
+ * 老用户升级不丢配置。
  */
 public class AccountStore {
 
@@ -77,6 +86,8 @@ public class AccountStore {
                 account.setCreatedAt(json.optLong("createdAt", System.currentTimeMillis()));
                 account.setLastUsedAt(json.optLong("lastUsedAt", System.currentTimeMillis()));
                 account.setColorIndex(json.optInt("colorIndex", -1));  // 默认使用全局设置
+                // 缺 enabled 字段的老数据按「启用」处理（optBoolean 的默认值给 true）
+                account.setEnabled(json.optBoolean("enabled", true));
                 accounts.add(account);
             }
         } catch (JSONException e) {
@@ -90,11 +101,25 @@ public class AccountStore {
             currentAccount = getAccountById(currentId);
         }
 
-        // 如果没有默认账号但有账号列表，设置第一个为默认
+        // 如果没有默认账号但有账号列表，优先把第一个**启用**账号设为默认
+        // （默认账号不能是禁用状态；全都禁用时退回第一个，至少不悬空）
         if (currentAccount == null && !accounts.isEmpty()) {
-            currentAccount = accounts.get(0);
+            Account pick = firstEnabledAccount();
+            currentAccount = pick != null ? pick : accounts.get(0);
             currentAccount.setActive(true);
             saveAccounts();
+        } else if (currentAccount != null && !currentAccount.isEnabled()) {
+            // 存储里的当前账号被标成禁用了（旧数据 / 手工改过 JSON）：
+            // 默认账号必须是启用状态，换到第一个仍启用的账号上。
+            Account next = firstEnabledAccount();
+            if (next != null) {
+                for (Account account : accounts) {
+                    account.setActive(false);
+                }
+                currentAccount = next;
+                currentAccount.setActive(true);
+                saveAccounts();
+            }
         }
 
         // 一次性迁移：旧版账号颜色索引（1-8）归一化为当前调色板索引（0-4）
@@ -153,6 +178,7 @@ public class AccountStore {
                 json.put("createdAt", account.getCreatedAt());
                 json.put("lastUsedAt", account.getLastUsedAt());
                 json.put("colorIndex", account.getColorIndex());
+                json.put("enabled", account.isEnabled());
                 jsonArray.put(json);
             }
             store.putString(KEY_ACCOUNTS, jsonArray.toString());
@@ -259,9 +285,11 @@ public class AccountStore {
         if (toDelete != null) {
             accounts.remove(toDelete);
 
-            // 如果删除的是当前默认账号，设置第一个为默认
+            // 如果删除的是当前默认账号，接手的必须是启用账号（默认账号不能是
+            // 禁用状态）；全都被禁用时退回第一个剩余的，至少不悬空。
             if (toDelete == currentAccount && !accounts.isEmpty()) {
-                setDefaultAccount(accounts.get(0).getId());
+                Account next = firstEnabledAccount();
+                setDefaultAccount((next != null ? next : accounts.get(0)).getId());
             } else if (accounts.isEmpty()) {
                 currentAccount = null;
             }
@@ -275,15 +303,22 @@ public class AccountStore {
 
     /**
      * 设置默认账号
+     *
+     * 禁用账号不能被设为默认：默认账号必须是启用状态，否则各页面拿它组
+     * ApiClient 时又打向一台被用户明确停用的服务器。
      */
     public void setDefaultAccount(String accountId) {
+        Account account = getAccountById(accountId);
+        if (account != null && !account.isEnabled()) {
+            return;
+        }
+
         // 取消所有账号的默认状态
-        for (Account account : accounts) {
-            account.setActive(false);
+        for (Account item : accounts) {
+            item.setActive(false);
         }
 
         // 设置指定账号为默认
-        Account account = getAccountById(accountId);
         if (account != null) {
             account.setActive(true);
             account.updateLastUsed();
@@ -297,6 +332,93 @@ public class AccountStore {
      */
     public void switchToAccount(String accountId) {
         setDefaultAccount(accountId);
+    }
+
+    /**
+     * 启用 / 禁用账号
+     *
+     * 规则：
+     * - 禁用当前默认账号：默认身份交给第一个仍启用的账号（默认账号不能是禁用的）
+     * - 最后一个启用账号不允许禁用（返回 false），否则所有页面都取不到 ApiClient
+     * - 禁用不做任何删除：本地会话 / 回收站 / 用量统计都保留，重新启用即恢复
+     * - 启用一个账号不需要交接默认身份，只有它是唯一启用账号时才自动成为默认
+     *   （由既有「当前默认账号缺失」逻辑覆盖）
+     *
+     * @return 是否应用了这次切换（false = 拒绝，参数或规则不允许）
+     */
+    public boolean setAccountEnabled(String accountId, boolean enabled) {
+        Account account = getAccountById(accountId);
+        if (account == null) {
+            return false;
+        }
+        if (account.isEnabled() == enabled) {
+            return true;
+        }
+        if (!enabled) {
+            // 至少要留一个启用账号
+            int enabledCount = 0;
+            for (Account item : accounts) {
+                if (item.isEnabled()) {
+                    enabledCount++;
+                }
+            }
+            if (enabledCount <= 1) {
+                return false;
+            }
+        }
+        account.setEnabled(enabled);
+
+        if (!enabled && currentAccount != null && accountId.equals(currentAccount.getId())) {
+            // 默认账号被禁用：把默认身份交给第一个仍启用的账号
+            Account nextDefault = firstEnabledAccount();
+            if (nextDefault != null) {
+                for (Account item : accounts) {
+                    item.setActive(false);
+                }
+                nextDefault.setActive(true);
+                nextDefault.updateLastUsed();
+                currentAccount = nextDefault;
+            }
+        } else if (enabled && currentAccount == null) {
+            account.setActive(true);
+            currentAccount = account;
+        }
+
+        saveAccounts();
+        return true;
+    }
+
+    /**
+     * 可用（启用）的账号列表
+     *
+     * 会话聚合与后台自动刷新只看这一份：禁用账号不会再被请求，
+     * 也不会把会话混进列表。
+     */
+    public List<Account> getEnabledAccounts() {
+        List<Account> enabled = new ArrayList<>();
+        for (Account account : accounts) {
+            if (account.isEnabled()) {
+                enabled.add(account);
+            }
+        }
+        return enabled;
+    }
+
+    /**
+     * 第一个启用账号（默认账号的候选）
+     *
+     * 默认账号必须是启用状态，而「默认账号缺失 / 被禁用 / 被删除」三种情况都要
+     * 重新挑一个接手者，所以把查找收在这里，不要在各处再写一遍同样的循环。
+     *
+     * @return 第一个启用账号；全部禁用时返回 null（调用方再退回 accounts.get(0)）
+     */
+    private Account firstEnabledAccount() {
+        for (Account account : accounts) {
+            if (account.isEnabled()) {
+                return account;
+            }
+        }
+        return null;
     }
 
     /**
@@ -448,6 +570,7 @@ public class AccountStore {
                 json.put("createdAt", account.getCreatedAt());
                 json.put("lastUsedAt", account.getLastUsedAt());
                 json.put("colorIndex", account.getColorIndex());
+                json.put("enabled", account.isEnabled());
                 accountsArray.put(json);
             }
             root.put("accounts", accountsArray);
@@ -505,6 +628,8 @@ public class AccountStore {
             account.setLastUsedAt(json.optLong("lastUsedAt", System.currentTimeMillis()));
             account.setColorIndex(
                     normalizeImportedColorIndex(json.optInt("colorIndex", -1), legacyColorIndex));
+            // 缺字段的旧导出文件按启用处理
+            account.setEnabled(json.optBoolean("enabled", true));
 
             // 默认账号逻辑：
             // - 有账号时：导入的全部为非默认
@@ -589,6 +714,8 @@ public class AccountStore {
             account.setLastUsedAt(json.optLong("lastUsedAt", System.currentTimeMillis()));
             account.setColorIndex(
                     normalizeImportedColorIndex(json.optInt("colorIndex", -1), legacyColorIndex));
+            // 缺字段的旧导出文件按启用处理
+            account.setEnabled(json.optBoolean("enabled", true));
 
             // 检查导入数据是否有 isDefault 标记
             boolean isMarkedDefault = json.optBoolean("isDefault", false);

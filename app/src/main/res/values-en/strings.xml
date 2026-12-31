@@ -244,6 +244,12 @@
     <string name="account_current_badge">Current</string>
     <string name="set_default_account">Set as current account</string>
     <string name="edit_account">Edit Account</string>
+    <string name="account_enabled">Enable account</string>
+    <string name="account_disabled_badge">Disabled</string>
+    <string name="account_enabled_toast">Enabled account: %s</string>
+    <string name="account_disabled_toast">Disabled account: %s</string>
+    <string name="account_keep_one_enabled">At least one account must stay enabled</string>
+    <string name="account_enable_first">Enable this account before setting it as current</string>
     <string name="just_used">Just used</string>
     <string name="minutes_ago">%d min ago</string>
     <string name="hours_ago">%d hr ago</string>

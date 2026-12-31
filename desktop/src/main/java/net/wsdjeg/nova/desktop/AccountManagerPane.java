@@ -20,6 +20,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -44,15 +46,19 @@ import net.wsdjeg.nova.core.SettingsStore;
  *   - 「设为当前」 -> setDefaultAccount
  *   - 「删除」 -> deleteAccount（会经由 SessionHook 清掉该账号的本地会话）
  *
- * 行结构对齐 Android 端 AccountAdapter（见 AGENTS.md 的 "Account Row Layout"）：
+ * 行结构对齐 Android 端 AccountAdapter（见 AGENTS.md 的 "Account Card Layout"）：
  * - 左缘 4dp 色条（账号颜色 > 全局设置，色值取自 AccountStore#getAccountColor）
- * - 第 1 行：名称 + 徽标组（当前账号徽标、连接状态徽标）
+ * - 第 1 行：名称 + 徽标组（当前账号徽标、连接状态徽标）+ 启用开关
  * - 第 2 行：服务器地址
  * - 第 3 行：最后使用时间（24h 内用相对时间，之后 MM-dd）
  * - 右侧：星标（设为当前）、铅笔（编辑）、垃圾桶（删除）
  *
- * 连接状态不持久化：每次载入列表都用 ServerApi#testConnection 探一遍，
- * 结果推回 {@link #setConnectionStatus}。UNKNOWN 不显示徽标，徽标组全隐藏时
+ * 启用 / 禁用：规则全部在 AccountStore#setAccountEnabled（最后一个启用账号拒绝
+ * 禁用、禁用当前账号时交接默认身份）。禁用后该账号不参与会话聚合、也不被自动
+ * 刷新请求，但本地会话不删（禁用 ≠ 删除）。
+ *
+ * 连接状态不持久化：每次载入列表都用 ServerApi#testConnection 探一遍（禁用账号
+ * 跳过），结果推回 {@link #setConnectionStatus}。UNKNOWN 不显示徽标，徽标组全隐藏时
  * 整组 GONE，让名称独占整行。
  */
 final class AccountManagerPane extends BorderPane {
@@ -175,15 +181,18 @@ final class AccountManagerPane extends BorderPane {
     }
 
     /**
-     * 探测每个账号的连接状态（GET /sessions）
+     * 探测每个**启用**账号的连接状态（GET /sessions）
      *
      * 连接状态不落盘：只反映「这一次打开面板时能不能连上」。
      * 探测前先置 CHECKING，让列表立刻显示「连接中…」而不是上一轮的结果。
+     *
+     * 禁用账号不探测：禁用它的原因往往就是服务器连不上，反复去连既没意义，
+     * 也会把「已禁用」徽标盖成「连接失败」。
      */
     private void probeAllConnections() {
         for (Account account : list.getItems()) {
             final String id = account.getId();
-            if (id == null || id.isEmpty()) {
+            if (id == null || id.isEmpty() || !account.isEnabled()) {
                 continue;
             }
             setConnectionStatus(id, STATUS_CHECKING);
@@ -241,8 +250,37 @@ final class AccountManagerPane extends BorderPane {
             formStatus.setText(t("请先选择一个账号"));
             return;
         }
+        if (!selected.isEnabled()) {
+            formStatus.setText(t("请先启用该账号，再设为当前账号"));
+            return;
+        }
         accountManager.setDefaultAccount(selected.getId());
         afterChange(selected.getId(), t("已设为当前账号"));
+    }
+
+    /**
+     * 启用 / 禁用账号（对应 Android 的开关回调 onEnabledChanged）
+     *
+     * 规则在 AccountStore#setAccountEnabled 里：最后一个启用账号不允许禁用，
+     * 禁用当前账号时默认身份交给第一个仍启用的账号。拒绝时提示并重画，
+     * 让开关回到原位。
+     */
+    private void setAccountEnabled(Account account, boolean enabled) {
+        if (account == null) {
+            return;
+        }
+        if (!accountManager.setAccountEnabled(account.getId(), enabled)) {
+            formStatus.setText(t("至少需要保留一个启用的账号"));
+            list.refresh();
+            return;
+        }
+        if (!enabled) {
+            // 禁用后不再探测，旧的连接状态结果也就没有意义了
+            connectionStatus.remove(account.getId());
+        }
+        afterChange(account.getId(),
+                enabled ? t("已启用账号：{0}", account.getDisplayName())
+                        : t("已禁用账号：{0}", account.getDisplayName()));
     }
 
     private void delete() {
@@ -390,6 +428,7 @@ final class AccountManagerPane extends BorderPane {
             }
 
             // 第 1 行：名称 + 徽标组
+            boolean enabled = account.isEnabled();
             Label name = new Label(account.getDisplayName());
             name.setStyle("-fx-font-weight: bold;");
             HBox badges = new HBox(4);
@@ -397,13 +436,18 @@ final class AccountManagerPane extends BorderPane {
             if (account.isActive()) {
                 badges.getChildren().add(badge(t("当前"), "#1976D2", "#E3F2FD"));
             }
-            int status = statusOf(account.getId());
-            if (status == STATUS_CHECKING) {
-                badges.getChildren().add(badge(t("连接中"), "#666666", "#EEEEEE"));
-            } else if (status == STATUS_CONNECTED) {
-                badges.getChildren().add(badge(t("已连接"), "#2E7D32", "#E8F5E9"));
-            } else if (status == STATUS_ERROR) {
-                badges.getChildren().add(badge(t("连接失败"), "#B00020", "#FFEBEE"));
+            if (!enabled) {
+                // 禁用账号不探测连接状态，徽标改为「已禁用」
+                badges.getChildren().add(badge(t("已禁用"), "#607D8B", "#ECEFF1"));
+            } else {
+                int status = statusOf(account.getId());
+                if (status == STATUS_CHECKING) {
+                    badges.getChildren().add(badge(t("连接中"), "#666666", "#EEEEEE"));
+                } else if (status == STATUS_CONNECTED) {
+                    badges.getChildren().add(badge(t("已连接"), "#2E7D32", "#E8F5E9"));
+                } else if (status == STATUS_ERROR) {
+                    badges.getChildren().add(badge(t("连接失败"), "#B00020", "#FFEBEE"));
+                }
             }
             boolean hasBadges = !badges.getChildren().isEmpty();
             badges.setVisible(hasBadges);
@@ -422,6 +466,15 @@ final class AccountManagerPane extends BorderPane {
 
             VBox texts = new VBox(1, line1, url, lastUsed);
             HBox.setHgrow(texts, Priority.ALWAYS);
+            // 禁用态整块内容变淡（对应 Android 的 alpha 0.45），色条与开关不变
+            texts.setOpacity(enabled ? 1 : 0.45);
+
+            // 启用 / 禁用切换（对应 Android 的 MaterialSwitch）
+            ToggleButton enabledToggle = new ToggleButton(t("启用"));
+            enabledToggle.setSelected(enabled);
+            enabledToggle.setStyle("-fx-font-size: 10px;");
+            enabledToggle.setTooltip(new Tooltip(t("启用 / 禁用该账号")));
+            enabledToggle.setOnAction(e -> setAccountEnabled(account, enabledToggle.isSelected()));
 
             // 右侧动作：星标（设为当前）/ 铅笔（编辑）/ 垃圾桶（删除）
             // 图标与着色对应 Android 的 item_account.xml：星标 primary、
@@ -430,8 +483,13 @@ final class AccountManagerPane extends BorderPane {
                     account.isActive() ? NovaIcons.STAR : NovaIcons.STAR_BORDER,
                     16, ACTION_STAR_COLOR,
                     account.isActive() ? t("当前账号") : t("设为当前账号"));
-            star.setDisable(account.isActive());
+            // 当前账号 / 禁用账号都不能再被设为当前
+            star.setDisable(account.isActive() || !enabled);
             star.setOnAction(e -> {
+                if (!account.isEnabled()) {
+                    formStatus.setText(t("请先启用该账号，再设为当前账号"));
+                    return;
+                }
                 accountManager.setDefaultAccount(account.getId());
                 afterChange(account.getId(), t("已设为当前账号"));
             });
@@ -452,7 +510,7 @@ final class AccountManagerPane extends BorderPane {
                 delete();
             });
 
-            HBox actions = new HBox(2, star, edit, remove);
+            HBox actions = new HBox(2, enabledToggle, star, edit, remove);
             actions.setAlignment(Pos.CENTER_RIGHT);
 
             HBox row = new HBox(6, colorBar, texts, actions);

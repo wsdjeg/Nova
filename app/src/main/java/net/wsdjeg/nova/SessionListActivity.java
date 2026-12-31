@@ -400,14 +400,38 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
         }
         
         // 清理账号已删除但本地残留的会话
+        //
+        // 这里用「全部账号」而不是「启用账号」：禁用的账号只是不参与显示，
+        // 本地会话必须保留（禁用 ≠ 删除），否则重新启用就看不到原来的会话了。
         Set<String> accountIds = new HashSet<>();
         for (Account account : accountManager.getAccounts()) {
             accountIds.add(account.getId());
         }
         sessionManager.deleteOrphanSessions(accountIds);
+
+        // 聚合视图只显示启用账号的会话
+        Set<String> enabledAccountIds = new HashSet<>();
+        for (Account account : accountManager.getEnabledAccounts()) {
+            enabledAccountIds.add(account.getId());
+        }
         
         // Load sessions from all accounts
         List<Session> loadedSessions = sessionManager.loadAllSessions();
+        if (enabledAccountIds.isEmpty()) {
+            loadedSessions.clear();
+        } else {
+            List<Session> visible = new ArrayList<>(loadedSessions.size());
+            for (Session session : loadedSessions) {
+                String sessionAccountId = session.getAccountId();
+                if (sessionAccountId == null || sessionAccountId.isEmpty()) {
+                    // 没打账号标记的历史会话照旧保留（下方会补上当前账号）
+                    visible.add(session);
+                } else if (enabledAccountIds.contains(sessionAccountId)) {
+                    visible.add(session);
+                }
+            }
+            loadedSessions = visible;
+        }
         
         // 确保 accountId 正确设置
         for (Session session : loadedSessions) {
@@ -488,10 +512,13 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
     }
     
     /**
-     * 刷新所有账号的会话列表
+     * 刷新所有启用账号的会话列表
+     *
+     * 禁用账号不请求：5 秒一轮的自动刷新会一直去连一台已知连不上的服务器，
+     * 每轮都要等读超时（30s），既占带宽也让主线程被同步逻辑打满。
      */
     private void refreshAllAccountsSessions() {
-        List<Account> accounts = accountManager.getAccounts();
+        List<Account> accounts = accountManager.getEnabledAccounts();
         if (accounts.isEmpty()) {
             return;
         }

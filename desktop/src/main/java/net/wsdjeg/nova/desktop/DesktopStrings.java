@@ -288,6 +288,14 @@ final class DesktopStrings {
         EN.put("设为当前账号", "Set as current account");
         EN.put("编辑这个账号", "Edit this account");
         EN.put("删除这个账号", "Delete this account");
+        EN.put("启用", "Enable");
+        EN.put("启用 / 禁用该账号", "Enable / disable this account");
+        EN.put("已禁用", "Disabled");
+        EN.put("已启用账号：{0}", "Account enabled: {0}");
+        EN.put("已禁用账号：{0}", "Account disabled: {0}");
+        EN.put("至少需要保留一个启用的账号", "At least one account must stay enabled");
+        EN.put("请先启用该账号，再设为当前账号",
+                "Enable this account before setting it as current");
         EN.put("从未使用", "Never used");
         EN.put("刚刚使用", "Used just now");
         EN.put("{0} 分钟前", "{0} min ago");

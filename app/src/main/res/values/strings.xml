@@ -243,6 +243,12 @@
     <string name="account_current_badge">当前</string>
     <string name="set_default_account">设为当前账号</string>
     <string name="edit_account">编辑账号</string>
+    <string name="account_enabled">启用账号</string>
+    <string name="account_disabled_badge">已禁用</string>
+    <string name="account_enabled_toast">已启用账号：%s</string>
+    <string name="account_disabled_toast">已禁用账号：%s</string>
+    <string name="account_keep_one_enabled">至少需要保留一个启用的账号</string>
+    <string name="account_enable_first">请先启用该账号，再设为当前账号</string>
     <string name="just_used">刚刚使用</string>
     <string name="minutes_ago">%d分钟前</string>
     <string name="hours_ago">%d小时前</string>
