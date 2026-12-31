@@ -199,6 +199,23 @@ public class ChatActivity extends AppCompatActivity {
     private int currentSince = 0;
     private int processedServerMessageCount = 0;
     
+    // 「整份替换」型消息请求的序号。首屏 / 重载会并发发出多份（详情校验出
+    // message_count 变了之后会按新数字重拉一页），迟到的旧窗口不能再覆盖新窗口。
+    // 增量请求（fetchNewMessagesAndRestorePosition）不参与这个序号。
+    private int messagesRequestSeq = 0;
+    // 首屏并行：本次是否已经用本地缓存的 message_count 起过分页请求（-1 = 没起过）
+    private int initialPageUsedCount = -1;
+    // 首屏并行：并行发出的那一页是否已经成功落地（消息已经在屏幕上了）。
+    // 详情请求（GET /sessions/:id）失败时靠它决定要不要把「状态未知」记下来 ——
+    // 消息都已经显示出来了，再标成"状态未知"会让之后每一次 loadMessagesPage
+    // （菜单刷新 / 删除消息后的重载）把列表清成"加载失败"。
+    private boolean initialPageLoaded = false;
+    // 首屏并行：分页请求自己失败过。详情成功（refreshSessionStatus）会把
+    // initialLoadRetryPending 清掉，但并行首屏里「分页失败 + 详情成功」是常态
+    // 组合（两个请求各自独立），清掉就会让页面永久停在"加载失败"上，所以详情
+    // 要看着这个标记决定能不能清。
+    private boolean initialPageFailed = false;
+    
     // 首次加载完成标志：确保在首次加载完成前不显示"下拉加载更多"提示
     private boolean isInitialLoadComplete = false;
 
@@ -637,14 +654,11 @@ public class ChatActivity extends AppCompatActivity {
         voiceHelper.setSessionId(currentSessionId);
         voiceHelper.init();
         
-        messages.add(new Message(getString(R.string.loading_messages), false));
-        adapter.notifyDataSetChangedWithUpdate();
-        refreshSessionStatus(() -> loadMessagesPage());
-        startAutoRefresh();
-        
         // 首屏加载超时兜底：只用来兜住"回调永远不来"的情况，因此阈值必须**大于**
         // 对应 HTTP 调用的 readTimeout（会话状态 30s / 消息分页 60s），否则慢但正常的
-        // 请求会先弹出"加载超时"，再被随后的真实数据覆盖，两个提示自相矛盾
+        // 请求会先弹出"加载超时"，再被随后的真实数据覆盖，两个提示自相矛盾。
+        // 兜底必须先于 loadInitialPage() 装配好：并行首屏会在这一帧里就发出分页
+        // 请求，进入分页阶段时要把阈值放大到 60s 以上，handler 还没建就会跳过。
         initialLoadTimeoutHandler = new Handler(Looper.getMainLooper());
         initialLoadTimeoutRunnable = () -> {
             if (!isInitialLoadComplete && !messages.isEmpty()) {
@@ -667,7 +681,13 @@ public class ChatActivity extends AppCompatActivity {
                 }
             }
         };
+        // 默认按会话状态阶段（30s）兜底；loadMessagesPage 进入分页阶段会放大到 60s+
         scheduleInitialLoadTimeout(INITIAL_SESSION_TIMEOUT_MS);
+        
+        messages.add(new Message(getString(R.string.loading_messages), false));
+        adapter.notifyDataSetChangedWithUpdate();
+        loadInitialPage();
+        startAutoRefresh();
     }
 
     /**
@@ -2013,6 +2033,47 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
     
+    /**
+     * 首屏加载：GET /sessions/:id 与最后一页消息**并行**发出
+     *
+     * 旧路径是「先 GET /sessions/:id（readTimeout 30s）拿到 message_count，
+     * 回来之后才发 GET /messages（readTimeout 60s）」，两次往返严格串行 ——
+     * 弱网下这两段直接叠加，进页面先空屏等两轮 RTT。
+     *
+     * 会话列表的 Session 本来就带 message_count（intent 进来时已经写进
+     * totalMessageCount），所以先按它把最后一页拉起来，与详情请求并行；
+     * 详情回来只做校验：数量一致（绝大多数情况）就什么都不用再发，
+     * 不一致（切走期间消息又涨了）才按新数字重拉一页。
+     * 本地没有 message_count（新会话 / 旧版服务端）时退回原来的串行路径。
+     */
+    private void loadInitialPage() {
+        initialPageFailed = false;
+        initialPageLoaded = false;
+        initialPageUsedCount = -1;
+        
+        if (apiClient == null || currentSessionId == null) {
+            loadMessagesPage();
+            return;
+        }
+        
+        if (totalMessageCount > 0) {
+            // 先用本地缓存的数量起分页请求，不等详情
+            initialPageUsedCount = totalMessageCount;
+            loadMessagesPage();
+        }
+        
+        refreshSessionStatus(() -> {
+            if (initialPageUsedCount < 0) {
+                // 本地没有 message_count：只能等详情，按它拉最后一页
+                loadMessagesPage();
+            } else if (totalMessageCount != initialPageUsedCount) {
+                // 列表里的数量已过期（切走期间消息又涨了）：按新数字重拉一页。
+                // 上一次的窗口由 messagesRequestSeq 拦掉，不会覆盖新窗口。
+                loadMessagesPage();
+            }
+        });
+    }
+    
     private void loadMessagesPage() {
         if (apiClient == null || currentSessionId == null) {
             // 即使 apiClient 或 sessionId 为空，也要清除占位消息并标记加载完成
@@ -2065,10 +2126,24 @@ public class ChatActivity extends AppCompatActivity {
         
         final int since = Math.max(1, totalMessageCount - PAGE_SIZE + 1);
         currentSince = since;
+        // 整份替换型请求的序号：首屏并行之后，同一会话可能同时有两份替换请求在途
+        // （详情校验发现 message_count 变了会按新数字重拉一页）。只有最新的一份
+        // 允许落地，否则迟到的旧窗口会把新窗口覆盖成少几条的版本。
+        final int mySeq = ++messagesRequestSeq;
+        // 新的一次分页尝试：上一次的失败标记归零（详情请求靠它决定要不要清"待重试"）
+        initialPageFailed = false;
         apiClient.getNewMessages(currentSessionId, since, new ApiClient.MessagesCallback() {
             @Override
             public void onSuccess(List<ChatMessage> chatMessages) {
                 runOnUiThread(() -> {
+                    // 已被更新的替换请求抢了先：这份窗口已经过期，直接丢弃
+                    if (mySeq != messagesRequestSeq) {
+                        return;
+                    }
+                    // 分页成功：清掉上一次失败留下的"待重试"标记
+                    // （本次若失败，会在下面的 catch / onError 里重新置位）
+                    initialPageLoaded = true;
+                    initialLoadRetryPending = false;
                     try {
                         messages.clear();
                         messageFingerprints.clear();
@@ -2097,7 +2172,11 @@ public class ChatActivity extends AppCompatActivity {
                             messageFingerprints.add(getMessageFingerprint(msg));
                         }
                         
-                        processedServerMessageCount = totalMessageCount;
+                        // 用最后一条的 rawIndex 推算真实游标（被过滤掉的消息也算进去）。
+                        // 不能再写 totalMessageCount：它是详情接口回的值，并行首屏时
+                        // 可能比这一页对应的数量更新，会让增量刷新从错误的位置开始。
+                        processedServerMessageCount =
+                                since + chatMessages.get(chatMessages.size() - 1).rawIndex;
                         sessionManager.updateFirstMessageIndex(currentSessionId, currentSince);
                         adapter.notifyDataSetChangedWithUpdate();
                         
@@ -2112,6 +2191,7 @@ public class ChatActivity extends AppCompatActivity {
                         adapter.notifyDataSetChangedWithUpdate();
                         hideLoadMoreHint();
                         // 首屏这次没成功：交给自动刷新重试，别把页面钉死在错误提示上
+                        initialPageFailed = true;
                         initialLoadRetryPending = true;
                     } finally {
                         // 确保无论如何都标记初始加载完成
@@ -2123,6 +2203,11 @@ public class ChatActivity extends AppCompatActivity {
             @Override
             public void onError(String error) {
                 runOnUiThread(() -> {
+                    // 过期的失败请求：更新的那份已经（或正在）成功，不能在这里把
+                    // 列表清成"加载失败"
+                    if (mySeq != messagesRequestSeq) {
+                        return;
+                    }
                     try {
                         messages.clear();
                         messageFingerprints.clear();
@@ -2133,6 +2218,7 @@ public class ChatActivity extends AppCompatActivity {
                         adapter.notifyDataSetChangedWithUpdate();
                         hideLoadMoreHint();
                         // 同上：网络恢复后由自动刷新重跑首屏，不用用户退出重进
+                        initialPageFailed = true;
                         initialLoadRetryPending = true;
                     } catch (Exception e) {
                         Log.e(TAG, "loadMessagesPage onError error", e);
@@ -2774,7 +2860,13 @@ public class ChatActivity extends AppCompatActivity {
                         // 状态已拿到：「状态未知」的标记清掉，后续的 0 条才算真的没消息
                         sessionStatusFailed = false;
                         sessionStatusError = null;
-                        initialLoadRetryPending = false;
+                        // 首屏并行时分页与详情是两份独立请求：「分页失败 + 详情成功」
+                        // 是常态组合。这里无条件清掉重试标记会让页面永久停在
+                        // "加载失败"上（自动刷新看到标记为 false 就不再重跑首屏），
+                        // 所以分页自己失败过时要保留。
+                        if (!initialPageFailed) {
+                            initialLoadRetryPending = false;
+                        }
                         
                         if (isInProgress) {
                             setButtonStateSending();
@@ -2841,10 +2933,15 @@ public class ChatActivity extends AppCompatActivity {
             public void onError(String error) {
                 runOnUiThread(() -> {
                     Log.e(TAG, "refreshSessionStatus onError: " + error);
-                    // 「状态未知」不能当成「会话 0 条」：记下失败原因，由
-                    // loadMessagesPage 决定提示"加载失败"而不是"暂无消息"
-                    sessionStatusFailed = true;
-                    sessionStatusError = error;
+                    // 首屏并行时这一页可能已经成功落地（消息就在屏幕上）：
+                    // 这时不能再记「状态未知」，否则之后每一次 loadMessagesPage
+                    // （菜单刷新 / 删除消息后的重载）都会把列表清成"加载失败"。
+                    if (!initialPageLoaded) {
+                        // 「状态未知」不能当成「会话 0 条」：记下失败原因，由
+                        // loadMessagesPage 决定提示"加载失败"而不是"暂无消息"
+                        sessionStatusFailed = true;
+                        sessionStatusError = error;
+                    }
                     // 确保 onComplete 一定会被调用
                     if (onComplete != null) {
                         onComplete.run();
