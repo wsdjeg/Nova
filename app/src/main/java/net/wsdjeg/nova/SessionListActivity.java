@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.HashSet;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 会话列表界面
@@ -54,6 +53,15 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
     private Handler refreshHandler;
     private Runnable refreshRunnable;
     private boolean isFirstRefreshDone = false;
+    
+    // 刷新在途标记（按账号）：同一个账号上一轮请求还没回来就不再发下一轮。
+    // 服务器慢（读超时 30s）时 5 秒一次的自动刷新会把请求层层堆积，回调几乎同时
+    // 返回，主线程被同步逻辑连续打满 —— 点击会话的触摸事件只能排队，表现出来的
+    // 就是「点了没反应」。回调线程和 UI 线程都会碰这两个集合，用同步包装。
+    private final Set<String> sessionsRefreshing =
+            Collections.synchronizedSet(new HashSet<String>());
+    private final Set<String> providerRefreshing =
+            Collections.synchronizedSet(new HashSet<String>());
     
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,9 +91,10 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
         super.onResume();
         loadSessions();
         
-        // 刷新所有账号的会话
+        // 回到前台立刻同步一轮（startAutoRefresh 会马上 post 一次 refreshRunnable）。
+        // 这里不再额外调 refreshAllAccountsSessions()：上一次是「onResume 直接跑一轮
+        // + startAutoRefresh 又跑一轮」，等于每次回到列表就并发两轮同样的请求。
         if (accountManager.hasAccounts()) {
-            refreshAllAccountsSessions();
             startAutoRefresh();
         }
     }
@@ -517,11 +526,17 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
         if (baseUrl == null || baseUrl.isEmpty() || apiKey == null || apiKey.isEmpty()) {
             return;
         }
+        // 在途保护：TTL 只在成功保存后才刷新时间戳，请求慢的时候 5 秒一轮的
+        // 自动刷新会对同一个账号反复发 /providers
+        if (!providerRefreshing.add(accountId)) {
+            return;
+        }
         
         ApiClient accountApiClient = new ApiClient(baseUrl, apiKey);
         accountApiClient.getProviders(new ApiClient.ProvidersCallback() {
             @Override
             public void onSuccess(List<Provider> providers) {
+                providerRefreshing.remove(accountId);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
@@ -535,6 +550,7 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
             @Override
             public void onError(String error) {
                 // 静默降级：没有展示名时第二行回落到模块名
+                providerRefreshing.remove(accountId);
             }
         });
     }
@@ -558,9 +574,17 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
         ApiClient accountApiClient = new ApiClient(baseUrl, apiKey);
         String accountId = account.getId();
         
+        // 在途保护：同一账号上一轮请求没回来就不再发下一轮。服务器慢（读超时 30s）
+        // 时 5 秒一轮的自动刷新会把请求层层堆积，回调几乎同时返回，主线程被
+        // 同步逻辑连续打满，点击会话的触摸事件只能排队 -> 表现为「点了没反应」。
+        if (!sessionsRefreshing.add(accountId)) {
+            return;
+        }
+        
         accountApiClient.getSessions(accountId, new ApiClient.SessionsCallback() {
             @Override
             public void onSuccess(List<Session> serverSessions) {
+                sessionsRefreshing.remove(accountId);
                 runOnUiThread(() -> {
                     // 批量同步：读一次 → 内存里改 N 条 → 写一次。
                     // 旧写法对每个会话各调一次 getSession + addOrUpdateSession，
@@ -587,6 +611,7 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
             
             @Override
             public void onError(String error) {
+                sessionsRefreshing.remove(accountId);
                 runOnUiThread(() -> {
                     // 连接失败或服务器不可用时，清除该账号本地缓存的无效会话
                     // （保留草稿；服务器恢复后会话会随刷新自动重新同步）
