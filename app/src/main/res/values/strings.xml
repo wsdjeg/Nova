@@ -399,6 +399,8 @@
 
     <!-- Server log viewer -->
     <string name="server_log_stats_format">共 %1$d 条</string>
+    <string name="server_log_stats_with_total">已加载 %1$d 条 / 服务端共 %2$d 行</string>
+    <string name="server_log_top_reached">已经到顶了</string>
     <string name="server_log_account">服务端账号</string>
     <string name="server_log_empty">暂无日志</string>
     <string name="server_log_auto_refresh">自动刷新</string>

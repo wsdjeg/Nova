@@ -22,13 +22,14 @@ import java.util.regex.Pattern;
  *
  * - 解析行内级别字段并着色（Error 红 / Warn 橙 / Info 绿 / Debug 蓝）
  * - 点击条目弹出详情（由 Activity 处理）
- * - 支持两种写入方式:
- *   setData()    全量替换（首次拉取 / 游标 reset / 旧版服务端）
- *   appendData() 增量追加（游标轮询，只 notifyItemRangeInserted）
+ * - 支持三种写入方式:
+ *   setData()     全量替换（首次拉取 / 游标 reset / 旧版服务端）
+ *   appendData()  增量追加（after 游标轮询，新行加在尾部）
+ *   prependData() 反向翻页（before 游标，旧行加在头部）
  *
- * 列表有上限 {@link #MAX_ITEMS}：超出后从头部裁掉最旧的行。增量轮询
- * 使条目只会增加，若不设上限，长时间停留在该页面会让列表无限膨胀、
- * 每条新增都要重排一次全部条目。
+ * 列表有上限 {@link #MAX_ITEMS}：无论从哪一头加，超出后都只保留一个
+ * 2000 行的窗口，并且**从另一头裁**（append 裁头部、prepend 裁尾部），
+ * 否则刚翻出来的内容会立刻被裁掉。
  */
 public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.ViewHolder> {
 
@@ -36,7 +37,7 @@ public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.View
         void onLogClick(String line);
     }
 
-    /** 列表最多保留的行数，超出后裁掉最旧的行 */
+    /** 列表最多保留的行数，超出后裁掉离视口最远的那头 */
     public static final int MAX_ITEMS = 2000;
 
     private static final int COLOR_DEBUG = Color.parseColor("#64B5F6");
@@ -95,13 +96,15 @@ public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.View
         if (data != null) {
             items.addAll(data);
         }
-        trimToLimit();
+        // 全量替换拿到的是服务端的**最新**一段（首屏 tail=100 / reset 后的新积压），
+        // 超限时要保住末尾这些行，从头部裁
+        trimFromHead();
         notifyDataSetChanged();
         return true;
     }
 
     /**
-     * 增量追加（游标轮询的新行）
+     * 增量追加（after 游标轮询的新行，加在尾部）
      *
      * 只通知新增区间，避免每次轮询都整表重排（原来每 3 秒一次
      * notifyDataSetChanged 会把可见行全部重新绑定一遍）。
@@ -118,11 +121,35 @@ public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.View
 
         if (items.size() > MAX_ITEMS) {
             // 触到上限：裁掉最旧的行，所有位置都变了，只能整表刷新
-            trimToLimit();
+            trimFromHead();
             notifyDataSetChanged();
             return true;
         }
         notifyItemRangeInserted(start, added);
+        return true;
+    }
+
+    /**
+     * 反向翻页：把更早的行插到列表头部（before 游标）
+     *
+     * 触到上限时从**尾部**裁（append 是从头部裁）：向上翻页时头部刚插进来的
+     * 正是用户正在看的内容，从头部裁等于什么都没翻到。
+     *
+     * @return 是否有内容插入
+     */
+    public boolean prependData(List<String> data) {
+        if (data == null || data.isEmpty()) {
+            return false;
+        }
+        int added = data.size();
+        items.addAll(0, data);
+
+        if (items.size() > MAX_ITEMS) {
+            trimFromTail();
+            notifyDataSetChanged();
+            return true;
+        }
+        notifyItemRangeInserted(0, added);
         return true;
     }
 
@@ -138,11 +165,19 @@ public class ServerLogAdapter extends RecyclerView.Adapter<ServerLogAdapter.View
         return sb.toString();
     }
 
-    /** 超出上限时从头部裁掉最旧的行 */
-    private void trimToLimit() {
+    /** 超出上限时从头裁掉最旧的行 */
+    private void trimFromHead() {
         int overflow = items.size() - MAX_ITEMS;
         if (overflow > 0) {
             items.subList(0, overflow).clear();
+        }
+    }
+
+    /** 超出上限时从尾裁掉最新的行（正向轮询的相反方向） */
+    private void trimFromTail() {
+        int overflow = items.size() - MAX_ITEMS;
+        if (overflow > 0) {
+            items.subList(items.size() - overflow, items.size()).clear();
         }
     }
 

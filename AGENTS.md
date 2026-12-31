@@ -873,22 +873,27 @@ Rules to keep when touching this code path:
 - A failed `GET /providers` must degrade silently to the module name; the display-name
   cache never blocks, retries, or shows an error.
 
-### Server Log Incremental Polling (`GET /logs?after=N`)
+### Server Log Incremental Polling (`GET /logs?after=N`) & Backward Paging (`before=N`)
 
-`GET /logs` is a cursor API: `after` is a **line number** in the raw runtime log
-buffer, and every answer reports `total` / `next` (both the raw buffer size)
-plus `reset` when the cursor was invalidated.
+`GET /logs` is a cursor API: `after` / `before` are both **line numbers** in the
+raw runtime log buffer, and every answer reports `total` / `next` (both the raw
+buffer size), `prev` (where the next older page starts) plus `reset` when the
+cursor was invalidated.
 
 ```
 GET /logs?after=120&level=warn
-  -> { "logs": [...], "count": n, "total": 137, "next": 137 }
+  -> { "logs": [...], "count": n, "total": 137, "next": 137, "prev": 21 }
      filters narrow the returned lines, never the cursor
+GET /logs?before=1101&tail=100          <- scroll up: the last 100 lines before
+  -> { "logs": [...], "total": 1200, "prev": 1001 }   prev == 0 -> top reached
 DELETE /logs -> cursor invalid -> next answer carries "reset": true
 ```
 
-`ServerApi#getLogs(level, name, tail, after, callback)` answers a `LogsPage`
-(`logs` / `count` / `total` / `next` / `reset` / `cursorSupported`).
-`ServerLogActivity` keeps the cursor and lets `applyPage(LogsPage)` merge:
+`ServerApi#getLogs(level, name, tail, after, before, callback)` answers a
+`LogsPage`
+(`logs` / `count` / `total` / `next` / `prev` / `reset` / `cursorSupported`).
+`ServerLogActivity` keeps the cursors and lets `applyPage(LogsPage)` merge the
+**forward** direction:
 
 | Situation | Behaviour |
 |---|---|
@@ -929,6 +934,64 @@ Rules to keep when touching this code path:
   so a `tail=100` first screen aligns the cursor to the very end and the next
   poll (no `tail`) picks up from there with nothing lost. This is why the tail
   value never needs to be stored or echoed back.
+
+#### Backward paging (scrolling up, `before=N`)
+
+`prev` is the cursor for the opposite direction: the raw line number the answer
+starts at. It is **independent of `after`** - the same endpoint serves both, and
+`prev` is only meaningful for a `tail`-limited window.
+
+```
+first load       GET /logs?tail=100        -> prev = total - 100 + 1 (0 if the answer reaches line 1)
+scroll up        GET /logs?before=<prev>&tail=100 -> new logs are PREPENDED, prev = new cursor
+prev == 0        top reached: stop requesting
+reset: true      buffer cleared / truncated -> drop local list, restart from this answer
+```
+
+| Situation | Behaviour |
+|---|---|
+| `reset: true` | server log was cleared / truncated: clear the shown lines, start over from this answer, rebase **both** cursors |
+| `prev == 0` | top reached (also when `logs` is empty): show "top of log" and **stop** requesting |
+| `prev > 0` | continue with `prev` as the next `before` |
+| `count < 100` with `prev > 0` | normal: `level` / `name` filtered the middle out, keep paging |
+
+Rules to keep when touching this code path:
+
+- **`prev == 0` is the only stop condition.** `logs` empty + `prev == 0` is
+  "no hit in this window and nothing older" - treating it as "retry" is exactly
+  the infinite-request loop. `prev` decreases monotonically, so the loop
+  terminates.
+- **Never use `after` for scrolling up.** `after` is the forward (newer) cursor
+  and goes with `next`; a scroll-up request sends `before=<prev>&tail=<page>`
+  with no `after` at all.
+- **`prevCursor` must not be overwritten by a forward poll.** A delta answer's
+  `prev` is the start of *its* new window, unrelated to the older head we have
+  already loaded - writing it back moves the scroll-up cursor to a wrong row.
+  Only the full-replace paths (`logCursor < 0` / `reset` / old server) reseed it.
+- Prepending must keep the visible row in place: capture the first visible item
+  index + its top offset before, then scroll to `anchor + inserted` afterwards
+  (`scrollToPositionWithOffset` on Android, `scrollTo` on desktop). Skipping
+  this makes the list jump to the newly inserted rows.
+- `MAX_ITEMS` trimming depends on the direction: `appendData` trims from the
+  **head**, `prependData` trims from the **tail**, and a full replace (`setData`
+  / `replaceAll`, which receives the newest window) trims from the head too.
+  Trimming from the head after a prepend throws away exactly the page the user
+  just scrolled to.
+- Android triggers a page when `findFirstVisibleItemPosition() == 0` (a `-1`
+  means "not laid out yet", do not fire); desktop listens on the ListView's
+  vertical `ScrollBar` (`lookupAll(".scroll-bar")`, looked up lazily because the
+  skin is installed on first layout) and fires when its value drops to 0. Both
+  throttle with `MIN_LOAD_OLDER_MS` (300 ms) - scroll events arrive every frame.
+- The scroll-up request must **not** be blocked while a forward poll is in
+  flight: the two directions are independent requests (append at the tail vs.
+  prepend at the head), and blocking on `loading` just drops the trigger that
+  happened to land on a 3 s poll.
+- If the answer still leaves the list unable to scroll (fewer lines than one
+  screen, or a page mostly filtered away), schedule another page after a short
+  delay (`~200 ms`, past the throttle window) - the user cannot scroll to
+  trigger it.
+- Both clients show `serverTotal` (`total`) in the stats line next to the number
+  of loaded lines: `total` is the whole buffer, not the returned window.
 
 ### Image Attachments (`images` on `POST /`)
 

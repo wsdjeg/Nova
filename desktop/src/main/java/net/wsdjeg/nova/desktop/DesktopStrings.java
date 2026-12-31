@@ -245,6 +245,8 @@ final class DesktopStrings {
         EN.put("清空日志", "Clear logs");
         EN.put("加载中…", "Loading…");
         EN.put("共 {0} 行", "{0} lines");
+        EN.put("已加载 {0} 行 / 服务端共 {1} 行", "{0} loaded / {1} lines on server");
+        EN.put("已到最顶部", "Reached the top of the log");
         EN.put("读取日志失败：{0}", "Failed to read logs: {0}");
         EN.put("清空服务端日志", "Clear server logs");
         EN.put("清空服务端的运行时日志缓冲区？",

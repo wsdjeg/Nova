@@ -20,7 +20,7 @@ import org.json.JSONObject;
 /**
  * 服务器相关 API
  * 包含:
- * - GET /logs 服务端运行时日志查询（支持 after 增量游标）
+ * - GET /logs 服务端运行时日志查询（after 正向增量游标 + before 反向翻页游标）
  * - DELETE /logs 清空日志
  * - GET /sessions 连接测试
  * - GET /session?id=:id 会话预览（HTML）
@@ -37,16 +37,25 @@ public class ServerApi {
     /**
      * 获取服务端运行时日志
      * API 端点: GET /logs
-     * 响应格式: { "logs": [...], "count": 2, "total": 120, "next": 120 }
-     *           after 越界时额外带 "reset": true
+     * 响应格式: { "logs": [...], "count": 2, "total": 120, "next": 120,
+     *             "prev": 21 }
+     *           游标落到被清空/截断的缓冲区之外时额外带 "reset": true
+     *
+     * 两个游标是互不相关的两个方向：
+     * - `after` 正向增量轮询：只返回第 N 行**之后**的行（next 恒等于 total）；
+     * - `before` 反向翻页：只保留第 N 行**之前**的行，配合 tail 就是
+     *   「再往前取一页」，下一次用响应里的 prev 作为 before。
+     * 两者都按 raw 行号计数，所以日志在翻页期间继续增长也不会漏行或重复。
      *
      * @param level    级别过滤: "error" / "warn" / "info" / "debug"（保留 >= 该级别），null 表示不过滤
      * @param name     logger 名称子串过滤（如 "chat.nvim"），null 表示不过滤
      * @param tail     仅返回最后 N 行，<= 0 表示返回全部
-     * @param after    行号游标：只返回第 N 行之后的行；< 0 表示不带该参数（全量）
+     * @param after    正向游标：只返回第 N 行之后的行；< 0 表示不带该参数
+     * @param before   反向游标：只保留第 N 行之前的行；<= 0 表示不带该参数
      * @param callback 回调
      */
-    public void getLogs(String level, String name, int tail, int after, LogsCallback callback) {
+    public void getLogs(String level, String name, int tail, int after, int before,
+                        LogsCallback callback) {
         String baseUrl = config.getBaseUrl();
         String apiKey = config.getApiKey();
 
@@ -63,6 +72,12 @@ public class ServerApi {
                 StringBuilder query = new StringBuilder();
                 if (after >= 0) {
                     query.append("after=").append(after);
+                }
+                if (before > 0) {
+                    if (query.length() > 0) {
+                        query.append("&");
+                    }
+                    query.append("before=").append(before);
                 }
                 if (level != null && !level.isEmpty()) {
                     if (query.length() > 0) {
@@ -121,10 +136,13 @@ public class ServerApi {
                     boolean cursorSupported = json.has("next");
                     int total = json.optInt("total", logs.size());
                     int next = json.optInt("next", -1);
+                    // prev 是反向游标（本次第一行在原始缓冲区里的行号）；
+                    // 旧版服务端没有这个字段 -> 保持 -1（没有向上翻页能力）
+                    int prev = json.optInt("prev", -1);
                     boolean reset = json.optBoolean("reset", false);
 
                     final LogsPage page = new LogsPage(
-                            logs, count, total, next, reset, cursorSupported);
+                            logs, count, total, next, prev, reset, cursorSupported);
 
                     Platforms.get().post(() ->
                         callback.onSuccess(page));
@@ -155,10 +173,17 @@ public class ServerApi {
     }
 
     /**
+     * 获取服务端运行时日志（增量游标模式，不带反向游标）
+     */
+    public void getLogs(String level, String name, int tail, int after, LogsCallback callback) {
+        getLogs(level, name, tail, after, 0, callback);
+    }
+
+    /**
      * 全量获取服务端运行时日志（不带游标）
      */
     public void getLogs(String level, String name, int tail, LogsCallback callback) {
-        getLogs(level, name, tail, -1, callback);
+        getLogs(level, name, tail, -1, 0, callback);
     }
 
     /**

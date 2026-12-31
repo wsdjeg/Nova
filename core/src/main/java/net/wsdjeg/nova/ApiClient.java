@@ -711,6 +711,21 @@ public class ApiClient {
         serverApi.getLogs(level, name, tail, after, callback);
     }
 
+    /**
+     * 获取运行时日志（按行号区间 + 反向游标）
+     * API 端点: GET /logs
+     *
+     * 向上翻页用 before（反向游标）+ tail（页大小），下一轮把响应里的 prev
+     * 当 before 传回来；prev == 0 表示已经到顶。
+     *
+     * @param after  正向游标：只返回第 N 行之后的行；< 0 表示不带该参数
+     * @param before 反向游标：只保留第 N 行之前的行；<= 0 表示不带该参数
+     */
+    public void getLogs(String level, String name, int tail, int after, int before,
+                        LogsCallback callback) {
+        serverApi.getLogs(level, name, tail, after, before, callback);
+    }
+
     /** 获取运行时日志（全量，不带游标） */
     public void getLogs(String level, String name, int tail, LogsCallback callback) {
         serverApi.getLogs(level, name, tail, callback);
