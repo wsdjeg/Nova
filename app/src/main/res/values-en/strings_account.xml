@@ -2,5 +2,7 @@
 <resources>
     <!-- Account edit page (card layout, same style as the settings pages) -->
     <string name="account_info_section">Account Info</string>
+    <!-- Delete account confirmation (list page trash / edit page) - names the account and states it is irreversible -->
+    <string name="delete_account_confirm_message">Delete account \"%1$s\"?\n\nThe local sessions of this account will also be deleted. This action cannot be undone.</string>
 </resources>
 

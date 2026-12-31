@@ -262,7 +262,6 @@
     <string name="connection_success">连接成功: %s</string>
     <string name="connection_failed">连接失败: %s</string>
     <string name="delete_account_title">删除账号</string>
-    <string name="delete_account_confirm">确定要删除此账号吗？</string>
     <string name="account_deleted">账号已删除</string>
     <string name="no_accounts_to_export">没有账号可导出</string>
     <string name="export_failed_no_data">导出失败: 无法生成数据</string>

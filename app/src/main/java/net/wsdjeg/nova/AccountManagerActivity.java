@@ -10,6 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -29,7 +30,7 @@ import net.wsdjeg.nova.api.ServerApi;
  *   启用开关 → 启用 / 禁用该账号（禁用只影响会话聚合与后台刷新，不删数据）
  *   星标 → 设为当前账号（已是当前账号时实心并禁用；账号禁用时同样禁用）
  *   铅笔 → 编辑账号
- *   垃圾桶 → 删除账号
+ *   垃圾桶 → 删除账号（须确认，见 confirmDeleteAccount）
  *
  * 连接状态：进入页面 / 账号列表变化时对每个**启用**账号探测一次
  * （ServerApi#testConnection，GET /sessions），结果写到适配器的徽标上。
@@ -358,11 +359,38 @@ public class AccountManagerActivity extends AppCompatActivity implements Account
         startActivityForResult(intent, REQUEST_EDIT_ACCOUNT);
     }
 
+    /**
+     * 垃圾桶按钮：删除账号前必须确认
+     *
+     * 删除账号不可撤销，而且会连带清掉该账号的本地会话（AccountStore ->
+     * onAccountDeleted -> SessionHook），因此这里不能直接删：先弹确认框，
+     * 文案里点名账号并说明本地会话一起删除（delete_account_confirm_message）。
+     * 与编辑页的 showDeleteConfirmDialog、桌面 AccountManagerPane#delete 一致。
+     */
     @Override
     public void onDeleteClick(Account account) {
-        // 删除账号
-        accountManager.deleteAccount(account.getId());
+        if (account == null) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(getString(R.string.delete_account_title))
+            .setMessage(getString(R.string.delete_account_confirm_message, account.getDisplayName()))
+            .setPositiveButton(getString(R.string.delete), (dialog, which) -> deleteAccount(account))
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show();
+    }
+
+    /**
+     * 真正执行删除（确认之后才会走到这里）
+     */
+    private void deleteAccount(Account account) {
+        String accountId = account.getId();
+        accountManager.deleteAccount(accountId);
+        // 连接状态是页面级的临时状态：账号没了就把它的探测结果一起丢掉，
+        // 否则重新导入同 id 的账号会继承上一轮的「连接异常」徽标
+        adapter.clearConnectionStatus(accountId);
         loadAccounts();
+        Toast.makeText(this, getString(R.string.account_deleted), Toast.LENGTH_SHORT).show();
     }
 }
 

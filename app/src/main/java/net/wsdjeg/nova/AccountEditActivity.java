@@ -308,10 +308,18 @@ public class AccountEditActivity extends AppCompatActivity {
         });
     }
     
+    /**
+     * 删除确认
+     *
+     * 删除不可撤销，且会连带清掉该账号的本地会话（AccountStore ->
+     * onAccountDeleted -> SessionHook），所以文案里点名账号并说明这一点
+     * （delete_account_confirm_message）。与账号列表页的 onDeleteClick、
+     * 桌面 AccountManagerPane#delete 用的是同一句文案。
+     */
     private void showDeleteConfirmDialog() {
         new AlertDialog.Builder(this)
             .setTitle(getString(R.string.delete_account_title))
-            .setMessage(getString(R.string.delete_account_confirm))
+            .setMessage(getString(R.string.delete_account_confirm_message, resolveDeleteTargetName()))
             .setPositiveButton(getString(R.string.delete), (dialog, which) -> {
                 accountManager.removeAccount(accountId);
                 Toast.makeText(this, getString(R.string.account_deleted), Toast.LENGTH_SHORT).show();
@@ -320,6 +328,26 @@ public class AccountEditActivity extends AppCompatActivity {
             })
             .setNegativeButton(getString(R.string.cancel), null)
             .show();
+    }
+
+    /**
+     * 确认框里点名的账号名
+     *
+     * 优先用已保存的账号（含 host:port 兜底），账号已被删或没有 account_id 时
+     * 退回输入框里的名字，再不行退回 host，避免对话框里出现空的书名号。
+     */
+    private String resolveDeleteTargetName() {
+        if (!TextUtils.isEmpty(accountId)) {
+            Account account = accountManager.getAccountById(accountId);
+            if (account != null) {
+                return account.getDisplayName();
+            }
+        }
+        String name = etName != null ? etName.getText().toString().trim() : "";
+        if (!name.isEmpty()) {
+            return name;
+        }
+        return etHost != null ? etHost.getText().toString().trim() : "";
     }
     
     @Override
