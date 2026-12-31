@@ -121,6 +121,16 @@ public class ChatActivity extends AppCompatActivity {
     
     // 加载更多防抖：最小触发间隔
     private static final long MIN_LOAD_INTERVAL_MS = 300;
+
+    // 首屏加载超时兜底（会话状态阶段）：必须大于 SessionApi#getSession 的
+    // readTimeout(30s)，否则慢但正常的请求会先弹出"加载超时"再被数据清掉
+    private static final long INITIAL_SESSION_TIMEOUT_MS = 35000L;
+    // 首屏加载超时兜底（消息分页阶段）：必须大于 MessageApi#getMessagesWithOptions
+    // 的 readTimeout(60s)
+    private static final long INITIAL_PAGE_TIMEOUT_MS = 65000L;
+    // 首屏重试的整轮兜底：一轮重试串行跑 getSession(30s) + 消息分页(60s)，
+    // 阈值必须大于两者之和，否则正常但慢的重试会被误判为挂起
+    private static final long INITIAL_RETRY_TIMEOUT_MS = 95000L;
     
     // 键盘防抖：最小触发间隔
     private static final long MIN_KEYBOARD_SCROLL_INTERVAL_MS = 50;
@@ -191,6 +201,18 @@ public class ChatActivity extends AppCompatActivity {
     
     // 首次加载完成标志：确保在首次加载完成前不显示"下拉加载更多"提示
     private boolean isInitialLoadComplete = false;
+
+    // 会话状态（GET /sessions/:id）拉取失败：「状态未知」必须与「会话确实 0 条」区分开，
+    // 否则一次网络错误会被伪装成「暂无消息」，用户以为会话是空的。
+    private boolean sessionStatusFailed = false;
+    private String sessionStatusError = null;
+    // 首屏停在"加载失败"提示上，等待自动刷新按正常节奏重试首屏加载
+    private boolean initialLoadRetryPending = false;
+    // 首屏重试请求在途：自动刷新每 3 秒一次，没有这个标记会并发堆起多条重复请求
+    private boolean initialRetryInFlight = false;
+    // 重试请求自己的超时兜底（重试期间 isInitialLoadComplete 已为 true，
+    // 首屏那条 timeoutRunnable 的占位消息分支不会再生效，需要单独兜）
+    private Runnable initialRetryTimeoutRunnable;
 
     // 图片上传辅助
     private ChatUploadHelper uploadHelper;
@@ -355,10 +377,12 @@ public class ChatActivity extends AppCompatActivity {
         Account sessionAccount = null;
         
         Log.d(TAG, "Initializing with sessionId: " + currentSessionId);
-        if (intentInProgress) {
-            isInProgress = true;
-            Log.d(TAG, "Using intent in_progress: true");
-        } else if (session != null) {
+        // intent 里的 in_progress 只能覆盖"正在生成"这一个标志，不能把 session 的
+        // 消息计数与账号解析一起跳过：SessionListActivity 打开正在生成的会话时必带
+        // 这个 extra，旧的 if / else if 结构让 totalMessageCount 恒为 0
+        //（首屏永远停在"暂无消息"），sessionAccount 也退化成 getActiveAccount()
+        // —— 多账号时请求打到另一台服务器上，GET /sessions/:id 直接 404。
+        if (session != null) {
             Log.d(TAG, "Session: accountId=" + session.getAccountId());
             totalMessageCount = session.getMessageCount();
             currentSince = 0;
@@ -368,6 +392,12 @@ public class ChatActivity extends AppCompatActivity {
             if (session.getAccountId() != null && !session.getAccountId().isEmpty()) {
                 sessionAccount = accountManager.getAccountById(session.getAccountId());
             }
+        }
+        
+        // intent 比本地缓存更新（列表刚刷新过），它说正在生成就以它为准
+        if (intentInProgress) {
+            isInProgress = true;
+            Log.d(TAG, "Using intent in_progress: true");
         }
         
         if (sessionAccount == null) {
@@ -612,7 +642,9 @@ public class ChatActivity extends AppCompatActivity {
         refreshSessionStatus(() -> loadMessagesPage());
         startAutoRefresh();
         
-        // 初始加载超时保护：20秒后如果仍未完成，清除占位消息并显示错误
+        // 首屏加载超时兜底：只用来兜住"回调永远不来"的情况，因此阈值必须**大于**
+        // 对应 HTTP 调用的 readTimeout（会话状态 30s / 消息分页 60s），否则慢但正常的
+        // 请求会先弹出"加载超时"，再被随后的真实数据覆盖，两个提示自相矛盾
         initialLoadTimeoutHandler = new Handler(Looper.getMainLooper());
         initialLoadTimeoutRunnable = () -> {
             if (!isInitialLoadComplete && !messages.isEmpty()) {
@@ -629,10 +661,26 @@ public class ChatActivity extends AppCompatActivity {
                     adapter.notifyDataSetChangedWithUpdate();
                     hideLoadMoreHint();
                     isInitialLoadComplete = true;
+                    // 超时只是一次失败：网络恢复后要能被自动刷新重跑首屏，
+                    // 否则页面会永久停在"加载超时"这条提示上
+                    initialLoadRetryPending = true;
                 }
             }
         };
-        initialLoadTimeoutHandler.postDelayed(initialLoadTimeoutRunnable, 20000);
+        scheduleInitialLoadTimeout(INITIAL_SESSION_TIMEOUT_MS);
+    }
+
+    /**
+     * 重排首屏加载超时兜底
+     *
+     * 首屏分两段请求：先 GET /sessions/:id 拿消息计数（readTimeout 30s），
+     * 再 GET /messages 拉最后一页（readTimeout 60s）。两段各有各的阈值，
+     * 且都必须大于对应的 readTimeout，所以阶段切换时要重排一次。
+     */
+    private void scheduleInitialLoadTimeout(long delayMs) {
+        if (initialLoadTimeoutHandler == null || initialLoadTimeoutRunnable == null) return;
+        initialLoadTimeoutHandler.removeCallbacks(initialLoadTimeoutRunnable);
+        initialLoadTimeoutHandler.postDelayed(initialLoadTimeoutRunnable, delayMs);
     }
     
     /**
@@ -1591,8 +1639,64 @@ public class ChatActivity extends AppCompatActivity {
     }
     
     private void refreshMessages() {
-        if (apiClient == null || currentSessionId == null || isLoadingOlder || !isInitialLoadComplete) return;
+        if (apiClient == null || currentSessionId == null || isLoadingOlder) return;
+        // 重试在途：本轮的 loadMessagesPage 会 messages.clear() 重建列表，
+        // 此时再插一脚增量刷新会把它刚拉回来的消息清掉
+        if (initialRetryInFlight) return;
+        // 首屏没拿到数据（会话状态 404 / 网络错误 / 超时兜底兜住）时，这里接着按
+        // 自动刷新的节奏重试首屏；否则页面会永久停在"加载失败"/"加载超时"，
+        // 用户只能退出重进。
+        if (initialLoadRetryPending) {
+            retryInitialLoad();
+            return;
+        }
+        if (!isInitialLoadComplete) return;
         refreshSessionStatusForIncrementalRefresh();
+    }
+
+    /**
+     * 重试首屏加载（会话状态 -> 最新一页消息）
+     *
+     * 静默重试：不清屏、不插占位消息、不把 isInitialLoadComplete 撤回 false。
+     * 自动刷新每 3 秒就会走一次这里，任何一次清屏 / 换文案都会让页面在
+     * "加载失败" 与 "正在加载消息..." 之间来回闪；而 isInitialLoadComplete=false 更糟——
+     * refreshRunnable 见 !isInitialLoadComplete 直接跳过，重试一次之后永远不再触发。
+     * 结果由 loadMessagesPage 自己替换：成功就换成消息，失败则重设
+     * initialLoadRetryPending 等下一轮。
+     */
+    private void retryInitialLoad() {
+        // 自动刷新每 3 秒一轮，重试本身可能要等 30s/60s 才回来：
+        // 没有这个在途标记，每一轮都会再堆一条请求，网络挂住时会越积越多
+        if (initialRetryInFlight) return;
+        initialLoadRetryPending = false;
+        sessionStatusFailed = false;
+        sessionStatusError = null;
+        initialRetryInFlight = true;
+        Log.d(TAG, "Retrying initial load after previous failure/timeout");
+        // 重试期间 isInitialLoadComplete 已是 true，首屏那条 timeoutRunnable 的
+        // 占位消息分支不会再生效（列表里已没有占位消息），所以重试要自带兜底，
+        // 否则请求挂住时会永远停在"加载失败"且再也不重试
+        if (initialLoadTimeoutHandler == null) {
+            initialLoadTimeoutHandler = new Handler(Looper.getMainLooper());
+        }
+        if (initialRetryTimeoutRunnable == null) {
+            initialRetryTimeoutRunnable = () -> {
+                if (!initialRetryInFlight) return;
+                Log.e(TAG, "Initial load retry timed out");
+                initialRetryInFlight = false;
+                // 交回给自动刷新：下一轮 refreshMessages 会再重试
+                initialLoadRetryPending = true;
+            };
+        }
+        initialLoadTimeoutHandler.removeCallbacks(initialRetryTimeoutRunnable);
+        initialLoadTimeoutHandler.postDelayed(initialRetryTimeoutRunnable, INITIAL_RETRY_TIMEOUT_MS);
+        refreshSessionStatus(() -> {
+            if (initialRetryTimeoutRunnable != null) {
+                initialLoadTimeoutHandler.removeCallbacks(initialRetryTimeoutRunnable);
+            }
+            initialRetryInFlight = false;
+            loadMessagesPage();
+        });
     }
     
     private void refreshSessionStatusForIncrementalRefresh() {
@@ -1923,6 +2027,25 @@ public class ChatActivity extends AppCompatActivity {
             return;
         }
         
+        // GET /sessions/:id 失败 -> 「状态未知」，不是「会话是空的」。
+        // 这一步不区分的话，一次网络错误会被显示成"暂无消息"，用户以为会话被清空了。
+        if (sessionStatusFailed) {
+            messages.clear();
+            messageFingerprints.clear();
+            pendingMessages.clear();
+            messagesInPool.clear();
+            addSystemMessage(getString(R.string.load_failed,
+                    sessionStatusError == null ? "" : sessionStatusError));
+            processedServerMessageCount = 0;
+            currentSince = 0;
+            adapter.notifyDataSetChangedWithUpdate();
+            hideLoadMoreHint();
+            isInitialLoadComplete = true;
+            // 交给自动刷新重试首屏：网络恢复后不需要用户手动重进页面
+            initialLoadRetryPending = true;
+            return;
+        }
+        
         if (totalMessageCount <= 0) {
             messages.clear();
             messageFingerprints.clear();
@@ -1936,6 +2059,9 @@ public class ChatActivity extends AppCompatActivity {
             isInitialLoadComplete = true;
             return;
         }
+        
+        // 进入消息分页阶段：这一段的 readTimeout 是 60s，超时兜底要跟着放大
+        scheduleInitialLoadTimeout(INITIAL_PAGE_TIMEOUT_MS);
         
         final int since = Math.max(1, totalMessageCount - PAGE_SIZE + 1);
         currentSince = since;
@@ -1985,6 +2111,8 @@ public class ChatActivity extends AppCompatActivity {
                         addSystemMessage(getString(R.string.message_parse_failed, e.getMessage()));
                         adapter.notifyDataSetChangedWithUpdate();
                         hideLoadMoreHint();
+                        // 首屏这次没成功：交给自动刷新重试，别把页面钉死在错误提示上
+                        initialLoadRetryPending = true;
                     } finally {
                         // 确保无论如何都标记初始加载完成
                         isInitialLoadComplete = true;
@@ -2004,6 +2132,8 @@ public class ChatActivity extends AppCompatActivity {
                         currentSince = 0;
                         adapter.notifyDataSetChangedWithUpdate();
                         hideLoadMoreHint();
+                        // 同上：网络恢复后由自动刷新重跑首屏，不用用户退出重进
+                        initialLoadRetryPending = true;
                     } catch (Exception e) {
                         Log.e(TAG, "loadMessagesPage onError error", e);
                     } finally {
@@ -2641,6 +2771,10 @@ public class ChatActivity extends AppCompatActivity {
                     try {
                         isInProgress = serverSession.isInProgress();
                         totalMessageCount = serverSession.getMessageCount();
+                        // 状态已拿到：「状态未知」的标记清掉，后续的 0 条才算真的没消息
+                        sessionStatusFailed = false;
+                        sessionStatusError = null;
+                        initialLoadRetryPending = false;
                         
                         if (isInProgress) {
                             setButtonStateSending();
@@ -2707,6 +2841,10 @@ public class ChatActivity extends AppCompatActivity {
             public void onError(String error) {
                 runOnUiThread(() -> {
                     Log.e(TAG, "refreshSessionStatus onError: " + error);
+                    // 「状态未知」不能当成「会话 0 条」：记下失败原因，由
+                    // loadMessagesPage 决定提示"加载失败"而不是"暂无消息"
+                    sessionStatusFailed = true;
+                    sessionStatusError = error;
                     // 确保 onComplete 一定会被调用
                     if (onComplete != null) {
                         onComplete.run();
@@ -3591,10 +3729,17 @@ public class ChatActivity extends AppCompatActivity {
         if (voiceHelper != null) {
             voiceHelper.destroy();
         }
-        // 取消初始加载超时定时器
-        if (initialLoadTimeoutHandler != null && initialLoadTimeoutRunnable != null) {
-            initialLoadTimeoutHandler.removeCallbacks(initialLoadTimeoutRunnable);
+        // 取消初始加载超时定时器（含首屏重试自己的兜底）
+        if (initialLoadTimeoutHandler != null) {
+            if (initialLoadTimeoutRunnable != null) {
+                initialLoadTimeoutHandler.removeCallbacks(initialLoadTimeoutRunnable);
+            }
+            if (initialRetryTimeoutRunnable != null) {
+                initialLoadTimeoutHandler.removeCallbacks(initialRetryTimeoutRunnable);
+            }
         }
+        initialRetryInFlight = false;
+        initialLoadRetryPending = false;
         // 释放图片加载线程池与内存缓存（磁盘缓存保留，下次进入还能命中）
         if (imageLoader != null) {
             imageLoader.shutdown();
