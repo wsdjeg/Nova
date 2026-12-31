@@ -691,8 +691,10 @@ unzip it and start the app - each package carries its own Java runtime
 | -------- | ----- | --------------- |
 | Linux x64 | `Nova-v{version}-desktop-linux-x64.zip` | run `Nova/bin/Nova` |
 | Windows x64 | `Nova-v{version}-desktop-win-x64.zip` | run `Nova\Nova.exe` |
-| macOS Apple Silicon | `Nova-v{version}-desktop-mac-arm64.zip` | open `Nova.app` |
-| macOS Intel | `Nova-v{version}-desktop-mac-x64.zip` | open `Nova.app` |
+| macOS (Intel x64) | `Nova-v{version}-desktop-mac-x64.zip` | open `Nova.app` |
+
+> Apple Silicon Macs run the Intel bundle through Rosetta: no separate arm64
+> build is published, because the `macos-15` CI runner kept stalling in the queue.
 
 > The macOS bundles are ad-hoc signed (no Apple Developer ID), so the first
 > launch needs **right-click → Open** to get past Gatekeeper. If macOS refuses
@@ -718,11 +720,10 @@ Data lives in the per-platform application directory -
 `%APPDATA%\Nova` (Windows) - using the same JSON structures as the Android
 stores, plus a `cache/img_cache` directory for bubble thumbnails.
 
-> jpackage cannot cross-build, so CI runs the desktop job on four runners
-> (ubuntu / windows / macOS arm64 / macOS x64) and uploads one zip per
-> platform. Building locally always produces the package for **your** machine:
-> the JavaFX natives and the jlink runtime inside the image come from the JDK
-> that ran the build.
+> jpackage cannot cross-build, so CI runs the desktop job on three runners
+> (ubuntu / windows / macOS x64) and uploads one zip per platform. Building
+> locally always produces the package for **your** machine: the JavaFX natives
+> and the jlink runtime inside the image come from the JDK that ran the build.
 
 ## Build from source
 

@@ -1404,21 +1404,21 @@ Three trigger scenarios:
 | Trigger | Action |
 |---------|--------|
 | **Pull Request** | Build validation only, no release. |
-| **Push to master** (non-release commit) | Auto-create/update prerelease. APK named `Nova-v{version}.apk` (only the APK - see below). |
+| **Push to master** (non-release commit) | Auto-create/update prerelease. APK plus the desktop zips, all named `Nova-v{version}…`. |
 | **Push to master** (commit message contains `chore: release`) | Auto-create official Release + tag. APK named `Nova-v{version}.apk`. CHANGELOG attached. |
 
 > **Note**: No manual tag creation or push is needed. CI creates tags automatically via `gh release create --target`.
 > Tags created with `GITHUB_TOKEN` do not trigger a new workflow run, avoiding duplicate builds.
 
-**`prerelease` must only `needs: [build]` - never `build-desktop`.** The macOS
-runners in the desktop matrix can sit in the queue for a long time
-(`Waiting for a runner to pick up this job...`), and a `needs: build-desktop`
-makes the dev build hang forever instead of publishing. The prerelease asset list
-(rename step, release notes table, `gh release create` arguments) is therefore
-APK-only; the desktop zips are published by the `release` job only, which still
-depends on the full desktop matrix. Do not add the desktop artifacts back to
-`prerelease` (and do not "helpfully" restore the `Download Desktop distributions`
-step - the notes would advertise files that are not attached).
+**`build-desktop` builds three platforms now (`macos-15` / arm64 was dropped).**
+The `macos-15` runner sat in the queue for many minutes every run
+(`Waiting for a runner to pick up this job...`) and held up both `prerelease` and
+`release`. The matrix is ubuntu-latest / windows-latest / macos-15-intel only,
+and the produced assets are linux-x64 / win-x64 / mac-x64 - Apple Silicon users
+run the Intel bundle through Rosetta. If you ever re-add the arm64 runner, the
+matrix entry, the `platformTags` comment in `desktop/build.gradle`, the release /
+prerelease notes tables, the `gh release create` file lists and README all have
+to be updated together.
 
 ### CI Signing Rule (Strictly Enforced)
 
@@ -2135,15 +2135,20 @@ Rules to keep when touching this code path:
   only the leading `\d+(\.\d+){0,2}` prefix; the full version string lives in the
   CI-assigned asset name, never in the image metadata.
 - **jpackage cannot cross-build, so CI builds one package per platform.**
-  `build-desktop` is a matrix over four runners (ubuntu-latest / windows-latest
-  / macos-15 = arm64 / macos-15-intel = x64); each uploads
+  `build-desktop` is a matrix over three runners (ubuntu-latest / windows-latest
+  / macos-15-intel = x64); each uploads
   `nova-desktop-<tag>` and the release job downloads them with
   `pattern: nova-desktop-*` + `merge-multiple: true`. The `tag` in the matrix
   **must** equal `platformTags` in `desktop/build.gradle`
-  (`linux-x64` / `win-x64` / `mac-arm64` / `mac-x64`) - the artifact `path` is
+  (`linux-x64` / `win-x64` / `mac-x64`) - the artifact `path` is
   built from it, and the rename step strips the `Nova-desktop-` prefix.
   Adding a platform means touching both places plus the release-notes table and
   the `gh release create` file list.
+  The `macos-15` (arm64) runner was dropped: it sat in the queue for many minutes
+  on every run (`Waiting for a runner to pick up this job...`) and held up both
+  `prerelease` and `release`. `platformTags` still maps `mac-aarch64 -> mac-arm64`
+  so a local build on an Apple Silicon Mac keeps working; only the CI matrix lost
+  that row. Do not re-add it without checking the runner queue first.
 - **Do not zip every platform with Gradle's `Zip` task.** Gradle's copy/archive
   machinery **dereferences symlinks** (GHSA-43r3-pqhv-f7h9) and does not keep
   Unix exec bits. On macOS that breaks `Nova.app` (bundle layout + 0755 launcher
