@@ -694,16 +694,16 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
     /**
      * 打开聊天界面
      * 传递完整的会话信息，包括 provider, model, cwd, in_progress
+     *
+     * 点击路径做过瘦身：先 startActivity 把跳转发出去，再在主线程做本地记账。
+     * 之前是「写已读 + 清未读 + 整份 loadSessions() 全列表重绑」都跑在
+     * startActivity 之前，跳转动画要等这些同步 JSON 读写和 N 行 bind 干完才发生，
+     * 用户感受就是点了半天没反应。
      */
     private void openChatActivity(Session session) {
         String sessionId = session.getSessionId();
         int currentMessageCount = session.getMessageCount();
-        sessionManager.saveReadMessageCount(sessionId, currentMessageCount);
         
-        sessionManager.clearUnreadCount(sessionId);
-        loadSessions();
-        
-        sessionManager.saveCurrentSession(sessionId);
         Intent intent = new Intent(this, ChatActivity.class);
         intent.putExtra("session_id", sessionId);
         intent.putExtra("session_title", session.getTitle());
@@ -713,6 +713,34 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
         intent.putExtra("cwd", session.getCwd());
         intent.putExtra("in_progress", session.isInProgress());
         startActivity(intent);
+        
+        // 跳转之后再记账：已读数没变时 saveReadMessageCount 内部直接返回（不写盘）
+        sessionManager.saveReadMessageCount(sessionId, currentMessageCount);
+        sessionManager.saveCurrentSession(sessionId);
+        
+        // 未读本来就是 0 时不写盘、不重绘 —— 绝大多数点击都走这条路
+        if (session.getUnreadCount() > 0) {
+            session.setUnreadCount(0);
+            sessionManager.clearUnreadCount(sessionId);
+            refreshSessionRow(sessionId);
+        }
+    }
+    
+    /**
+     * 局部刷新一行会话
+     *
+     * 只通知那一行重绑，不再走 applyFilter() 的 notifyDataSetChanged()
+     * （整列表重绑，每行 bind 还要查 provider 展示名）。行已不在当前过滤结果里
+     * （比如搜索词变了）时退回整表加载，保证列表与数据仍一致。
+     */
+    private void refreshSessionRow(String sessionId) {
+        for (int i = 0; i < sessions.size(); i++) {
+            if (sessionId.equals(sessions.get(i).getSessionId())) {
+                adapter.notifyItemChanged(i);
+                return;
+            }
+        }
+        loadSessions(false);
     }
     
     @Override
