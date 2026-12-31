@@ -1,5 +1,6 @@
 package net.wsdjeg.nova.core;
 
+import java.util.HashMap;
 import java.util.Map;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -114,6 +115,9 @@ public class SettingsStore implements ApiSettings {
     public void saveProviderDisplayNames(String accountId, Map<String, String> labels) {
         String key = KEY_PROVIDER_LABELS_PREFIX + safeAccountId(accountId);
         JSONObject json = new JSONObject();
+        // 过滤后的映射顺便留一份：缓存直接用这份，不必再从刚写出的 JSON 里
+        // 重新解析回来（写路径同样不该做多余的 JSON 解析）
+        Map<String, String> stored = new HashMap<>();
         if (labels != null) {
             for (Map.Entry<String, String> entry : labels.entrySet()) {
                 String name = entry.getKey();
@@ -124,13 +128,16 @@ public class SettingsStore implements ApiSettings {
                 }
                 try {
                     json.put(name, label);
+                    stored.put(name, label);
                 } catch (JSONException ignored) {
                 }
             }
         }
-        store.putString(key, json.toString());
+        String raw = json.toString();
+        store.putString(key, raw);
         store.putLong(KEY_PROVIDER_LABELS_TS_PREFIX + safeAccountId(accountId),
                 System.currentTimeMillis());
+        rememberLabels(safeAccountId(accountId), raw, stored);
     }
 
     /**
@@ -139,6 +146,10 @@ public class SettingsStore implements ApiSettings {
      * 该账号的缓存里有这条记录时返回展示名，否则原样返回模块名 —— 调用方拿到的
      * 永远是「可以显示的文字」，不需要自己兜底。模块名仍是所有接口的主键。
      *
+     * 解析结果按账号缓存（见 {@link #labelsFor}）：会话列表每行都要查一次，
+     * provider 选择器的每次下拉也都查一次，每次都 new JSONObject(raw) 重新解析
+     * 一整份 JSON 是没必要的开销。
+     *
      * @param accountId    provider 所属账号（不同服务器的 provider 列表互相独立）
      * @param providerName provider 模块名
      */
@@ -146,17 +157,86 @@ public class SettingsStore implements ApiSettings {
         if (providerName == null || providerName.isEmpty()) {
             return providerName != null ? providerName : "";
         }
-        String raw = store.getString(
-                KEY_PROVIDER_LABELS_PREFIX + safeAccountId(accountId), "");
+        Map<String, String> labels = labelsFor(safeAccountId(accountId));
+        if (labels == null) {
+            return providerName;
+        }
+        String label = labels.get(providerName);
+        return label == null || label.isEmpty() ? providerName : label;
+    }
+
+    /**
+     * 已解析的展示名映射缓存（accountId -> 解析结果）
+     *
+     * 命中判定与 {@link net.wsdjeg.nova.core.SessionStore} 一致：缓存里同时记住
+     * 解析时的原始字符串，存储里的字符串没变就直接复用解析结果。其它进程/其它
+     * SettingsStore 实例改写这份 JSON 时字符串会变，缓存自然失效，不需要额外机制。
+     *
+     * 账号数量很少（通常 1-3 个），但缓存不设上限也能被溢出的账号名撑大，
+     * 所以超过 {@link #LABELS_CACHE_LIMIT} 条时直接清空重来。
+     */
+    private static final int LABELS_CACHE_LIMIT = 16;
+
+    private static final class LabelsCacheEntry {
+        final String raw;
+        final Map<String, String> labels;
+
+        LabelsCacheEntry(String raw, Map<String, String> labels) {
+            this.raw = raw;
+            this.labels = labels;
+        }
+    }
+
+    private final Map<String, LabelsCacheEntry> labelsCache = new HashMap<>();
+
+    /**
+     * 取某个账号已解析的展示名映射；该账号没有缓存（或原始串是空）时返回 null
+     */
+    private synchronized Map<String, String> labelsFor(String accountId) {
+        String raw = store.getString(KEY_PROVIDER_LABELS_PREFIX + accountId, "");
         if (raw == null || raw.isEmpty()) {
-            return providerName;
+            labelsCache.remove(accountId);
+            return null;
         }
+        LabelsCacheEntry entry = labelsCache.get(accountId);
+        if (entry != null && raw.equals(entry.raw)) {
+            return entry.labels;
+        }
+        Map<String, String> parsed = parseLabels(raw);
+        rememberLabels(accountId, raw, parsed);
+        return parsed;
+    }
+
+    /**
+     * 记下某账号刚解析（或刚保存）的展示名映射
+     */
+    private synchronized void rememberLabels(String accountId, String raw,
+                                             Map<String, String> labels) {
+        if (labelsCache.size() >= LABELS_CACHE_LIMIT && !labelsCache.containsKey(accountId)) {
+            labelsCache.clear();
+        }
+        labelsCache.put(accountId, new LabelsCacheEntry(raw, labels));
+    }
+
+    /**
+     * 解析「模块名 -> 展示名」JSON；坏数据按空映射处理（渲染回落到模块名）
+     */
+    private static Map<String, String> parseLabels(String raw) {
+        Map<String, String> labels = new HashMap<>();
         try {
-            String label = new JSONObject(raw).optString(providerName, "");
-            return label.isEmpty() ? providerName : label;
+            JSONObject json = new JSONObject(raw);
+            java.util.Iterator<String> keys = json.keys();
+            while (keys.hasNext()) {
+                String name = keys.next();
+                String label = json.optString(name, "");
+                if (!label.isEmpty()) {
+                    labels.put(name, label);
+                }
+            }
         } catch (JSONException e) {
-            return providerName;
+            // 坏数据：按空映射处理，调用方回落到模块名
         }
+        return labels;
     }
 
     /**
