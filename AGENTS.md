@@ -664,7 +664,7 @@ never laid out differently):
 | Part | Content |
 |------|---------|
 | Left edge | 4dp color bar - account tag color (account color > global setting) |
-| Line 1 | Name + badge group (current-account / connection-status) + **enable switch** |
+| Line 1 | Name + badge group (current-account / connection-status / 已禁用) + **enable switch** |
 | Line 2 | Server URL |
 | Line 3 | Last-used time (relative under 24h, `MM-dd` afterwards) |
 | Right (row 3) | Star (set current; solid + disabled on the current account), pencil (edit), trash (delete) |
@@ -723,6 +723,46 @@ Rules to keep when touching this code path:
 - Desktop mirrors this 1:1 in `AccountManagerPane` (a `ToggleButton` per row, the
   same `setAccountEnabled` rules, the same `已禁用` badge and opacity), and its
   `probeAllConnections` also skips disabled accounts.
+
+#### Delete Confirmation (list page, edit page, desktop)
+
+Deleting an account is **irreversible** and cascades to that account's local
+sessions (`AccountStore#deleteAccount` -> `onAccountDeleted` -> `SessionHook`), so
+no entry point deletes on the first tap:
+
+```
+AccountManagerActivity#onDeleteClick (trash on the row)  -> AlertDialog
+AccountEditActivity#showDeleteConfirmDialog (editor)     -> AlertDialog
+AccountManagerPane#delete (desktop)                      -> Alert(CONFIRMATION)
+    title   = delete_account_title
+    message = delete_account_confirm_message (%1$s = account name)
+    positive = delete (删除)          negative = cancel
+```
+
+Rules to keep when touching this code path:
+
+- **Every** delete entry point asks first - the row trash in
+  `AccountManagerActivity`, the delete button in `AccountEditActivity`, and the
+  desktop `AccountManagerPane#delete`. A path that deletes directly is the bug
+  this was fixed for.
+- The message names the account **and** states that the account's local sessions
+  are deleted with it (`AccountEditActivity#resolveDeleteTargetName()` resolves
+  the name: saved account's `getDisplayName()` -> the name field -> the host, so
+  the dialog never renders an empty 「」).
+- The old `delete_account_confirm` ("确定要删除此账号吗？") string is gone from both
+  `values/strings.xml` and `values-en/strings.xml`; the format string lives in
+  `strings_account.xml` / `values-en/strings_account.xml`
+  (`delete_account_confirm_message`, `%1$s` placeholder). Do not re-add the old
+  key - one dialog text, one place.
+- `AccountManagerActivity#deleteAccount(account)` is the real delete and runs only
+  from the positive button: it removes the account, calls
+  `adapter.clearConnectionStatus(accountId)` (page-level probe result must go with
+  the account, or re-importing the same id inherits the old 连接异常 badge),
+  reloads the list and toasts `account_deleted`.
+- Cancelling touches nothing: `setNegativeButton(getString(R.string.cancel), null)`
+  / `ButtonType.CANCEL` returns before any state mutation.
+- Desktop keeps the same wording through `DesktopStrings` (`删除账号`,
+  `删除账号「{0}」？该账号的本地会话也会一起删除。`).
 
 Connection status is not persisted: `AccountManagerActivity` probes every
 **enabled** account once with `ServerApi#testConnection` (`GET /sessions`) on
@@ -1689,7 +1729,11 @@ When starting a new development cycle:
 - ic_quota_refresh.xml, ic_quota_updated.xml
 - ic_selector_arrow.xml
 - ic_trash_restore.xml, ic_trash_delete.xml
-- Other values: colors.xml, strings.xml, strings_chat.xml, strings_asr.xml, themes.xml (values/), values-en/, values-night/
+- Other values: colors.xml, dimens.xml, themes.xml (values/ + values-night/)
+- Strings: strings.xml, strings_about.xml, strings_account.xml, strings_asr.xml,
+  strings_chat.xml, strings_lark.xml, strings_trash.xml (+ values-en/ mirrors) -
+  per-page strings live in their own file (`strings_account.xml` holds
+  `delete_account_confirm_message`), never in the big `strings.xml`
 
 ---
 
@@ -1823,7 +1867,11 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   default on 400 unknown engine. Recording *and* waiting for the reply both
   count as "listening", so a second tap during the wait is a no-op.
 - **Accounts.** Row structure follows Android's "Account Card Layout" (4 dp color
-  bar, name + badge group, URL, last-used, plus the enable toggle). Connection
+  bar, name + badge group, URL, last-used, plus the enable toggle). Deleting asks
+  for confirmation first (`AccountManagerPane#delete` -> `Alert(CONFIRMATION)`)
+  because the account's local sessions go with it - same rule as Android's
+  "Delete Confirmation" section; its `删除账号「{0}」？该账号的本地会话也会一起删除。`
+  is the translation of `delete_account_confirm_message`. Connection
   status is **not** persisted: `reload()` probes every account with
   `ApiClient#testConnection` and pushes `STATUS_*` into the cell.
   `AccountStore#getAccountColor` needs the global `SettingsStore` (passing `null`

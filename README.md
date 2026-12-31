@@ -251,7 +251,8 @@ install it on your Android device (Android 7.0+).
 | Add account | Account management -> FAB button -> fill in URL, API key, color -> Test -> Save |
 | Set default | Tap the row, or tap the star button on the right of the row |
 | Edit | Tap the pencil button, or long-press a row |
-| Delete | Tap the trash button on the right of the row |
+| Enable / disable | Toggle the switch on line 1 of the row (a disabled account is excluded from the session list and from auto refresh; its local sessions are kept) |
+| Delete | Tap the trash button on the right of the row -> confirm (the account's local sessions are deleted too, so the dialog names the account) |
 | WeChat login | Open the account (pencil) -> **WeChat login** |
 | Lark login | Open the account (pencil) -> **Lark login** |
 | Import | Account management -> menu -> **Import** (select a JSON file) |
@@ -263,7 +264,7 @@ badge, it is never laid out differently:
 | Part | Content |
 | ---- | ------- |
 | Left edge | 4dp color bar with the account's tag color (account color > global setting) |
-| Line 1 | Account name + badge group: **current account** and **connection status** |
+| Line 1 | Account name + badge group (**current account**, **connection status**, `已禁用`) + **enable switch** |
 | Line 2 | Server URL |
 | Line 3 | Last-used time (relative under 24h, `MM-dd` afterwards) |
 | Right side | Star (set as current; solid and disabled on the current account), pencil, trash |
@@ -677,7 +678,7 @@ talk to chat.nvim the same way, and only the UI differs.
 | Voice | `POST /asr` with a 16 kHz mono WAV captured via Java Sound (`TargetDataLine`); the same Auto / Server-only / Local-only preference |
 | Slash commands | Typing `/` opens the skill list from `GET /skills` (5 min cache) and inserts `/name ` |
 | Session settings | Title, cwd, upload dir, provider, model, reasoning effort, per-session ASR engine, account meters with manual refresh, bridge, token usage |
-| Accounts | Color bar, connection probe, last-used time, row actions, JSON import / export, per-account **WeChat** QR login and **Lark** user authorization |
+| Accounts | Color bar, connection probe, last-used time, enable toggle, row actions (delete asks for confirmation), JSON import / export, per-account **WeChat** QR login and **Lark** user authorization |
 | Other windows | Session trash (cross-account, restore / purge), usage stats, server runtime logs (`/logs` cursor polling), app settings, about with update check |
 
 ### Run it
