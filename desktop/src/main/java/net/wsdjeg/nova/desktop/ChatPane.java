@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import javafx.animation.PauseTransition;
+import javafx.animation.Timeline;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -393,6 +394,17 @@ final class ChatPane extends BorderPane {
     private static final int PAGE_SIZE = 50;
     /** 补页触发的最小间隔（与 Android MIN_LOAD_INTERVAL_MS 一致） */
     private static final long MIN_LOAD_INTERVAL_MS = 300;
+    /**
+     * 历史消息轮询间隔（与 Android ChatActivity#REFRESH_INTERVAL_MS 一致）
+     *
+     * SSE 只推 content / reasoning / tool_call / done，**不推**服务端写进会话
+     * 历史的 error / notice 条目（例如限流重试提示），也不推别的客户端
+     * （Neovim）产生的消息。所以必须有一个与 Android 同节奏的轮询去拉
+     * 「processedServerMessageCount 之后有没有新条目」，否则那些条目在桌面端
+     * 永远不出现（SSE 既不产生 delta 也不产生 done，连 onStreamCompleted 都
+     * 不会触发）。
+     */
+    private static final long REFRESH_INTERVAL_MS = 3000;
 
     /** 服务端消息总数（GET /session/:id 的 message_count） */
     private int totalMessageCount;
@@ -404,6 +416,18 @@ final class ChatPane extends BorderPane {
     private boolean isLoadingOlder;
     /** 上一次补页触发时间（节流用） */
     private long lastLoadTriggerTime;
+    /** 历史消息轮询定时器（openSession 启动，换会话 / 关闭时停） */
+    private Timeline messagePollTimeline;
+    /** 上一轮轮询请求是否还在飞（服务端慢的时候不往里堆请求） */
+    private boolean messagePollInFlight;
+    /**
+     * 初始页（或快照）是否已经落地
+     *
+     * 轮询必须等它变 true：否则第一轮轮询会看到 processedServerMessageCount = 0
+     * 而去拉 since=1 的**全量**历史，长会话上一次就是几千条。
+     * 与 Android 的 isInitialLoadComplete 同一个守卫。
+     */
+    private boolean initialLoadComplete;
     /**
      * 增量结果落地后是否要滚到底部
      *
@@ -1006,6 +1030,10 @@ final class ChatPane extends BorderPane {
         this.processedServerMessageCount = 0;
         this.isLoadingOlder = false;
         this.lastLoadTriggerTime = 0;
+        // 新会话的初始页还没落地：轮询必须等它完成（否则会拉 since=1 的全量历史）
+        this.initialLoadComplete = false;
+        // 上一会话的轮询状态清干净（在途请求的回包靠 sessionId 比对丢弃）
+        stopMessagePolling();
 
         // 换会话：详情块回到默认折叠，内容按新会话重画（与展开状态无关地保持最新）
         sessionInfoExpanded = false;
@@ -1045,6 +1073,9 @@ final class ChatPane extends BorderPane {
             loadInitialPage();
         }
         startStreamHelper();
+        // 历史消息轮询：SSE 不推 error / notice 条目，也不推别的客户端写进来的消息，
+        // 只有轮询能把它们同步过来（与 Android startAutoRefresh 同一个节奏）
+        startMessagePolling();
     }
 
     /**
@@ -1072,6 +1103,9 @@ final class ChatPane extends BorderPane {
                     return;
                 }
                 applySessionDetail(fresh);
+                // 快照恢复走的是增量（replace=false），fetchMessagesFrom 里那个
+                // 设 initialLoadComplete 的分支不会走到，必须在这里放行轮询
+                initialLoadComplete = true;
                 fetchNewMessages();
             }
 
@@ -1081,6 +1115,7 @@ final class ChatPane extends BorderPane {
                     return;
                 }
                 // 详情只是校验：拉不到也要把快照的新消息补上
+                initialLoadComplete = true;
                 fetchNewMessages();
             }
         });
@@ -1484,12 +1519,24 @@ final class ChatPane extends BorderPane {
                 if (added > 0) {
                     refreshSessionDetail();
                 }
+                // 初始页（replace）落地了：轮询从下一轮开始工作。
+                // 不置位的后果是轮询永远停在 initialLoadComplete == false ——
+                // 初始页会经 loadInitialPage / refreshAfterRestore 两条路来，
+                // 两边都得走这里，所以放在公共出口而不是各自回调里。
+                if (replace) {
+                    initialLoadComplete = true;
+                }
             }
 
             @Override
             public void onError(String error) {
                 if (!requestingSession.equals(sessionId)) {
                     return;
+                }
+                // 初始页失败也要放行轮询：否则一次网络抖动会把整个会话的
+                // 历史刷新永久锁死（下一轮轮询本该自己重试）
+                if (replace) {
+                    initialLoadComplete = true;
                 }
                 app.setStatus(t("消息加载失败：{0}", error));
             }
@@ -1798,6 +1845,9 @@ final class ChatPane extends BorderPane {
         currentSince = 0;
         totalMessageCount = 0;
         isLoadingOlder = false;
+        // 整份重载期间不要让轮询插进来：新的最后一页落地后
+        // fetchMessagesFrom 的 replace 分支会把标记重新置 true
+        initialLoadComplete = false;
         renderMessages();
         loadInitialPage();
     }
@@ -1851,6 +1901,90 @@ final class ChatPane extends BorderPane {
         if (streamHelper != null) {
             streamHelper.clearBuffer();
         }
+    }
+
+    // ==================== 历史消息轮询（与 Android 同节奏）====================
+
+    /**
+     * 启动历史消息轮询（换会话时先 stop 再启，循环定时器）
+     *
+     * 为什么必须有它：SSE 只推 content / reasoning / tool_call / done 这几种帧，
+     * 服务端写进会话**历史**的 error / notice 条目（限流重试提示等）和别的客户端
+     * （Neovim）产生的消息都不走 SSE —— 那种情况下 SSE 既不产生 delta 也不产生
+     * done，onStreamCompleted 这个唯一的历史刷新点根本不会触发，消息就永远显示
+     * 不出来。Android 端靠 ChatActivity#startAutoRefresh 的 3 秒轮询补上这一块，
+     * 桌面端以前没有，所以对齐它。
+     */
+    private void startMessagePolling() {
+        if (messagePollTimeline != null) {
+            return;
+        }
+        messagePollTimeline = new Timeline(new KeyFrame(
+                Duration.millis(REFRESH_INTERVAL_MS), e -> pollNewMessages()));
+        messagePollTimeline.setCycleCount(Timeline.INDEFINITE);
+        messagePollTimeline.play();
+    }
+
+    /** 停止轮询（换会话 / 关闭面板时调用） */
+    private void stopMessagePolling() {
+        if (messagePollTimeline != null) {
+            messagePollTimeline.stop();
+            messagePollTimeline = null;
+        }
+        messagePollInFlight = false;
+    }
+
+    /**
+     * 轮询一轮：先问会话详情的 message_count，比本地游标大才拉增量
+     *
+     * 与 Android ChatActivity#refreshSessionStatusForIncrementalRefresh 同一套判据：
+     * - serverCount > processedServerMessageCount -> 增量拉取（fetchNewMessages）
+     * - serverCount < processedServerMessageCount -> 会话被清空 / 重置，整份重载
+     * - 相等 -> 什么都不做（每 3 秒一次 GET /sessions/:id，开销可接受）
+     */
+    private void pollNewMessages() {
+        if (apiClient == null || sessionId == null) {
+            return;
+        }
+        // 初始页还没落地 / 正在向上补页 / 上一轮请求还在飞：这一轮跳过
+        // （初始页没落地时 processedServerMessageCount 还是 0，那时拉增量
+        // 会变成 since=1 的全量历史，长会话一次就是几千条）
+        if (!initialLoadComplete || isLoadingOlder || messagePollInFlight) {
+            return;
+        }
+        final String requestingSession = sessionId;
+        messagePollInFlight = true;
+        apiClient.getSession(sessionId, accountId(), new ApiClient.SessionCallback() {
+            @Override
+            public void onSuccess(Session fresh) {
+                // 迟到的回包（已经切到别的会话）直接丢弃：既不改游标也不解锁
+                // inFlight —— 切会话时 stopMessagePolling() 已经把它清掉了
+                if (fresh == null || !requestingSession.equals(sessionId)) {
+                    return;
+                }
+                messagePollInFlight = false;
+                int serverCount = fresh.getMessageCount();
+                if (serverCount < processedServerMessageCount) {
+                    // 服务端的消息数比本地游标还小：会话被清空 / 重置，
+                    // 本地窗口已经不可信，只能整份重载（与 Android 同分支）
+                    applySessionDetail(fresh);
+                    reloadMessages();
+                    return;
+                }
+                // 顺带同步 token 用量 / provider·model（别的客户端或 /title 之类
+                // 的命令可能改过）。applySessionDetail 只在值真的变了时才写库
+                applySessionDetail(fresh);
+                if (serverCount > processedServerMessageCount) {
+                    fetchNewMessages();
+                }
+            }
+
+            @Override
+            public void onError(String error) {
+                messagePollInFlight = false;
+                // 轮询失败不打扰用户（不写状态栏）：下一轮自己会重试
+            }
+        });
     }
 
     // ==================== 发送 / 停止 ====================
@@ -3359,6 +3493,8 @@ final class ChatPane extends BorderPane {
     void shutdown() {
         // 停掉宽度防抖：窗口关掉后它若还在跑，会去碰已经销毁的控件
         resizeDebounce.stop();
+        // 轮询定时器同理：面板关掉后不能再发请求、也不能再往已销毁的节点里塞消息
+        stopMessagePolling();
         // 贴底锁定挂着 messagesBox 的高度监听，销毁前必须摘掉
         uninstallBottomPinWatcher();
         stopStreamHelper();
