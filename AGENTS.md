@@ -1404,11 +1404,21 @@ Three trigger scenarios:
 | Trigger | Action |
 |---------|--------|
 | **Pull Request** | Build validation only, no release. |
-| **Push to master** (non-release commit) | Auto-create/update prerelease. APK named `Nova-v{version}-{sha}.apk`. |
+| **Push to master** (non-release commit) | Auto-create/update prerelease. APK named `Nova-v{version}.apk` (only the APK - see below). |
 | **Push to master** (commit message contains `chore: release`) | Auto-create official Release + tag. APK named `Nova-v{version}.apk`. CHANGELOG attached. |
 
 > **Note**: No manual tag creation or push is needed. CI creates tags automatically via `gh release create --target`.
 > Tags created with `GITHUB_TOKEN` do not trigger a new workflow run, avoiding duplicate builds.
+
+**`prerelease` must only `needs: [build]` - never `build-desktop`.** The macOS
+runners in the desktop matrix can sit in the queue for a long time
+(`Waiting for a runner to pick up this job...`), and a `needs: build-desktop`
+makes the dev build hang forever instead of publishing. The prerelease asset list
+(rename step, release notes table, `gh release create` arguments) is therefore
+APK-only; the desktop zips are published by the `release` job only, which still
+depends on the full desktop matrix. Do not add the desktop artifacts back to
+`prerelease` (and do not "helpfully" restore the `Download Desktop distributions`
+step - the notes would advertise files that are not attached).
 
 ### CI Signing Rule (Strictly Enforced)
 

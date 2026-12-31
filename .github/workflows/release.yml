@@ -207,8 +207,14 @@ jobs:
       - name: PR Build OK
         run: echo "PR build completed successfully"
 
+  # ── 开发版（prerelease）：只发 APK ────────────────────────────────────
+  # 刻意只依赖 `build`，不依赖 `build-desktop`：macOS runner 经常长时间
+  # 排在队列里（"Waiting for a runner to pick up this job..."），一旦写进
+  # needs，开发版就会一直卡住、永远发不出去。开发版是 Android 的随手刷机
+  # 渠道，桌面端 zip 只在正式 release 里提供（release job 仍然需要
+  # build-desktop 并下载 4 个平台的产物）。
   prerelease:
-    needs: [build, build-desktop]
+    needs: [build]
     if: "github.event_name == 'push' && github.ref == 'refs/heads/master' && !contains(github.event.head_commit.message, 'chore: release')"
     runs-on: ubuntu-latest
     steps:
@@ -220,25 +226,12 @@ jobs:
           name: nova-apk
           path: ./apk
 
-      - name: Download Desktop distributions
-        uses: actions/download-artifact@v4
-        with:
-          pattern: nova-desktop-*
-          path: ./desktop-dist
-          merge-multiple: true
-
       - name: Rename assets for prerelease
         env:
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         run: |
           mv ./apk/app-debug.apk ./apk/Nova-v${VERSION_NAME}.apk
-          # Nova-desktop-<tag>.zip -> Nova-v<version>-desktop-<tag>.zip
-          for f in ./desktop-dist/Nova-desktop-*.zip; do
-            tag=$(basename "$f" .zip)
-            tag=${tag#Nova-desktop-}
-            mv "$f" "./desktop-dist/Nova-v${VERSION_NAME}-desktop-${tag}.zip"
-          done
-          ls -l ./apk ./desktop-dist
+          ls -l ./apk
 
       - name: Delete old prerelease
         env:
@@ -277,12 +270,10 @@ jobs:
             echo "| 平台 | 文件 | 说明 |"
             echo "|------|------|------|"
             echo "| Android 7.0+ | [Nova-v${VERSION_NAME}.apk](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}.apk) | Debug 签名，首次安装即可 |"
-            echo "| Linux x64 | [Nova-v${VERSION_NAME}-desktop-linux-x64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-linux-x64.zip) | 内置运行时，解压后运行 Nova/bin/Nova（不需要 JDK） |"
-            echo "| Windows x64 | [Nova-v${VERSION_NAME}-desktop-win-x64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-win-x64.zip) | 内置运行时，解压后运行 Nova\\Nova.exe（不需要 JDK） |"
-            echo "| macOS Apple Silicon | [Nova-v${VERSION_NAME}-desktop-mac-arm64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-mac-arm64.zip) | 内置运行时，解压后打开 Nova.app（未签名，首次需右键「打开」） |"
-            echo "| macOS Intel | [Nova-v${VERSION_NAME}-desktop-mac-x64.zip](https://github.com/${REPO}/releases/download/prerelease/Nova-v${VERSION_NAME}-desktop-mac-x64.zip) | 同上（x64 构建） |"
             echo ""
             echo "> 开发版，可能包含未完成功能"
+            echo ">"
+            echo "> 桌面端（Linux / Windows / macOS）安装包只在正式 Release 中提供。"
           } > ./release_notes.md
 
       - name: Create PreRelease (retry on 5xx)
@@ -297,11 +288,7 @@ jobs:
               --prerelease \
               --title "PreRelease v${{ needs.build.outputs.version_name }}" \
               --notes-file ./release_notes.md \
-              ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-linux-x64.zip \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-win-x64.zip \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-mac-arm64.zip \
-              ./desktop-dist/Nova-v${{ needs.build.outputs.version_name }}-desktop-mac-x64.zip
+              ./apk/Nova-v${{ needs.build.outputs.version_name }}.apk
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
