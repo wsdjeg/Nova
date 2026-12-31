@@ -345,6 +345,16 @@ public class Session {
         return net.wsdjeg.nova.core.Labels.Holder.get().newSessionLabel();
     }
     
+    /**
+     * 服务器返回的原始标题（不截断、不回落首条消息 / 占位标题）
+     *
+     * 只在「需要比较两份标题是否一样」时使用（SessionStore 同步服务器列表、
+     * 落盘前的原始值）。界面显示一律用 {@link #getTitle()}，它负责截断与兜底。
+     */
+    public String getRawTitle() {
+        return title != null ? title : "";
+    }
+    
     public void setTitle(String title) {
         this.title = title != null ? title : "";
     }

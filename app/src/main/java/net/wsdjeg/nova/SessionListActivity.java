@@ -25,8 +25,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.Map;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -564,54 +562,25 @@ public class SessionListActivity extends AppCompatActivity implements SessionAda
             @Override
             public void onSuccess(List<Session> serverSessions) {
                 runOnUiThread(() -> {
-                    Map<String, Session> serverSessionMap = new HashMap<>();
-                    for (Session session : serverSessions) {
-                        serverSessionMap.put(session.getSessionId(), session);
-                    }
+                    // 批量同步：读一次 → 内存里改 N 条 → 写一次。
+                    // 旧写法对每个会话各调一次 getSession + addOrUpdateSession，
+                    // 两者内部都是「解析整份 sessions JSON + 序列化整份 JSON」，
+                    // N 个会话即 O(N²) 次 JSON 操作，而这里每 5 秒才跑一轮。
+                    int changed = sessionManager.syncSessionsFromServer(accountId, serverSessions);
                     
-                    // 同步：添加或更新本地会话
-                    for (Session serverSession : serverSessions) {
-                        serverSession.setAccountId(accountId);
-                        
-                        Session localSession = sessionManager.getSession(serverSession.getSessionId());
-                        if (localSession == null) {
-                            // 新会话，直接添加（包括 pinned 状态）
-                            sessionManager.addOrUpdateSession(serverSession, accountId);
-                        } else {
-                            // 已存在的会话，更新服务器返回的所有字段（包括 pinned）
-                            localSession.setTitle(serverSession.getTitle());
-                            localSession.setLastMessage(serverSession.getLastMessage());
-                            localSession.setLastMessageTime(serverSession.getLastMessageTime());
-                            localSession.setMessageCount(serverSession.getMessageCount());
-                            localSession.setProvider(serverSession.getProvider());
-                            localSession.setModel(serverSession.getModel());
-                            localSession.setCwd(serverSession.getCwd());
-                            localSession.setInProgress(serverSession.isInProgress());
-                            // 同步 pinned 状态
-                            localSession.setPinned(serverSession.isPinned());
-                            // 同步 usage 统计（tokens 消耗）
-                            localSession.setUsageTotalTokens(serverSession.getUsageTotalTokens());
-                            localSession.setUsagePromptTokens(serverSession.getUsagePromptTokens());
-                            localSession.setUsageCompletionTokens(serverSession.getUsageCompletionTokens());
-                            sessionManager.addOrUpdateSession(localSession, accountId);
-                        }
+                    if (changed > 0) {
+                        loadSessions(false);
                     }
-                    
-                    // 同步：删除服务器没有的本地会话（只删除当前账号的）
-                    List<Session> localSessions = sessionManager.loadSessions(accountId);
-                    for (Session localSession : localSessions) {
-                        if (!serverSessionMap.containsKey(localSession.getSessionId())) {
-                            sessionManager.deleteSession(localSession.getSessionId());
-                        }
-                    }
-                    
-                    loadSessions(false);
                     
                     if (!isFirstRefreshDone) {
                         isFirstRefreshDone = true;
+                        List<String> initialized = new ArrayList<>();
                         for (Session serverSession : serverSessions) {
-                            sessionManager.addInitializedSession(serverSession.getSessionId());
+                            if (serverSession.getSessionId() != null) {
+                                initialized.add(serverSession.getSessionId());
+                            }
                         }
+                        sessionManager.addInitializedSessions(initialized);
                     }
                 });
             }

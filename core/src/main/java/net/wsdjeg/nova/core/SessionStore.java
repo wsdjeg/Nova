@@ -1,12 +1,14 @@
 package net.wsdjeg.nova.core;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import net.wsdjeg.nova.Account;
 import net.wsdjeg.nova.Session;
@@ -27,6 +29,11 @@ import org.json.JSONObject;
  * - loadSessions(accountId) 在 accountId 为空时回落到「当前默认账号」；
  *   没有账号时返回空列表而不是抛异常
  * - 删除会话 / 删除账号会话 / 清理孤儿会话时，同时清掉该会话的初始化标记与草稿
+ *
+ * 性能约定（会话列表每 5 秒刷新一次，读路径不能做 O(N²) 的 JSON 操作）：
+ * - 解析结果按「存储里的原始字符串」做内存缓存，字符串没变就不重复解析
+ * - 缓存里存的是「母版」，对外返回的是逐条复制出的副本，调用方可以随手修改
+ * - 服务器列表同步走 {@link #syncSessionsFromServer}：读一次 → 内存改 N 条 → 写一次
  */
 public class SessionStore {
 
@@ -38,6 +45,23 @@ public class SessionStore {
 
     private final KeyValueStore store;
     private final AccountStore accountStore;
+
+    /**
+     * 解析结果的内存缓存，key 是「存储里那份原始字符串」。
+     *
+     * loadSessions / getSession / loadAllSessions 一次点击会被调用好几次，每次
+     * 都重新解析整份 sessions JSON（每个会话 21 个字段）是点击卡顿的主要来源。
+     * KeyValueStore#getString 本身只是一次内存映射查找，所以只要原始字符串没变
+     * 就直接复用上次的解析结果。
+     *
+     * 缓存的是一份「母版」：对外返回的永远是逐条复制出的副本。调用方历来可以
+     * 随手修改拿到的 Session（改完才 updateSession），共享母版会把这种未落盘的
+     * 修改带进下一次读取，也会让 loadAllSessions() 的排序改掉 loadSessions()
+     * 的顺序。
+     */
+    private String cachedSessionsJson;
+    private String cachedDraftsJson;
+    private List<Session> cachedSessions;
 
     public SessionStore(KeyValueStore store, AccountStore accountStore) {
         this.store = store;
@@ -54,7 +78,7 @@ public class SessionStore {
             try {
                 json.put("sessionId", session.getSessionId());
                 json.put("accountId", session.getAccountId());
-                json.put("title", session.getTitle());
+                json.put("title", session.getRawTitle());
                 json.put("firstMessage", session.getFirstMessage());
                 json.put("lastMessage", session.getLastMessage());
                 json.put("lastMessageTime", session.getLastMessageTime());
@@ -85,18 +109,50 @@ public class SessionStore {
      * 加载会话列表，按 sessionId 排序
      */
     public List<Session> loadSessions() {
-        List<Session> sessions = new ArrayList<>();
-        String jsonStr = store.getString(KEY_SESSIONS, "");
+        List<Session> master = masterSessions();
+        List<Session> sessions = new ArrayList<>(master.size());
+        for (Session session : master) {
+            sessions.add(copyOf(session));
+        }
+        return sessions;
+    }
 
-        if (jsonStr.isEmpty()) {
+    /**
+     * 取「母版」会话列表（缓存命中时零解析，返回的对象只读，不要改也不要排序）
+     */
+    private synchronized List<Session> masterSessions() {
+        String raw = store.getString(KEY_SESSIONS, "");
+        String draftsRaw = store.getString(KEY_DRAFTS, "");
+        if (raw == null) {
+            raw = "";
+        }
+        if (draftsRaw == null) {
+            draftsRaw = "";
+        }
+        if (cachedSessions != null
+                && raw.equals(cachedSessionsJson)
+                && draftsRaw.equals(cachedDraftsJson)) {
+            return cachedSessions;
+        }
+        List<Session> parsed = parseSessions(raw, draftsRaw);
+        cachedSessions = parsed;
+        cachedSessionsJson = raw;
+        cachedDraftsJson = draftsRaw;
+        return parsed;
+    }
+
+    /**
+     * 解析 sessions JSON（草稿映射只解析一次：放在循环里等于每个会话都重新解析
+     * 一整份草稿 JSON，会话越多越慢）
+     */
+    private static List<Session> parseSessions(String jsonStr, String draftsJson) {
+        List<Session> sessions = new ArrayList<>();
+        if (jsonStr == null || jsonStr.isEmpty()) {
             return sessions;
         }
-
         try {
             JSONArray jsonArray = new JSONArray(jsonStr);
-            // 草稿映射只解析一次：放在循环里等于每个会话都重新解析一整份
-            // 草稿 JSON，会话越多越慢（O(N^2)）。列表页 / 切会话都要走这里。
-            Map<String, String> drafts = loadDrafts();
+            Map<String, String> drafts = parseDrafts(draftsJson);
             for (int i = 0; i < jsonArray.length(); i++) {
                 JSONObject json = jsonArray.getJSONObject(i);
                 Session session = new Session(
@@ -138,28 +194,51 @@ public class SessionStore {
     }
 
     /**
+     * 复制一个会话（纯内存拷贝，不做任何 JSON 操作）
+     */
+    private static Session copyOf(Session src) {
+        Session dst = new Session(src.getSessionId());
+        dst.setAccountId(src.getAccountId());
+        dst.setTitle(src.getRawTitle());
+        dst.setFirstMessage(src.getFirstMessage());
+        dst.setLastMessage(src.getLastMessage());
+        dst.setLastMessageRole(src.getLastMessageRole());
+        dst.setLastMessageTime(src.getLastMessageTime());
+        dst.setMessageCount(src.getMessageCount());
+        dst.setUnreadCount(src.getUnreadCount());
+        dst.setProvider(src.getProvider());
+        dst.setModel(src.getModel());
+        dst.setReasoningEffort(src.getReasoningEffort());
+        dst.setAsrEngine(src.getAsrEngine());
+        dst.setCwd(src.getCwd());
+        dst.setInProgress(src.isInProgress());
+        dst.setPinned(src.isPinned());
+        dst.setClearedAt(src.getClearedAt());
+        dst.setUsageTotalTokens(src.getUsageTotalTokens());
+        dst.setUsagePromptTokens(src.getUsagePromptTokens());
+        dst.setUsageCompletionTokens(src.getUsageCompletionTokens());
+        dst.setUsageCachedTokens(src.getUsageCachedTokens());
+        dst.setFirstMessageIndex(src.getFirstMessageIndex());
+        dst.setDraft(src.getDraft());
+        return dst;
+    }
+
+    /**
      * 加载指定账号的会话列表
      * @param accountId 账号ID，null 或空字符串表示当前账号
      */
     public List<Session> loadSessions(String accountId) {
-        if (accountId == null || accountId.isEmpty()) {
-            if (accountStore == null) {
-                return new ArrayList<>();
-            }
-            Account currentAccount = accountStore.getCurrentAccount();
-            if (currentAccount != null) {
-                accountId = currentAccount.getId();
-            } else {
-                return new ArrayList<>();
-            }
+        String targetAccountId = resolveAccountId(accountId);
+        if (targetAccountId.isEmpty()) {
+            return new ArrayList<>();
         }
 
-        List<Session> allSessions = loadSessions();
+        List<Session> master = masterSessions();
         List<Session> accountSessions = new ArrayList<>();
 
-        for (Session session : allSessions) {
-            if (accountId.equals(session.getAccountId())) {
-                accountSessions.add(session);
+        for (Session session : master) {
+            if (targetAccountId.equals(session.getAccountId())) {
+                accountSessions.add(copyOf(session));
             }
         }
 
@@ -182,6 +261,165 @@ public class SessionStore {
             return Long.compare(s2.getLastMessageTime(), s1.getLastMessageTime());
         });
         return sessions;
+    }
+
+    /**
+     * 用服务器返回的会话列表批量同步某个账号的本地缓存
+     *
+     * 旧路径对每个会话各调一次 getSession + addOrUpdateSession（两者内部都是
+     * 「解析整份 sessions JSON + 序列化整份 JSON」），N 个会话即 O(N²) 次 JSON
+     * 操作；而会话列表每 5 秒刷新一次，这段循环几乎把主线程钉住。这里改成
+     * 「读一次 → 内存里改 N 条 → 写一次」，并且只有真的改动了才落盘。
+     *
+     * 同步的字段集合与旧实现保持一致：title / lastMessage / lastMessageTime /
+     * messageCount / provider / model / cwd / inProgress / pinned / usage。
+     * 本地专有状态（草稿、未读数、firstMessageIndex、reasoningEffort、
+     * asrEngine）一律保持不动，不能因为一次列表刷新被覆盖。
+     *
+     * @param accountId      账号 ID（只删除该账号的会话），null/空表示当前账号
+     * @param serverSessions 服务器返回的会话列表
+     * @return 本地缓存发生变化的会话数（0 表示列表无需重载）
+     */
+    public int syncSessionsFromServer(String accountId, List<Session> serverSessions) {
+        if (serverSessions == null) {
+            return 0;
+        }
+        String targetAccountId = resolveAccountId(accountId);
+
+        List<Session> sessions = loadSessions();
+        Map<String, Session> localById = new HashMap<>();
+        for (Session session : sessions) {
+            localById.put(session.getSessionId(), session);
+        }
+
+        Set<String> serverIds = new HashSet<>();
+        int changed = 0;
+
+        // 同步：添加或更新本地会话
+        for (Session serverSession : serverSessions) {
+            String sessionId = serverSession.getSessionId();
+            if (sessionId == null || sessionId.isEmpty()) {
+                continue;
+            }
+            serverIds.add(sessionId);
+
+            Session localSession = localById.get(sessionId);
+            if (localSession == null) {
+                // 新会话，直接添加（包括 pinned 状态）
+                serverSession.setAccountId(targetAccountId);
+                sessions.add(serverSession);
+                localById.put(sessionId, serverSession);
+                changed++;
+                continue;
+            }
+            if (applyServerFields(localSession, serverSession)) {
+                changed++;
+            }
+        }
+
+        // 同步：删除服务器没有的本地会话（只删除本次同步的账号）
+        List<String> removedIds = new ArrayList<>();
+        for (Iterator<Session> it = sessions.iterator(); it.hasNext(); ) {
+            Session localSession = it.next();
+            if (targetAccountId.equals(localSession.getAccountId())
+                    && !serverIds.contains(localSession.getSessionId())) {
+                removedIds.add(localSession.getSessionId());
+                it.remove();
+                changed++;
+            }
+        }
+
+        if (changed == 0) {
+            return 0;
+        }
+
+        saveSessions(sessions);
+        if (!removedIds.isEmpty()) {
+            removeInitializedSessions(removedIds);
+            clearDrafts(removedIds);
+        }
+        return changed;
+    }
+
+    /**
+     * 把服务器返回的字段写进本地会话，返回是否真的发生了变化
+     *
+     * 比较用原始标题（getRawTitle）：getTitle() 会截断并回落到首条消息/占位标题，
+     * 拿它比较会让「两边都是空标题」的会话每轮都被判成有变化，白写一次盘。
+     */
+    private static boolean applyServerFields(Session localSession, Session serverSession) {
+        boolean changed = false;
+
+        String title = serverSession.getRawTitle();
+        if (!Objects.equals(localSession.getRawTitle(), title)) {
+            localSession.setTitle(title);
+            changed = true;
+        }
+        String lastMessage = serverSession.getLastMessage();
+        if (!Objects.equals(localSession.getLastMessage(), lastMessage)) {
+            localSession.setLastMessage(lastMessage);
+            changed = true;
+        }
+        if (localSession.getLastMessageTime() != serverSession.getLastMessageTime()) {
+            localSession.setLastMessageTime(serverSession.getLastMessageTime());
+            changed = true;
+        }
+        if (localSession.getMessageCount() != serverSession.getMessageCount()) {
+            localSession.setMessageCount(serverSession.getMessageCount());
+            changed = true;
+        }
+        if (!Objects.equals(localSession.getProvider(), serverSession.getProvider())) {
+            localSession.setProvider(serverSession.getProvider());
+            changed = true;
+        }
+        if (!Objects.equals(localSession.getModel(), serverSession.getModel())) {
+            localSession.setModel(serverSession.getModel());
+            changed = true;
+        }
+        if (!Objects.equals(localSession.getCwd(), serverSession.getCwd())) {
+            localSession.setCwd(serverSession.getCwd());
+            changed = true;
+        }
+        if (localSession.isInProgress() != serverSession.isInProgress()) {
+            localSession.setInProgress(serverSession.isInProgress());
+            changed = true;
+        }
+        // 同步 pinned 状态
+        if (localSession.isPinned() != serverSession.isPinned()) {
+            localSession.setPinned(serverSession.isPinned());
+            changed = true;
+        }
+        // 同步 usage 统计（tokens 消耗）
+        if (localSession.getUsageTotalTokens() != serverSession.getUsageTotalTokens()) {
+            localSession.setUsageTotalTokens(serverSession.getUsageTotalTokens());
+            changed = true;
+        }
+        if (localSession.getUsagePromptTokens() != serverSession.getUsagePromptTokens()) {
+            localSession.setUsagePromptTokens(serverSession.getUsagePromptTokens());
+            changed = true;
+        }
+        if (localSession.getUsageCompletionTokens() != serverSession.getUsageCompletionTokens()) {
+            localSession.setUsageCompletionTokens(serverSession.getUsageCompletionTokens());
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * 把 null/空账号 ID 落回「当前账号」（与 loadSessions(accountId) 的口径一致）
+     */
+    private String resolveAccountId(String accountId) {
+        if (accountId != null && !accountId.isEmpty()) {
+            return accountId;
+        }
+        if (accountStore == null) {
+            return accountId != null ? accountId : "";
+        }
+        Account currentAccount = accountStore.getCurrentAccount();
+        if (currentAccount != null && currentAccount.getId() != null) {
+            return currentAccount.getId();
+        }
+        return accountId != null ? accountId : "";
     }
 
     /**
@@ -276,18 +514,27 @@ public class SessionStore {
 
     /**
      * 清除会话的未读消息数
+     *
+     * 未读数本来就是 0 时不写盘：点击会话每次都会调这里，白写一次整份 sessions
+     * JSON 只会把点击路径拖慢，列表却什么都不会变。
      */
     public void clearUnreadCount(String sessionId) {
         List<Session> sessions = loadSessions();
+        boolean changed = false;
 
         for (Session session : sessions) {
             if (session.getSessionId().equals(sessionId)) {
-                session.setUnreadCount(0);
+                if (session.getUnreadCount() != 0) {
+                    session.setUnreadCount(0);
+                    changed = true;
+                }
                 break;
             }
         }
 
-        saveSessions(sessions);
+        if (changed) {
+            saveSessions(sessions);
+        }
     }
 
     /**
@@ -443,17 +690,17 @@ public class SessionStore {
      * 获取会话数量
      */
     public int getSessionCount() {
-        return loadSessions().size();
+        return masterSessions().size();
     }
 
     /**
      * 根据 ID 获取会话
      */
     public Session getSession(String sessionId) {
-        List<Session> sessions = loadSessions();
-        for (Session session : sessions) {
+        List<Session> master = masterSessions();
+        for (Session session : master) {
             if (session.getSessionId().equals(sessionId)) {
-                return session;
+                return copyOf(session);
             }
         }
         return null;
@@ -517,12 +764,50 @@ public class SessionStore {
     }
 
     /**
+     * 批量添加已初始化的会话（一次读写代替 N 次）
+     */
+    public void addInitializedSessions(Collection<String> sessionIds) {
+        if (sessionIds == null || sessionIds.isEmpty()) {
+            return;
+        }
+        Set<String> initializedSessions = loadInitializedSessions();
+        boolean changed = false;
+        for (String sessionId : sessionIds) {
+            if (sessionId != null && !sessionId.isEmpty() && initializedSessions.add(sessionId)) {
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveInitializedSessions(initializedSessions);
+        }
+    }
+
+    /**
      * 移除已初始化的会话
      */
     public void removeInitializedSession(String sessionId) {
         Set<String> initializedSessions = loadInitializedSessions();
         initializedSessions.remove(sessionId);
         saveInitializedSessions(initializedSessions);
+    }
+
+    /**
+     * 批量移除已初始化的会话（一次读写代替 N 次）
+     */
+    private void removeInitializedSessions(Collection<String> sessionIds) {
+        if (sessionIds == null || sessionIds.isEmpty()) {
+            return;
+        }
+        Set<String> initializedSessions = loadInitializedSessions();
+        boolean changed = false;
+        for (String sessionId : sessionIds) {
+            if (initializedSessions.remove(sessionId)) {
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveInitializedSessions(initializedSessions);
+        }
     }
 
     /**
@@ -583,9 +868,16 @@ public class SessionStore {
 
     /**
      * 保存单个会话的已读消息数
+     *
+     * 记的数和已存的一样时直接返回：点击会话每次都会调这里，重复序列化整份
+     * read_message_counts JSON 换不来任何变化。
      */
     public void saveReadMessageCount(String sessionId, int count) {
         Map<String, Integer> readCounts = loadReadMessageCounts();
+        Integer current = readCounts.get(sessionId);
+        if (current != null && current.intValue() == count) {
+            return;
+        }
         readCounts.put(sessionId, count);
         saveReadMessageCounts(readCounts);
     }
@@ -641,6 +933,25 @@ public class SessionStore {
     }
 
     /**
+     * 批量清除草稿（一次读写代替 N 次）
+     */
+    private void clearDrafts(Collection<String> sessionIds) {
+        if (sessionIds == null || sessionIds.isEmpty()) {
+            return;
+        }
+        Map<String, String> drafts = loadDrafts();
+        boolean changed = false;
+        for (String sessionId : sessionIds) {
+            if (drafts.remove(sessionId) != null) {
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveDrafts(drafts);
+        }
+    }
+
+    /**
      * 保存草稿映射
      */
     private void saveDrafts(Map<String, String> drafts) {
@@ -659,13 +970,17 @@ public class SessionStore {
      * 加载草稿映射
      */
     private Map<String, String> loadDrafts() {
-        Map<String, String> drafts = new HashMap<>();
-        String jsonStr = store.getString(KEY_DRAFTS, "");
+        return parseDrafts(store.getString(KEY_DRAFTS, ""));
+    }
 
-        if (jsonStr.isEmpty()) {
+    /**
+     * 解析草稿 JSON
+     */
+    private static Map<String, String> parseDrafts(String jsonStr) {
+        Map<String, String> drafts = new HashMap<>();
+        if (jsonStr == null || jsonStr.isEmpty()) {
             return drafts;
         }
-
         try {
             JSONObject json = new JSONObject(jsonStr);
             Iterator<String> keys = json.keys();
@@ -676,7 +991,6 @@ public class SessionStore {
         } catch (JSONException e) {
             e.printStackTrace();
         }
-
         return drafts;
     }
 
