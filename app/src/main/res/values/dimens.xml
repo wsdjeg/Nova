@@ -16,6 +16,12 @@
     <!-- 卡片阴影高度：3dp（2dp 在浅色页面上看不出，4dp 会让气泡"浮起来"） -->
     <dimen name="message_card_elevation">3dp</dimen>
 
+    <!-- 阴影高度自适应基准：卡片高度不超过它时用满 @dimen/message_card_elevation，
+         超过后按 ref / height 等比收缩（见 MessageAdapter#installAdaptiveShadow）。
+         取值 = 一屏左右的高度：再高的卡片已经不像"浮起的气泡"，
+         而平台的 spot 阴影会随卡片高度线性变大（见 AGENTS.md）。 -->
+    <dimen name="message_card_elevation_ref_height">600dp</dimen>
+
     <!-- 工具卡片内容块的同心圆角 = 卡片圆角 - 卡片内边距 = 16 - 12 = 4dp
          （见 drawable/tool_content_bg.xml；卡片改了圆角 / 内边距必须同步改这里） -->
     <dimen name="tool_content_radius">4dp</dimen>

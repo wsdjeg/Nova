@@ -16,6 +16,7 @@
          所以底色 / 圆角 / 内边距与改动前一致（CardView 只贡献轮廓阴影，
          21+ 上 cardElevation 不会加内边距，布局尺寸不变）。 -->
     <androidx.cardview.widget.CardView
+        android:id="@+id/cardContent"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:maxWidth="320dp"

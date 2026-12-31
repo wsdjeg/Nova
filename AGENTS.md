@@ -137,7 +137,8 @@ values live in `res/values/dimens.xml` as tokens - never write the literals agai
 |-------|-------|---------|
 | `message_card_radius` | 16dp | every chat card's corner radius |
 | `message_card_padding` | 12dp | every chat card's inner padding |
-| `message_card_elevation` | 3dp | every chat card's shadow height |
+| `message_card_elevation` | 3dp | every chat card's shadow height (cap, see "Adaptive Shadow Height") |
+| `message_card_elevation_ref_height` | 600dp | height above which the shadow shrinks |
 | `tool_content_radius` | 4dp | `message_card_radius - message_card_padding` (tool inner block) |
 
 | Card | Android host | Shadow |
@@ -248,6 +249,66 @@ Rules to keep when touching this code path:
   `dimens.xml` on Android (`@dimen/message_card_*`) and from `CARD_RADIUS` /
   `CARD_PADDING` on desktop (`cardSurfaceStyle()`); a literal `16` / `10` / `12`
   in a new card is exactly how the four cards drifted apart in the first place.
+
+### Adaptive Shadow Height (tall cards must not grow a grey band)
+
+A content card taller than the screen shows a visibly thick grey band under its
+bottom edge, while a short bubble looks fine with the same 3dp elevation.
+
+The platform spot shadow is **not** a fixed offset: Skia derives it from the
+outline scaled about the view's local origin and pushed away from the window
+light (`src/core/SkDrawShadowInfo.h`, `GetSpotParams` / `GetSpotShadowTransform`):
+
+```
+zRatio = clamp(elevation / (lightZ - elevation), 0, 0.95)
+scale  = clamp(lightZ / (lightZ - elevation), 1, 1.95)      // multiplies absolute px
+offset = zRatio * (cardCenter - light)                      // light sits at window top
+blur   = lightRadius * zRatio
+```
+
+The framework light comes from `core/res/res/values/dimens.xml`
+(`light_z = 600dp`, `light_radius = 800dp`, `light_y = 0dp` - i.e. the top edge
+of the window). So everything scales with `elevation × distance from the light`:
+
+| Card height | bottom-edge drift (`(scale-1) × height` for 3dp) |
+|---|---|
+| 100dp bubble | ≈ 0.5dp - invisible |
+| 600dp | ≈ 3dp |
+| 3000dp (two screens) | ≈ 15dp, plus offset + blur -> 20-25dp band |
+
+`MessageAdapter#installAdaptiveShadow(View card)` (called from
+`onCreateViewHolder` for all four cards, on the view that owns the outline:
+`cardContent` / `reasoningCard` / `toolCallCard` / `toolResultCard` / user
+`messageText`) therefore shrinks the elevation as the card grows:
+
+```
+height <= @dimen/message_card_elevation_ref_height (600dp) -> 3dp   (unchanged)
+height >  600dp -> 3dp * 600dp / height                              (a few tenths)
+```
+
+Rules to keep when touching this code path:
+
+- **Do not "fix" it by lowering `message_card_elevation` globally.** The band is
+  proportional to `elevation × height`, so a smaller constant only hides the
+  small-card shadow we deliberately keep (see "the current spec is 60% + 3dp").
+  The shrink has to be conditional on height, which is why it lives in code.
+- **Do not switch the shadow off (elevation 0) above some threshold.** A tall
+  reply is still a card; a hard cut would make long answers visibly change
+  surface family at an arbitrary length.
+- It is driven by `OnLayoutChangeListener`, not by `onBindViewHolder`: the height
+  only exists after layout, and streaming re-renders the card every 80 ms. The
+  listener is installed once per ViewHolder (so once per recycled view) - do not
+  move it into `onBind` where it would stack listeners.
+- The early-return compares the target with `getElevation()` and `setElevation`
+  never triggers a layout pass, so there is no layout loop.
+- `CardView` must be updated through `setCardElevation(...)` (its `CardViewImpl`
+  owns the shadow), the other three through `View#setElevation`. The helper
+  branches on `instanceof CardView` - keep that check if a fifth card is added.
+- Desktop needs nothing: JavaFX `DropShadow` (see `ChatPane#createCardShadow`)
+  has a constant radius/offset and does not scale with the node's size.
+- The token `message_card_elevation_ref_height` is the only new knob; it is
+  `600dp` ≈ one screen, i.e. "past this the card stops looking like a floating
+  bubble". Tuning it moves the whole curve, so change it in `dimens.xml` only.
 
 ### Tool Card Inner Content Radius (concentric)
 

@@ -19,6 +19,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
+import androidx.cardview.widget.CardView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
@@ -792,6 +793,7 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             case TYPE_REASONING:
                 view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.item_reasoning, parent, false);
+                installAdaptiveShadow(view.findViewById(R.id.reasoningCard));
                 return new ReasoningViewHolder(view);
 
             case TYPE_ERROR:
@@ -807,23 +809,78 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             case TYPE_USER:
                 view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.item_message_user, parent, false);
+                // 用户气泡同样参与阴影高度自适应（长消息也会高过一屏）
+                installAdaptiveShadow(view.findViewById(R.id.messageText));
                 return new MessageViewHolder(view);
 
             case TYPE_TOOL_CALL:
                 view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.item_tool_call, parent, false);
+                installAdaptiveShadow(view.findViewById(R.id.toolCallCard));
                 return new ToolCallViewHolder(view);
 
             case TYPE_TOOL_RESULT:
                 view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.item_tool_result, parent, false);
+                installAdaptiveShadow(view.findViewById(R.id.toolResultCard));
                 return new ToolResultViewHolder(view);
 
             default: // TYPE_BOT
                 view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.item_message_bot, parent, false);
+                installAdaptiveShadow(view.findViewById(R.id.cardContent));
                 return new MessageViewHolder(view);
         }
+    }
+
+    /**
+     * 让卡片阴影高度随卡片高度自适应
+     *
+     * 平台的 spot 阴影不是固定偏移，而是把卡片轮廓按
+     * `scale = lightZ / (lightZ - elevation)` 绕窗口原点放大，再沿远离光源的方向
+     * 平移 `elevation / (lightZ - elevation) × (卡片中心 - 光源)`
+     * （见 Skia SkDrawShadowInfo.h 的 GetSpotParams / GetSpotShadowTransform；
+     * 光源 light_z = 600dp、light_radius = 800dp 来自 framework 的 dimens）。
+     * 放大倍数本身很小（3dp → 0.5%），但它是乘在**绝对设备坐标**上的：
+     * 气泡那么矮时 0.5% 只有零点几 dp，看不出来；卡片一旦高过一屏，
+     * 下沿被推到几千 px 之外，缩放位移 + 平移 + 模糊叠加就是十几到二十几 dp
+     * 的灰影，于是"卡片越高，下方阴影越多"。
+     *
+     * 位移与 elevation 成正比，所以按 `refHeight / height` 等比收缩，
+     * 就能把这圈灰影钉回"一张一屏高卡片"的量级（≈ 3dp）：
+     *
+     *   height <= refHeight  ->  @dimen/message_card_elevation（3dp，维持原样）
+     *   height >  refHeight  ->  3dp × refHeight / height
+     *
+     * 只调阴影高度：圆角 / 内边距 / 底色 / 无描边这些 token 一律不动。
+     * 高度要等布局完成才知道（流式输出时 Markwon 会不断把卡片撑高），
+     * 因此挂在 OnLayoutChangeListener 上；算出目标值与当前值相同时直接跳过，
+     * setElevation 不触发布局，不会形成布局循环。
+     */
+    private void installAdaptiveShadow(View card) {
+        if (card == null) return;
+        final float maxElevation =
+            context.getResources().getDimension(R.dimen.message_card_elevation);
+        final float refHeight =
+            context.getResources().getDimension(R.dimen.message_card_elevation_ref_height);
+        if (maxElevation <= 0f || refHeight <= 0f) return;
+        card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int height = b - t;
+            if (height <= 0) return;
+            float target = height > refHeight
+                ? maxElevation * refHeight / height
+                : maxElevation;
+            if (v instanceof CardView) {
+                // CardView 的阴影走自己的 CardViewImpl，读和写都走 cardElevation，
+                // 不与 View#getElevation 混用（两者在低版本实现上可能不同步）
+                CardView cardView = (CardView) v;
+                if (Math.abs(target - cardView.getCardElevation()) < 0.01f) return;
+                cardView.setCardElevation(target);
+            } else {
+                if (Math.abs(target - v.getElevation()) < 0.01f) return;
+                v.setElevation(target);
+            }
+        });
     }
 
     @Override

@@ -16,6 +16,7 @@
 
     <!-- Tool call card -->
     <LinearLayout
+        android:id="@+id/toolCallCard"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
