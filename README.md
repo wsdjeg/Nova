@@ -4,11 +4,13 @@
 
 **Your AI conversations, everywhere.**
 
-An Android client for [chat.nvim](https://nvim.chat), the Neovim AI chat plugin.
-Continue your AI sessions away from the keyboard.
+An **Android** and **desktop** (Windows / macOS / Linux) client for
+[chat.nvim](https://nvim.chat), the Neovim AI chat plugin. Continue your AI
+sessions away from the keyboard - on your phone or on your computer.
 
-[![Platform](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
-[![API](https://img.shields.io/badge/API-24%2B-brightgreen.svg)](https://developer.android.com/about/versions/nougat)
+[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Desktop-green.svg)](https://nvim.chat)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-brightgreen.svg)](https://developer.android.com/about/versions/nougat)
+[![Desktop](https://img.shields.io/badge/Desktop-Windows%20%7C%20macOS%20%7C%20Linux-blue.svg)](#desktop-client)
 [![Language](https://img.shields.io/badge/Language-Java-orange.svg)](https://www.java.com)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 
