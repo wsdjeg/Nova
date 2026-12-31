@@ -917,6 +917,18 @@ Rules to keep when touching this code path:
   `notifyDataSetChanged()`.
 - `sameContent()` compares every line, not just the first and last: two different
   filter results can share count, head and tail.
+- **A full load (`after < 0`) must carry `tail`, and only a full load.** Both
+  clients send `tail=INITIAL_TAIL_LINES` (100) when `after < 0`, and `tail=0`
+  once the cursor is aligned. A first load with `tail=0` asks the server for the
+  **whole** runtime buffer - a log that has been running for days is tens of
+  thousands of lines, and pulling that into a `RecyclerView` / `ListView`
+  freezes the page. The opposite mistake is just as bad: putting `tail=100` on a
+  cursor poll silently drops the middle of a burst that grew more than 100 lines
+  between two rounds.
+- `tail` is a *filter*, not a cursor input: `next` is still the raw buffer size,
+  so a `tail=100` first screen aligns the cursor to the very end and the next
+  poll (no `tail`) picks up from there with nothing lost. This is why the tail
+  value never needs to be stored or echoed back.
 
 ### Image Attachments (`images` on `POST /`)
 

@@ -54,6 +54,16 @@ final class ServerLogPane extends BorderPane {
     /** 自动刷新间隔（与 Android 端一致：3 秒） */
     private static final long AUTO_REFRESH_MS = 3000L;
 
+    /**
+     * 首次 / 全量请求只取末尾这么多行（与 Android 端 INITIAL_TAIL_LINES 一致）
+     *
+     * 服务端日志缓冲区可以长得很大（几万行），全量拉回来会让列表卡住；
+     * 游标对齐之后的增量轮询不带 tail —— 否则一次涌出超过该行数时
+     * 中间部分会被无声丢掉。next 恒等于原始总行数，所以带 tail 的首屏
+     * 照样把游标对齐到缓冲区末尾。
+     */
+    private static final int INITIAL_TAIL_LINES = 100;
+
     private final DesktopApp app;
 
     /**
@@ -197,7 +207,9 @@ final class ServerLogPane extends BorderPane {
         }
         // 游标可用且已对齐时只取新增行；首次加载 / 旧版服务端退化为全量
         final int after = cursorSupported ? logCursor : -1;
-        apiClient.getLogs(levelFilter, null, 0, after, new ApiClient.LogsCallback() {
+        // 全量请求（after < 0）只取末尾 INITIAL_TAIL_LINES 行；增量请求不带 tail
+        final int tail = after < 0 ? INITIAL_TAIL_LINES : 0;
+        apiClient.getLogs(levelFilter, null, tail, after, new ApiClient.LogsCallback() {
             @Override
             public void onSuccess(LogsPage page) {
                 if (seq != requestSeq) {

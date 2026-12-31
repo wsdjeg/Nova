@@ -55,6 +55,13 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
 
     private static final long AUTO_REFRESH_INTERVAL_MS = 3000;
 
+    /**
+     * 首次 / 全量请求只取末尾这么多行。
+     * 服务端日志缓冲区可以长得很大（几万行），全量拉回手机会直接卡死；
+     * 游标对齐之后的增量轮询不带 tail（否则一次涌出超过该行数会丢中间部分）。
+     */
+    private static final int INITIAL_TAIL_LINES = 100;
+
     /** 旋转屏幕后恢复所选账号的 key */
     private static final String STATE_ACCOUNT_ID = "state_server_log_account_id";
 
@@ -364,7 +371,12 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
         }
         // 游标可用且已对齐时只取新增行；首次加载 / 旧版服务端退化为全量
         final int after = cursorSupported ? logCursor : -1;
-        apiClient.getLogs(levelFilter, null, 0, after, new ApiClient.LogsCallback() {
+        // 全量请求（after < 0）只取末尾 INITIAL_TAIL_LINES 行，否则服务端会把
+        // 整个日志缓冲区倒回来，手机上直接卡死；增量请求绝不能带 tail ——
+        // 一次涌出超过 tail 行时中间部分会被无声丢掉。
+        // next 恒等于原始总行数，所以带 tail 的首屏照样把游标对齐到缓冲区末尾。
+        final int tail = after < 0 ? INITIAL_TAIL_LINES : 0;
+        apiClient.getLogs(levelFilter, null, tail, after, new ApiClient.LogsCallback() {
             @Override
             public void onSuccess(LogsPage page) {
                 runOnUiThread(() -> {
