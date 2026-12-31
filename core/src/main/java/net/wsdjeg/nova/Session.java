@@ -182,6 +182,15 @@ public class Session {
     }
     
     /**
+     * 会话列表右侧窄列（item_session.xml 的 rightArea）专用的时间显示
+     * 列宽固定，由 TimeUtils#formatListTime 显式按行拆分，最多两行：
+     * 今天 HH:mm；今年 MM-dd / HH:mm；往年 yyyy / MM-dd
+     */
+    public String getFormattedListTime() {
+        return TimeUtils.formatListTime(lastMessageTime);
+    }
+    
+    /**
      * 获取会话信息显示
      * 格式：provider / model
      */

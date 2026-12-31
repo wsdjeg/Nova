@@ -26,21 +26,25 @@
     分割线由 RecyclerView 的 DividerItemDecoration 提供
     -->
 
-    <!-- 右侧区域容器：36dp宽，垂直居中于三行内容 -->
+    <!-- 右侧区域容器：44dp宽（时间最多两行：12-31 / 12:31，36dp 宽会把 MM-dd 再折断），
+         垂直居中于三行内容 -->
     <FrameLayout
         android:id="@+id/rightArea"
-        android:layout_width="36dp"
+        android:layout_width="44dp"
         android:layout_height="36dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent">
 
-        <!-- 时间（默认显示） -->
+        <!-- 时间（默认显示）
+             文案来自 TimeUtils#formatListTime：换行符由代码显式写入
+             （12-31\n12:31），所以这里只允许两行，不再依赖布局自动折行 -->
         <TextView
             android:id="@+id/textSessionTime"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center"
+            android:maxLines="2"
             android:text="12:00"
             android:textSize="12sp"
             android:textColor="@color/text_hint" />

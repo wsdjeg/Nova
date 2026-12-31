@@ -54,6 +54,50 @@ public class TimeUtils {
     }
 
     /**
+     * 会话列表右侧窄列用的时间格式（列宽固定，最多两行）
+     *
+     * 与 {@link #formatTime(long)} 的区别：会话列表右侧的时间列只有 44dp 宽，
+     * "yyyy-MM-dd HH:mm"（16 个字符）会被折成三行，而容器高度只有 36dp，
+     * 第三行只能露出一半。所以这里显式按行拆分，保证每行都能放进窄列：
+     *
+     * - 今天："HH:mm"
+     * - 今年（非今天）："MM-dd" + 换行 + "HH:mm"
+     * - 往年："yyyy" + 换行 + "MM-dd"（时分对一年前的会话没有意义，不再显示）
+     *
+     * 换行符是显式写入的，不依赖平台在连字符处折行（否则会折成 "2026-" + "12-31"）。
+     *
+     * @param timestamp 毫秒时间戳
+     * @return 格式化后的时间字符串（可能包含换行符）
+     */
+    public static String formatListTime(long timestamp) {
+        if (timestamp <= 0) {
+            return "";
+        }
+
+        Date messageDate = new Date(timestamp);
+        Calendar messageCal = Calendar.getInstance();
+        messageCal.setTime(messageDate);
+        Calendar nowCal = Calendar.getInstance();
+
+        // 今天：HH:mm
+        if (isSameDay(messageCal, nowCal)) {
+            return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(messageDate);
+        }
+
+        String day = new SimpleDateFormat("MM-dd", Locale.getDefault()).format(messageDate);
+
+        // 今年但非今天：MM-dd / HH:mm
+        if (messageCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)) {
+            String hm = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(messageDate);
+            return day + "\n" + hm;
+        }
+
+        // 往年：yyyy / MM-dd
+        String year = new SimpleDateFormat("yyyy", Locale.getDefault()).format(messageDate);
+        return year + "\n" + day;
+    }
+
+    /**
      * 格式化聊天时间轴节点文字
      *
      * 时间是消息流中的独立分隔节点，而非每条消息的属性。

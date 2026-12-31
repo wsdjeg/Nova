@@ -142,7 +142,9 @@ public class SessionAdapter extends RecyclerView.Adapter<SessionAdapter.SessionV
             // 未在进行：显示时间，根据未读数量显示徽章
             holder.progressSpinner.setVisibility(View.GONE);
             holder.textTime.setVisibility(View.VISIBLE);
-            holder.textTime.setText(session.getFormattedTime());
+            // 右侧窄列（44dp）专用格式：最多两行，换行符由 TimeUtils#formatListTime 写入
+            // （getFormattedTime 的 "yyyy-MM-dd HH:mm" 会被折成三行并溢出 36dp 容器）
+            holder.textTime.setText(session.getFormattedListTime());
             
             // 未读数量（右上角徽章）
             int unreadCount = session.getUnreadCount();
