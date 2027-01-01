@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.wsdjeg.nova.Account;
+import net.wsdjeg.nova.ServerAddress;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -77,8 +78,18 @@ public class AccountStore {
                 if (json.has("host")) {
                     account.setHost(json.getString("host"));
                     account.setPort(json.optInt("port", 8080));
+                    account.setScheme(json.optString("scheme", ""));
+                    // 老版本把用户输入的 scheme 原样存进了 host，拼出来就是
+                    // https://https://host：这里剥掉并落回 scheme / 端口
+                    repairLegacyAddress(account);
                 } else {
+                    // 更早的数据只有一个 url 字段：解析出 host / port / scheme
                     account.setUrl(json.optString("url", ""));
+                    String savedScheme = json.optString("scheme", "");
+                    // 只有真的写了协议才覆盖 —— 空串会把 url 里解析出的协议抹掉
+                    if (!savedScheme.isEmpty()) {
+                        account.setScheme(savedScheme);
+                    }
                 }
 
                 account.setApiKey(json.optString("apiKey", ""));
@@ -161,6 +172,26 @@ public class AccountStore {
     }
 
     /**
+     * 修复旧数据里「host 带着 scheme / 端口」的地址
+     *
+     * 老版本保存时把用户在地址栏里写的内容原样存进了 host 字段：
+     * - {@code https://chat.example.com} -> 拼 URL 又补一次协议，得到
+     *   {@code https://https://host}，一直连不上；
+     * - {@code chat.example.com:8443} -> 拼 URL 得到一个多了一段端口的地址
+     *   （{@code http://chat.example.com:8443:8080}）。
+     *
+     * 加载时一次性剥干净并落回 scheme / port 字段 —— 用户不必重新编辑账号。
+     * 对干净的 host 是幂等的（不改变任何值），所以无条件调用即可。
+     */
+    private void repairLegacyAddress(Account account) {
+        ServerAddress address = ServerAddress.repairSaved(
+                account.getHost(), account.getPort(), account.getScheme());
+        account.setHost(address.getHost());
+        account.setPort(address.getPort());
+        account.setScheme(address.getScheme());
+    }
+
+    /**
      * 保存账号列表
      */
     private void saveAccounts() {
@@ -172,6 +203,8 @@ public class AccountStore {
                 json.put("name", account.getName());
                 json.put("host", account.getHost());
                 json.put("port", account.getPort());
+                // 显式协议只在用户真的写过时落盘（空串 = 按端口反推）
+                json.put("scheme", account.getScheme() != null ? account.getScheme() : "");
                 json.put("url", account.getUrl());  // 兼容旧版本
                 json.put("apiKey", account.getApiKey() != null ? account.getApiKey() : "");
                 json.put("isDefault", account.isActive());
@@ -565,6 +598,7 @@ public class AccountStore {
                 json.put("name", account.getName());
                 json.put("host", account.getHost());
                 json.put("port", account.getPort());
+                json.put("scheme", account.getScheme() != null ? account.getScheme() : "");
                 json.put("apiKey", account.getApiKey() != null ? account.getApiKey() : "");
                 json.put("isDefault", account.isActive());
                 json.put("createdAt", account.getCreatedAt());
@@ -611,7 +645,9 @@ public class AccountStore {
             JSONObject json = accountsArray.getJSONObject(i);
 
             // 检查是否已存在相同 host 的账号
-            String host = json.optString("host", "");
+            // 先剥掉旧导出文件里带的 scheme，否则 https://host 与已存在的
+            // host 判不出重复，同一台服务器会被导进来两次
+            String host = ServerAddress.normalizeHost(json.optString("host", ""));
             if (!host.isEmpty() && isHostExists(host)) {
                 // 跳过已存在的账号
                 continue;
@@ -623,6 +659,9 @@ public class AccountStore {
             account.setName(json.optString("name", ""));
             account.setHost(host);
             account.setPort(json.optInt("port", 8080));
+            account.setScheme(json.optString("scheme", ""));
+            // 旧导出文件里 host 可能带着 scheme（https://https://host 的成因）
+            repairLegacyAddress(account);
             account.setApiKey(json.optString("apiKey", ""));
             account.setCreatedAt(json.optLong("createdAt", System.currentTimeMillis()));
             account.setLastUsedAt(json.optLong("lastUsedAt", System.currentTimeMillis()));
@@ -709,6 +748,9 @@ public class AccountStore {
             account.setName(json.optString("name", ""));
             account.setHost(json.optString("host", ""));
             account.setPort(json.optInt("port", 8080));
+            account.setScheme(json.optString("scheme", ""));
+            // 旧导出文件里 host 可能带着 scheme（https://https://host 的成因）
+            repairLegacyAddress(account);
             account.setApiKey(json.optString("apiKey", ""));
             account.setCreatedAt(json.optLong("createdAt", System.currentTimeMillis()));
             account.setLastUsedAt(json.optLong("lastUsedAt", System.currentTimeMillis()));

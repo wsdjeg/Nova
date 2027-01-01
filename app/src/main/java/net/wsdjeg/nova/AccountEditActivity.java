@@ -21,6 +21,13 @@ import com.google.android.material.card.MaterialCardView;
  * 账号编辑界面
  * 用于添加新账号或编辑现有账号
  *
+ * 服务器地址的解析统一走 {@link ServerAddress}，与桌面端 AccountEditorPane
+ * 同一条规则：
+ * - 地址里写了 scheme（https://host）会被识别，而不是原样存进 host 再补一次
+ *   协议（那会拼出 https://https://host，一直连不上）；
+ * - 端口留空时按 scheme 取默认（https -> 443 / http -> 80），裸主机才落回 8080；
+ * - 「测试连接」与「保存」用同一份解析结果，不会出现测试通过、保存后连不上。
+ *
  * 微信集成的入口也在本页：微信凭证保存在账号对应的服务端上，
  * 因此不同账号的微信登录状态彼此独立，放在全局设置页会让人误以为整机一份。
  * 新建账号时还没有 account_id（也还没有已保存的服务端地址），本区块隐藏，
@@ -114,7 +121,10 @@ public class AccountEditActivity extends AppCompatActivity {
                 getSupportActionBar().setTitle(R.string.title_account_edit);
                 
                 etName.setText(account.getName());
-                etHost.setText(account.getHost());
+                // https 跑在非 443 端口（或 http 跑在 443）时把 scheme 显示回来，
+                // 否则保存一轮会把显式协议丢掉
+                etHost.setText(ServerAddress.displayHost(
+                        account.getHost(), account.getScheme(), account.getPort()));
                 
                 int port = account.getPort();
                 if (port > 0) {
@@ -210,14 +220,9 @@ public class AccountEditActivity extends AppCompatActivity {
             return;
         }
         
-        int port = 8080; // 默认端口
-        if (!TextUtils.isEmpty(portStr)) {
-            try {
-                port = Integer.parseInt(portStr);
-            } catch (NumberFormatException e) {
-                Toast.makeText(this, getString(R.string.port_format_error), Toast.LENGTH_SHORT).show();
-                return;
-            }
+        ServerAddress address = parseAddress(host, portStr);
+        if (address == null) {
+            return;
         }
         
         // 取色器返回的已归一化颜色索引：-1（跟随全局）或 0-4
@@ -228,8 +233,9 @@ public class AccountEditActivity extends AppCompatActivity {
             Account account = accountManager.getAccountById(accountId);
             if (account != null) {
                 account.setName(name);
-                account.setHost(host);
-                account.setPort(port);
+                account.setHost(address.getHost());
+                account.setPort(address.getPort());
+                account.setScheme(address.getScheme());
                 account.setApiKey(apiKey);
                 account.setColorIndex(colorIndex);
                 accountManager.updateAccount(account);
@@ -241,8 +247,9 @@ public class AccountEditActivity extends AppCompatActivity {
             // 新增模式：创建新账号
             Account account = new Account();
             account.setName(name);
-            account.setHost(host);
-            account.setPort(port);
+            account.setHost(address.getHost());
+            account.setPort(address.getPort());
+            account.setScheme(address.getScheme());
             account.setApiKey(apiKey);
             account.setColorIndex(colorIndex);
             accountManager.addAccount(account);
@@ -255,6 +262,23 @@ public class AccountEditActivity extends AppCompatActivity {
         finish();
     }
     
+    /**
+     * 解析「服务器地址 + 端口」两个输入框
+     *
+     * 保存与测试连接共用同一条解析路径（{@link ServerAddress#parse}），
+     * 避免出现「测试连接能过、保存后连不上」这种只有地址写法不同的差异。
+     *
+     * @return 解析结果；端口非法时提示并返回 null
+     */
+    private ServerAddress parseAddress(String host, String portStr) {
+        try {
+            return ServerAddress.parse(host, portStr);
+        } catch (IllegalArgumentException e) {
+            Toast.makeText(this, getString(R.string.port_format_error), Toast.LENGTH_SHORT).show();
+            return null;
+        }
+    }
+    
     private void testConnection() {
         String host = etHost.getText().toString().trim();
         String portStr = etPort.getText().toString().trim();
@@ -265,24 +289,13 @@ public class AccountEditActivity extends AppCompatActivity {
             return;
         }
         
-        int port = 8080;
-        if (!TextUtils.isEmpty(portStr)) {
-            try {
-                port = Integer.parseInt(portStr);
-            } catch (NumberFormatException e) {
-                Toast.makeText(this, getString(R.string.port_format_error), Toast.LENGTH_SHORT).show();
-                return;
-            }
+        ServerAddress address = parseAddress(host, portStr);
+        if (address == null) {
+            return;
         }
         
-        // 构建完整 URL
-        String url = host;
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            url = "http://" + url;
-        }
-        if (port != 80 && port != 443 && !host.contains(":")) {
-            url = url + ":" + port;
-        }
+        // 用与保存完全一致的 URL（含协议与端口）去探测
+        String url = address.getUrl();
 
         // 使用 ApiCallback 而不是 TestConnectionCallback
         ApiClient.testConnection(url, apiKey, new ApiClient.ApiCallback() {

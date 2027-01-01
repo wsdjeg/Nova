@@ -229,8 +229,8 @@
     <string name="account_name">Account Name</string>
     <string name="account_name_hint">e.g. Home, Office, VPS</string>
     <string name="server_address">Server Address</string>
-    <string name="server_address_hint">IP or domain</string>
-    <string name="port_hint">Port</string>
+    <string name="server_address_hint">IP or domain, https:// allowed</string>
+    <string name="port_hint">Default by scheme</string>
     <string name="api_key_optional">API Key (optional)</string>
     <string name="api_key_hint">If the server requires authentication</string>
     <string name="tag_color">Tag Color</string>

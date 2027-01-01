@@ -12,6 +12,7 @@ import java.util.List;
 import net.wsdjeg.nova.ApiClient.ProvidersCallback;
 import net.wsdjeg.nova.ApiClient.SkillsCallback;
 import net.wsdjeg.nova.Provider;
+import net.wsdjeg.nova.ServerAddress;
 import net.wsdjeg.nova.Skill;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -119,13 +120,13 @@ public class ProviderApi {
             HttpURLConnection conn = null;
             BufferedReader br = null;
             try {
-                String url = serverUrl;
-                if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                    url = "http://" + url;
-                }
-
-                if (url.endsWith("/")) {
-                    url = url.substring(0, url.length() - 1);
+                // 与实例方法 / 其它请求走同一条规范化（补协议 / 去尾斜杠 /
+                // 收敛重复 scheme），否则静态入口与真实请求会拼出不同的地址
+                String url = ServerAddress.normalizeBaseUrl(serverUrl);
+                if (url.isEmpty()) {
+                    Platforms.get().post(() ->
+                        callback.onError("Please configure server URL"));
+                    return;
                 }
 
                 URL providersUrl = new URL(url + "/providers");

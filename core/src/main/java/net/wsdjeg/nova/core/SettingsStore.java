@@ -2,6 +2,7 @@ package net.wsdjeg.nova.core;
 
 import java.util.HashMap;
 import java.util.Map;
+import net.wsdjeg.nova.ServerAddress;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -434,29 +435,31 @@ public class SettingsStore implements ApiSettings {
         return store.getString(KEY_SESSION, "");
     }
 
+    /**
+     * 拼出请求用的 baseUrl
+     *
+     * 地址同样走 {@link ServerAddress}：用户填的 {@code https://host} 不会再补一次
+     * 协议（{@code https://https://host}）。端口框留空时沿用历史行为 —— 裸主机按
+     * 80（{@code http://host}），写了 {@code https://} 就是 443；只有真正填了端口
+     * 才会出现在 URL 里。
+     */
     @Override
     public String getFullUrl() {
         String url = getUrl();
-        String port = getPort();
-
         if (url.isEmpty()) {
             return "";
         }
 
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            url = "http://" + url;
+        String port = getPort();
+        try {
+            if (port.isEmpty()) {
+                return ServerAddress.parseUrl(url, ServerAddress.PORT_HTTP).getUrl();
+            }
+            return ServerAddress.parse(url, port).getUrl();
+        } catch (IllegalArgumentException e) {
+            // 端口不是数字（手工改过存储）：退回地址本身，至少还有主机可用
+            return ServerAddress.parseUrl(url, ServerAddress.PORT_HTTP).getUrl();
         }
-
-        // Remove trailing slash
-        if (url.endsWith("/")) {
-            url = url.substring(0, url.length() - 1);
-        }
-
-        if (!port.isEmpty()) {
-            url = url + ":" + port;
-        }
-
-        return url;
     }
 
     /**

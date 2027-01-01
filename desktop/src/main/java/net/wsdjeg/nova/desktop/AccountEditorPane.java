@@ -18,6 +18,7 @@ import javafx.stage.Window;
 
 import net.wsdjeg.nova.Account;
 import net.wsdjeg.nova.ApiClient;
+import net.wsdjeg.nova.ServerAddress;
 import net.wsdjeg.nova.core.AccountTagColors;
 
 /**
@@ -26,8 +27,12 @@ import net.wsdjeg.nova.core.AccountTagColors;
  * 字段与 Android 端 AccountEditActivity 对应：名称 / 服务器 / 端口 / API Key / 标签颜色。
  * 颜色索引沿用存储语义：-1 = 跟随全局设置，0..COLORS.length-1 = 固定颜色。
  *
- * 校验规则与 Android 一致（名称与服务器必填、端口必须是数字、默认 8080）。
- * 测试连接直接调 {@code ApiClient.testConnection}，与 Android 端同一入口。
+ * 服务器地址的解析与 Android 端共用 {@link ServerAddress}（同一份代码，不各写一遍）：
+ * 地址里的 scheme 被识别并保留，端口留空时按协议取默认（https -> 443 / http -> 80），
+ * 裸主机才落回 8080；host 里只留裸域名 / IP。
+ *
+ * 测试连接直接调 {@code ApiClient.testConnection}，并用与保存完全一致的 URL ——
+ * 否则会出现「测试通过、保存后连不上」（旧实现正是这样，测试那一步自己剥掉了 scheme）。
  *
  * 另外带两个「每账号」的登录入口（见 AGENTS.md 的 "WeChat Login Entry" /
  * "Lark User Authorization Entry"）：微信扫码登录与飞书用户授权。两者的凭证都
@@ -61,8 +66,10 @@ final class AccountEditorPane extends VBox {
         setPrefWidth(360);
 
         nameField.setPromptText(t("例如：家里的服务器"));
-        hostField.setPromptText(t("例如：192.168.1.10 或 chat.example.com"));
-        portField.setPromptText("8080");
+        // 地址里带 scheme 现在是合法写法（解析后落到 scheme 字段），提示里直接给出来
+        hostField.setPromptText(t("例如：192.168.1.10、chat.example.com 或 https://chat.example.com"));
+        // 端口留空 = 用协议默认端口（https 443 / http 80），裸域名才是 8080
+        portField.setPromptText(t("留空按协议默认"));
         apiKeyField.setPromptText(t("服务器的 API Key"));
 
         GridPane grid = new GridPane();
@@ -148,7 +155,8 @@ final class AccountEditorPane extends VBox {
         if (account == null) {
             nameField.clear();
             hostField.clear();
-            portField.setText("8080");
+            // 端口留空才是「没填」：填 8080 会把 https 的默认端口（443）挡住
+            portField.clear();
             apiKeyField.clear();
             selectColor(-1);
             statusLabel.setText("");
@@ -158,7 +166,10 @@ final class AccountEditorPane extends VBox {
             return;
         }
         nameField.setText(account.getName() != null ? account.getName() : "");
-        hostField.setText(account.getHost() != null ? account.getHost() : "");
+        // 显式协议与端口反推出的协议不同（例如 https 跑在 8443）时才把 scheme
+        // 显示回来，否则保持裸域名 —— 与 Android 的 AccountEditActivity 一致
+        hostField.setText(ServerAddress.displayHost(
+                account.getHost(), account.getScheme(), account.getPort()));
         portField.setText(String.valueOf(account.getPort()));
         apiKeyField.setText(account.getApiKey() != null ? account.getApiKey() : "");
         selectColor(account.getColorIndex());
@@ -280,6 +291,10 @@ final class AccountEditorPane extends VBox {
     /**
      * 把表单写回账号
      *
+     * 地址解析走 {@link ServerAddress#parse}，与 Android 端同一条规则：
+     * host 只留裸域名 / IP（scheme 与 :port 被剥出来），scheme 记进 scheme 字段，
+     * 端口留空时按 scheme 取默认。
+     *
      * @return 校验失败时返回错误文案，成功返回 null
      */
     String applyTo(Account account) {
@@ -291,18 +306,17 @@ final class AccountEditorPane extends VBox {
         if (host.isEmpty()) {
             return t("请填写服务器地址");
         }
-        int port = 8080;
         String portText = portField.getText() != null ? portField.getText().trim() : "";
-        if (!portText.isEmpty()) {
-            try {
-                port = Integer.parseInt(portText);
-            } catch (NumberFormatException e) {
-                return t("端口必须是数字");
-            }
+        ServerAddress address;
+        try {
+            address = ServerAddress.parse(host, portText);
+        } catch (IllegalArgumentException e) {
+            return t("端口必须是数字");
         }
         account.setName(name);
-        account.setHost(host);
-        account.setPort(port);
+        account.setHost(address.getHost());
+        account.setPort(address.getPort());
+        account.setScheme(address.getScheme());
         account.setApiKey(apiKeyField.getText() != null ? apiKeyField.getText().trim() : "");
         account.setColorIndex(selectedColor());
         return null;

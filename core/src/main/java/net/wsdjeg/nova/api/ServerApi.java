@@ -14,6 +14,7 @@ import net.wsdjeg.nova.ApiClient.ApiCallback;
 import net.wsdjeg.nova.ApiClient.ClearLogsCallback;
 import net.wsdjeg.nova.ApiClient.LogsCallback;
 import net.wsdjeg.nova.LogsPage;
+import net.wsdjeg.nova.ServerAddress;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -246,13 +247,13 @@ public class ServerApi {
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
-                String url = serverUrl;
-                if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                    url = "http://" + url;
-                }
-
-                if (url.endsWith("/")) {
-                    url = url.substring(0, url.length() - 1);
+                // 与实际请求走同一条规范化（补协议 / 去尾斜杠 / 收敛重复 scheme），
+                // 否则会出现「测试能过、保存后连不上」
+                String url = ServerAddress.normalizeBaseUrl(serverUrl);
+                if (url.isEmpty()) {
+                    Platforms.get().post(() ->
+                        callback.onError("Please configure server URL"));
+                    return;
                 }
 
                 URL testUrl = new URL(url + "/sessions");

@@ -771,6 +771,90 @@ load / list change and pushes the result into
 badge group collapses to `GONE` when both badges are hidden so the name can span
 the full row.
 
+### Server Address Parsing (`ServerAddress`)
+
+An account stores **host + port + scheme**, and the URL is built from all three.
+The historical rule was "port 443 means https, everything else means http", which
+had two traps the user can walk straight into from the editor:
+
+```
+服务器地址: https://chat.example.com     端口: (留空)
+   -> old: host = "https://chat.example.com", port = 8080
+           getUrl() = "https://https://chat.example.com:8080"   -- never connects
+   -> 「测试连接」still succeeded, because that path stripped the prefix itself
+```
+
+```
+端口 443 不只是默认值，它是旧代码决定走 https 的唯一依据；
+端口留空不会变成 443，而是落回 8080，同样是 http://。
+```
+
+`net.wsdjeg.nova.ServerAddress` (in `:core`) is now the single place that turns
+user input into `(host, port, scheme)` and back into a URL:
+
+| Rule | Behaviour |
+|------|-----------|
+| `https://host` in the address box | scheme is **parsed and kept** in `Account.scheme`, host keeps only the bare name - no more `https://https://host` |
+| `host:port` typed into the address box | parsed like a port field (wins over the empty port box) |
+| port box empty + `https://host` | port = **443** (fronted domain), `http://host` -> **80**, bare host -> 8080 |
+| port box non-empty | wins over everything else |
+| URL formatting | default port of the scheme is never written (`https://host`, not `https://host:443`); 443 still implies https so old data keeps working |
+
+```
+Account.getUrl()                 -> ServerAddress.format(host, port, scheme)
+AccountStore#loadAccounts        -> repairLegacyAddress()  (host 里残留的 scheme / :port 被剥掉)
+AccountEditActivity#saveAccount  -> ServerAddress.parse(host, portStr)
+AccountEditActivity#testConnection -> address.getUrl()   (与保存同一份解析结果)
+AccountEditorPane#applyTo        -> ServerAddress.parse(host, portText)
+SettingsStore#getFullUrl         -> ServerAddress.parseUrl / parse
+ServerApi.testConnection / ProviderApi.getProviders (static, 只拿到最终地址)
+                                 -> ServerAddress.normalizeBaseUrl(url)
+```
+
+Rules to keep when touching this code path:
+
+- **Never concatenate a scheme again.** `"http://" + url` / `"https://" + url`
+  is exactly what produced `https://https://host` (both static APIs and
+  `SettingsStore#getFullUrl` did it). Everything goes through `ServerAddress`.
+- **`scheme` only holds what the user really wrote** (`null` when nothing was
+  written, and `getUrl()` then falls back to the port rule). Never "fix" a port
+  by writing a scheme, and never compute a scheme and store it - the port rule
+  must keep working for the data that already exists.
+- **The port box must stay empty by default** (`activity_account_edit.xml`,
+  `AccountEditorPane#load(null)`). A pre-filled `8080` means "empty" is
+  impossible to express, so an `https://host` user is forced to
+  `http://host:8080`. The hint is `port_hint` /
+  `留空按协议默认` - do not put a number back there.
+- **Saving and 「测试连接」 must use the same parse result** (`parseAddress()` on
+  Android, `applyTo(probe)` on desktop). The old bug was that the test path
+  stripped the scheme and succeeded while the saved value kept it and failed -
+  a green test followed by an unreachable server. Do not re-add a separate
+  normalisation step in the test path.
+- `ServerAddress#normalizeBaseUrl` (used by the two static entry points that
+  only receive a finished URL) strips `https://https://` and missing schemes but
+  **keeps the innermost scheme** - the outer one is the fabricated layer (from
+  the port rule), the inner one is what the user typed. Keeping the first layer
+  would silently downgrade `https` to `http`. It also keeps a sub-path (reverse
+  proxy mounting) and only trims trailing slashes.
+- `AccountStore#loadAccounts` repairs legacy rows in place (`repairLegacyAddress`)
+  and the two `importFromJson*` paths do the same, so an account saved by an old
+  build starts connecting again **without** the user re-editing it. The repair is
+  idempotent for a clean host - call it unconditionally.
+- The legacy repair only rewrites the port when the scheme is `https` **and** the
+  saved port is still the 8080 placeholder. `http://host` + 8080 is a plausible
+  real setup (chat.nvim defaults to 8080), so rewriting it would break working
+  accounts - leaving one account to be fixed by hand is the lesser evil.
+- `isHostExists` comparisons use the bare host (`ServerAddress#normalizeHost`):
+  without that, importing an old export whose host is `https://host` imports the
+  same server a second time.
+- `AccountEditActivity` / `AccountEditorPane` show the scheme back in the host
+  field only when it disagrees with the port rule (`ServerAddress#displayHost`),
+  e.g. `https://host:8443`. Otherwise the field keeps the bare domain, and saving
+  a round does not silently drop the scheme.
+- `:app` and `:desktop` share this one class on purpose: the parsed
+  `(host, port, scheme)` decides where both clients connect. Never fork the rule
+  into a client-side helper.
+
 ### WeChat Login Entry (per account)
 
 WeChat credentials live on the **server** behind an account (`POST /weixin/credentials`),

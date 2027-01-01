@@ -301,6 +301,11 @@ final class DesktopStrings {
         EN.put("{0} 分钟前", "{0} min ago");
         EN.put("{0} 小时前", "{0} h ago");
 
+        // ── 账号编辑（AccountEditorPane）──────────────────────
+        EN.put("例如：192.168.1.10、chat.example.com 或 https://chat.example.com",
+                "e.g. 192.168.1.10, chat.example.com or https://chat.example.com");
+        EN.put("留空按协议默认", "Empty = default for scheme");
+
         // ── 微信扫码登录（WeChatLoginPane）────────────────────
         EN.put("微信登录", "WeChat login");
         EN.put("微信登录 · {0}", "WeChat login · {0}");

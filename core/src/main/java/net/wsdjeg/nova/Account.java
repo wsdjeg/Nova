@@ -8,6 +8,13 @@ import net.wsdjeg.nova.core.AccountTagColors;
  * 账号模型类
  * 支持多服务器账号管理
  *
+ * 地址（host / port / scheme）：
+ * - host 只存裸主机（不含 scheme、不含路径、不含端口）；
+ * - port 决定默认协议（443 -> https，其余 http），这是历史约定；
+ * - scheme 只在用户显式写了协议时非空（例如 https 跑在 8443），此时它优先于
+ *   端口反推，{@link #getUrl()} 不会再无条件补一个 http:// 出来。
+ * 解析 / 拼装统一走 {@link ServerAddress}，两端（Android / 桌面）规则一致。
+ *
  * enabled（启用 / 禁用）：
  * - 禁用后该账号不参与会话列表聚合，也不再被自动刷新去请求（离线服务器不会再
  *   让 5 秒一轮的刷新一直超时）；
@@ -20,6 +27,7 @@ public class Account {
     private String name;        // 显示名称
     private String host;        // 服务器地址（不含端口）
     private int port;           // 服务器端口
+    private String scheme;      // 显式协议（http / https），null = 按端口反推
     private String apiKey;      // API密钥（可选）
     private boolean isDefault;  // 是否为默认账号
     private long createdAt;     // 创建时间
@@ -31,7 +39,7 @@ public class Account {
         this.id = UUID.randomUUID().toString();
         this.createdAt = System.currentTimeMillis();
         this.lastUsedAt = System.currentTimeMillis();
-        this.port = 8080;  // 默认端口
+        this.port = ServerAddress.PORT_DEFAULT;  // 默认端口
         this.colorIndex = -1;  // 默认使用全局设置
         this.enabled = true;   // 新账号默认启用
     }
@@ -62,42 +70,32 @@ public class Account {
     }
 
     /**
-     * 解析 URL 提取 host 和 port
+     * 解析 URL 提取 host / port / scheme
+     *
+     * 这里必须剥掉用户误填的 scheme（否则保存后拼出
+     * {@code https://https://host}），同时把协议留在 scheme 字段里，
+     * 而不是把它丢掉再由端口猜一个 http 回来。
      */
     private void parseUrl(String url) {
         if (url == null || url.isEmpty()) {
             this.host = "";
-            this.port = 8080;
+            this.port = ServerAddress.PORT_DEFAULT;
+            this.scheme = null;
             return;
         }
-        
+
         try {
-            // 移除协议前缀
-            String temp = url;
-            if (temp.startsWith("http://")) {
-                temp = temp.substring(7);
-            } else if (temp.startsWith("https://")) {
-                temp = temp.substring(8);
-            }
-            
-            // 移除路径部分
-            int slashIndex = temp.indexOf('/');
-            if (slashIndex > 0) {
-                temp = temp.substring(0, slashIndex);
-            }
-            
-            // 解析端口
-            int colonIndex = temp.lastIndexOf(':');
-            if (colonIndex > 0) {
-                this.host = temp.substring(0, colonIndex);
-                this.port = Integer.parseInt(temp.substring(colonIndex + 1));
-            } else {
-                this.host = temp;
-                this.port = url.startsWith("https://") ? 443 : 80;
-            }
+            // 旧实现：地址里既没 scheme 也没端口时端口按 80（http）算，
+            // 这里用 PORT_HTTP 当兜底，老数据的目标地址不会被悄悄改掉
+            ServerAddress address = ServerAddress.parseUrl(url, ServerAddress.PORT_HTTP);
+            this.host = address.getHost();
+            this.port = address.getPort();
+            this.scheme = address.getScheme();
         } catch (Exception e) {
-            this.host = url;
-            this.port = 8080;
+            // 端口非法等异常输入：原样留下主机（已剥掉 scheme），端口回落默认
+            this.host = ServerAddress.normalizeHost(url);
+            this.port = ServerAddress.PORT_HTTP;
+            this.scheme = null;
         }
     }
 
@@ -119,17 +117,25 @@ public class Account {
     }
 
     /**
+     * 显式协议（http / https）
+     *
+     * @return 用户显式写过协议时返回它，否则 null（按端口反推）
+     */
+    public String getScheme() {
+        return ServerAddress.normalizeScheme(scheme);
+    }
+
+    /**
      * 获取完整URL（兼容旧代码）
+     *
+     * 协议取显式 scheme，其次按端口反推（443 -> https），端口为协议默认端口时
+     * 不写进 URL（443 不再拼成 {@code https://host:443}）。
      */
     public String getUrl() {
         if (host == null || host.isEmpty()) {
             return "";
         }
-        String protocol = (port == 443) ? "https://" : "http://";
-        if (port == 80 || port == 443) {
-            return protocol + host;
-        }
-        return protocol + host + ":" + port;
+        return ServerAddress.format(host, port, scheme);
     }
 
     public String getApiKey() {
@@ -198,6 +204,16 @@ public class Account {
 
     public void setPort(int port) {
         this.port = port;
+    }
+
+    /**
+     * 设置显式协议
+     *
+     * 只接受 http / https（大小写不敏感），其余值（含 null / 空串）等于
+     * 「不指定」，由端口反推协议。
+     */
+    public void setScheme(String scheme) {
+        this.scheme = ServerAddress.normalizeScheme(scheme);
     }
 
     /**
@@ -278,9 +294,11 @@ public class Account {
                 ", name='" + name + '\'' +
                 ", host='" + host + '\'' +
                 ", port=" + port +
+                ", scheme='" + scheme + '\'' +
                 ", colorIndex=" + colorIndex +
                 ", isDefault=" + isDefault +
                 ", enabled=" + enabled +
                 '}';
     }
 }
+

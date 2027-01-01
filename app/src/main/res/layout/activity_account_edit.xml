@@ -150,12 +150,15 @@
                             android:textSize="16sp"
                             android:textColor="?android:attr/textColorSecondary" />
 
+                        <!-- 端口框**留空**表示「用协议默认端口」：地址写了 https://
+                             就是 443，写了 http:// 就是 80，裸域名才是 8080。
+                             这里绝不预填 8080 —— 预填之后「留空」根本不存在，
+                             想走 https 的人会被强行落到 http://host:8080。 -->
                         <EditText
                             android:id="@+id/et_port"
                             android:layout_width="84dp"
                             android:layout_height="48dp"
                             android:hint="@string/port_hint"
-                            android:text="8080"
                             android:textSize="14sp"
                             android:gravity="center"
                             android:paddingStart="8dp"

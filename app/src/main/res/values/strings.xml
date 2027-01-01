@@ -228,8 +228,8 @@
     <string name="account_name">账号名称</string>
     <string name="account_name_hint">例如：Home, Office, VPS</string>
     <string name="server_address">服务器地址</string>
-    <string name="server_address_hint">IP 或域名</string>
-    <string name="port_hint">端口</string>
+    <string name="server_address_hint">IP 或域名，可带 https://</string>
+    <string name="port_hint">留空按协议默认</string>
     <string name="api_key_optional">API密钥（可选）</string>
     <string name="api_key_hint">如果服务器需要认证</string>
     <string name="tag_color">标签颜色</string>
