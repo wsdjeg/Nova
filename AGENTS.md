@@ -89,7 +89,6 @@ app/src/main/java/net/wsdjeg/nova/
 ├── SkillAdapter.java                 # Skills autocomplete popup adapter
 ├── LogAdapter.java                   # Log viewer list adapter
 ├── ServerLogAdapter.java             # Server runtime log adapter
-├── UsageStatsAdapter.java            # Usage stats list adapter
 ├── TrashAdapter.java                 # Trash list adapter
 ├── ProviderLabelAdapter.java         # Provider spinner adapter (renders display_name, keeps module name)
 ├── QRCodeUtils.java                  # QR code generation (ZXing)
@@ -1707,10 +1706,10 @@ When starting a new development cycle:
 - settings_menu.xml, log_viewer_menu.xml, server_log_menu.xml
 - usage_stats_menu.xml
 
-`res/drawable/` (73 files)
+`res/drawable/` (98 files)
 - Bubble / card backgrounds: ai_message_bg.xml, user_message_bg.xml, error_message_bg.xml
 - tool_call_bg.xml, tool_result_bg.xml, reasoning_bg.xml, notice_message_bg.xml
-- about_card_bg.xml, about_icon_bg.xml, usage_record_bg.xml, trash_snapshot_bg.xml
+- about_card_bg.xml, about_icon_bg.xml, trash_snapshot_bg.xml
 - Image ref chips: image_ref_user_bg.xml (user bubble), image_ref_bot_bg.xml (AI bubble)
 - Input / buttons: input_bg.xml, send_button_bg.xml, btn_stop_bg.xml
 - listening_button_bg.xml, mic_button_bg.xml
@@ -1724,7 +1723,8 @@ When starting a new development cycle:
 - ic_more_vert_white.xml, ic_mic.xml, ic_voice_wave.xml, ic_send.xml, ic_stop.xml
 - ic_search_white.xml, ic_save_white.xml, ic_pin.xml, ic_copy.xml, ic_info.xml
 - ic_account_star.xml, ic_account_star_border.xml, ic_account_edit.xml, ic_account_delete.xml
-- ic_ai_robot.xml, ic_card_bridge.xml, ic_card_session.xml, ic_card_usage.xml
+- ic_ai_robot.xml, ic_card_bridge.xml, ic_card_filter.xml, ic_card_session.xml
+- ic_card_usage.xml, ic_card_records.xml
 - ic_quota_clock.xml, ic_quota_calendar.xml, ic_quota_wallet.xml,
 - ic_quota_refresh.xml, ic_quota_updated.xml
 - ic_selector_arrow.xml

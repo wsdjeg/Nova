@@ -3,7 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="@color/card_page_bg">
 
     <!-- Toolbar：外观统一由 @style/Widget.Nova.Toolbar 提供 -->
     <androidx.appcompat.widget.Toolbar
@@ -12,128 +13,539 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
+        app:navigationIcon="?attr/homeAsUpIndicator"
         app:title="@string/title_usage_stats" />
 
-    <!-- 时间窗口选择（全部 / 24小时 / 7天 / 30天） -->
-    <HorizontalScrollView
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="6dp"
-        android:scrollbars="none">
+        android:layout_height="match_parent"
+        android:fillViewport="true">
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/cg_usage_windows"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:chipSpacingHorizontal="4dp"
-            app:singleLine="true"
-            app:singleSelection="true">
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_usage_total"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="@string/usage_window_total" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_usage_24h"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/usage_window_24h" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_usage_7d"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/usage_window_7d" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_usage_30d"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/usage_window_30d" />
-        </com.google.android.material.chip.ChipGroup>
-    </HorizontalScrollView>
-
-    <!-- 账号筛选：切换服务器（每台服务器的统计互相独立） -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="2dp">
-
-        <Spinner
-            android:id="@+id/sp_usage_account"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:contentDescription="@string/title_account_manager" />
-    </LinearLayout>
-
-    <!-- Provider / Model 筛选 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="2dp">
-
-        <Spinner
-            android:id="@+id/sp_usage_provider"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1" />
-
-        <Spinner
-            android:id="@+id/sp_usage_model"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1" />
-    </LinearLayout>
-
-    <!-- 统计概要 -->
-    <TextView
-        android:id="@+id/tv_usage_summary"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="4dp"
-        android:textColor="?android:attr/textColorSecondary"
-        android:textSize="11sp" />
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rv_usage_records"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingBottom="16dp"
-            android:scrollbars="vertical" />
-
-        <TextView
-            android:id="@+id/tv_usage_empty"
-            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:text="@string/usage_empty"
-            android:textColor="?android:attr/textColorSecondary"
-            android:visibility="gone" />
-    </FrameLayout>
+            android:orientation="vertical"
+            android:padding="16dp">
 
+            <!-- ==== 本页三张卡片（统计范围 / 统计概要 / 明细）====
+                 页面结构与会话设置页完全一致：
+                 卡片外观统一由 @style/Widget.Nova.Card 提供（18dp 圆角 / 4dp 极淡阴影 /
+                 不描边 / 底色 @color/ai_card_bg），新增卡片只写 style="@style/Widget.Nova.Card"，
+                 不要逐张写 cardCornerRadius / cardElevation / stroke。 -->
+            <!-- ==== 内层与内容参数（与卡片外观无关，仍逐页保持一致）====
+                   内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
+                   卡片头部: 20dp 图标 + 15sp 粗体标题 (+ 右侧徽标)
+                   字段标签: 12sp 次要色, marginTop 14dp, marginBottom 6dp
+                   选择器: 48dp 高, 背景 @drawable/ai_selector_bg, item 用
+                           @layout/item_selector_spinner / item_selector_dropdown
+                 明细卡是行列表（行自身带 10dp 上下内边距），底部内边距收成 8dp，
+                 避免最后一行与卡片边缘叠出两倍留白。 -->
+
+            <!-- ==== 卡片 1：统计范围（筛选）====
+                 账号 / Provider / Model / 时间窗口 四个条件整合为一张卡片。
+                 四项都是"少数固定或可分页枚举"的选项，与会话设置页的思考强度、
+                 应用设置页的主题 / 语言一样用 48dp 下拉选择器 + ai_selector_bg，
+                 不再用 Chip（Chip 是本页旧设计，和卡片页主题不是一套视觉语言）。
+                 选择器右侧叠加独立的箭头 ImageView（点击等同点击 Spinner），
+                 与其它页面的选择器保持完全一致。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_usage_filters"
+                style="@style/Widget.Nova.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
+
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_filter" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/usage_filter_title"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+                    </LinearLayout>
+
+                    <!-- 账号：每台服务器的统计互相独立，切换账号即切换数据源 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/usage_account_label"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/sp_usage_account"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <!-- 下拉箭头：点击等同点击 Spinner，命中区域比 20dp 图标大 -->
+                        <ImageView
+                            android:id="@+id/iv_usage_account_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:layout_marginEnd="2dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+
+                    <!-- Provider 筛选（展示名来自 SettingsManager 的 display_name 缓存，
+                         数据仍是模块名；标题逐字为 Provider / Model，不翻译） -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Provider"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/sp_usage_provider"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <ImageView
+                            android:id="@+id/iv_usage_provider_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:layout_marginEnd="2dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+
+                    <!-- Model 筛选 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Model"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/sp_usage_model"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <ImageView
+                            android:id="@+id/iv_usage_model_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:layout_marginEnd="2dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+
+                    <!-- 时间窗口：全部 / 最近 24 小时 / 最近 7 天 / 最近 30 天
+                         下标与 UsageStatsActivity 的 WINDOW_* 常量一一对应。 -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/usage_window_label"
+                        android:textSize="12sp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:maxLines="1" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp">
+
+                        <Spinner
+                            android:id="@+id/sp_usage_window"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:background="@drawable/ai_selector_bg"
+                            android:spinnerMode="dropdown" />
+
+                        <ImageView
+                            android:id="@+id/iv_usage_window_arrow"
+                            android:layout_width="36dp"
+                            android:layout_height="48dp"
+                            android:layout_gravity="end|center_vertical"
+                            android:layout_marginEnd="2dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="14dp"
+                            android:paddingBottom="14dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_selector_arrow"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+
+                    <!-- 拉取中（与「应用设置」页同一套进度条 / 状态文本写法） -->
+                    <ProgressBar
+                        android:id="@+id/progress_bar"
+                        android:layout_width="match_parent"
+                        android:layout_height="24dp"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone" />
+
+                    <!-- 加载失败原因（正常时 GONE，不留一条空行占位） -->
+                    <TextView
+                        android:id="@+id/tv_usage_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text=""
+                        android:textSize="11sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 2：统计概要（当前筛选后的汇总，无数据时整卡隐藏）====
+                 结构照搬会话设置页的 Token 用量卡片：
+                   1. 头部：图标 + 标题 + 缓存命中率徽标
+                   2. 三列并排：总 Token / 输入 / 输出（标签 11sp + 数值 15sp 等宽）
+                   3. 缓存命中：数值与进度条同行
+                   4. 分隔线 + 一行明细统计（请求数 + 记录数）
+                 数值口径与会话设置页一致：总 token 取服务端 total_tokens 的累加值，
+                 缓存比例只算 prompt 中被前缀缓存服务的部分；cached 为 0 时
+                 省略缓存行与徽标，不显示没有信息量的「⚡0%」。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_usage_summary"
+                style="@style/Widget.Nova.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
+
+                    <!-- 卡片头部：图标 + 标题 + 缓存命中率徽标 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_usage" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/usage_summary_title"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+
+                        <TextView
+                            android:id="@+id/tv_cache_hit_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/cache_hit_badge_bg"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="3dp"
+                            android:paddingBottom="3dp"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            android:fontFamily="monospace"
+                            android:textColor="@color/cache_hit_badge_text"
+                            android:maxLines="1" />
+                    </LinearLayout>
+
+                    <!-- 三列统计：总 Token / 输入 / 输出 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="14dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/token_usage_total_caption"
+                                android:textSize="11sp"
+                                android:textColor="?android:attr/textColorSecondary"
+                                android:maxLines="1" />
+
+                            <TextView
+                                android:id="@+id/tv_token_total"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:textSize="15sp"
+                                android:textStyle="bold"
+                                android:fontFamily="monospace"
+                                android:textColor="?android:attr/textColorPrimary"
+                                android:maxLines="1" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/token_usage_input"
+                                android:textSize="11sp"
+                                android:textColor="?android:attr/textColorSecondary"
+                                android:maxLines="1" />
+
+                            <TextView
+                                android:id="@+id/tv_token_input"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:textSize="15sp"
+                                android:fontFamily="monospace"
+                                android:textColor="?android:attr/textColorPrimary"
+                                android:maxLines="1" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/token_usage_output"
+                                android:textSize="11sp"
+                                android:textColor="?android:attr/textColorSecondary"
+                                android:maxLines="1" />
+
+                            <TextView
+                                android:id="@+id/tv_token_output"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:textSize="15sp"
+                                android:fontFamily="monospace"
+                                android:textColor="?android:attr/textColorPrimary"
+                                android:maxLines="1" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- 缓存命中：数值与进度条共用一行，进度条吃掉剩余宽度。
+                         进度条 tint 必须显式指定，否则 Material3 主题的 progressTint
+                         会覆盖 drawable 里的绿色（与会话设置页一致）。 -->
+                    <LinearLayout
+                        android:id="@+id/ll_token_cached"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/token_usage_cached"
+                            android:textSize="11sp"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:maxLines="1" />
+
+                        <TextView
+                            android:id="@+id/tv_token_cached"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:textSize="12sp"
+                            android:fontFamily="monospace"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+
+                        <ProgressBar
+                            android:id="@+id/pb_cache_hit"
+                            style="?android:attr/progressBarStyleHorizontal"
+                            android:layout_width="0dp"
+                            android:layout_height="4dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:max="100"
+                            android:progressDrawable="@drawable/token_usage_progress"
+                            android:progressTint="@color/success"
+                            android:progressBackgroundTint="@color/cache_hit_track" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@color/divider" />
+
+                    <!-- 请求次数 + 记录条数（都在当前筛选条件下） -->
+                    <TextView
+                        android:id="@+id/tv_usage_counts"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:textSize="11sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==== 卡片 3：明细（provider / model 各自一行）====
+                 行由 UsageStatsActivity 按当前筛选结果动态 inflate 到 ll_usage_records
+                 （与会话设置页把 item_quota_meter 塞进 ll_quota_meters 同一手法）。
+                 行之间用 1dp @color/divider 分隔，第一条不画线；
+                 没有记录时整块换成 tv_usage_empty 的一句提示。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_usage_records"
+                style="@style/Widget.Nova.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <!-- 卡片头部：图标 + 标题 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_card_records" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:text="@string/usage_records_title"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:maxLines="1" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/ll_usage_records"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:id="@+id/tv_usage_empty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="12dp"
+                        android:gravity="center"
+                        android:text="@string/usage_empty"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+        </LinearLayout>
+    </ScrollView>
 </LinearLayout>
 

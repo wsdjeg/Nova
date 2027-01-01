@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 用量统计「统计范围」卡片头部图标（漏斗 / 筛选）。
+     配色与其它卡片头部图标一致：统一 @color/ai_icon_tint，深色模式自动跟随主题。
+     path 取自 Material filter_list。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/ai_icon_tint">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,18h4v-2h-4v2zM3,6v2h18V6H3zM6,13h12v-2H6v2z" />
+</vector>
+

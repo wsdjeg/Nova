@@ -1,51 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 用量统计「明细」卡片里的一行（由 UsageStatsActivity 动态 inflate 到
+     ll_usage_records，与会话设置页把 item_quota_meter 塞进 ll_quota_meters
+     是同一手法）。
+
+     不再是独立小卡片：本行没有背景 / 圆角 / 外边距，卡片本身由外层
+     @style/Widget.Nova.Card 提供，行与行之间靠顶部这条 1dp @color/divider
+     分隔，第一条由代码把分隔线置为 GONE（见 addUsageRow）。
+
+     结构（左列三行 + 右侧请求数）：
+       divider  usage_record_divider  行间分隔线（第一行隐藏）
+       Line 1   tv_usage_title        model 名（未筛 provider 时是 provider / model）
+       Line 2   tv_usage_tokens       总 / 输入 / 输出，等宽字体
+       Line 3   tv_usage_cached       缓存命中 tokens + 命中率（cached 为 0 时 GONE）
+       Right    tv_usage_requests     请求次数，与左列垂直居中 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="12dp"
-    android:layout_marginEnd="12dp"
-    android:layout_marginTop="6dp"
-    android:layout_marginBottom="6dp"
-    android:background="@drawable/usage_record_bg"
-    android:orientation="vertical"
-    android:paddingStart="14dp"
-    android:paddingEnd="14dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp">
+    android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/tv_usage_title"
+    <View
+        android:id="@+id/usage_record_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
 
-    <TextView
-        android:id="@+id/tv_usage_requests"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:textColor="?android:attr/textColorSecondary"
-        android:textSize="12sp" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/tv_usage_tokens"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:fontFamily="monospace"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="12sp" />
+            <TextView
+                android:id="@+id/tv_usage_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/tv_usage_cached"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:textColor="?android:attr/textColorSecondary"
-        android:textSize="12sp"
-        android:visibility="gone" />
+            <TextView
+                android:id="@+id/tv_usage_tokens"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFamily="monospace"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="12sp" />
 
+            <TextView
+                android:id="@+id/tv_usage_cached"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_usage_requests"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="12sp" />
+    </LinearLayout>
 </LinearLayout>
 

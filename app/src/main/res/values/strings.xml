@@ -415,19 +415,25 @@
     <string name="server_log_cleared">服务端日志已清空</string>
     <string name="server_log_clear_failed">清空失败: %s</string>
 
-    <!-- Usage stats -->
+    <!-- Usage stats（卡片式页面，与 activity_session_settings.xml 同一套卡片） -->
     <string name="usage_window_total">全部</string>
     <string name="usage_window_24h">最近 24 小时</string>
     <string name="usage_window_7d">最近 7 天</string>
     <string name="usage_window_30d">最近 30 天</string>
     <string name="usage_filter_all">全部</string>
-    <string name="usage_requests_format">请求数: %d</string>
+    <!-- 卡片头部标题 / 字段标签 -->
+    <string name="usage_filter_title">统计范围</string>
+    <string name="usage_account_label">账号</string>
+    <string name="usage_window_label">时间窗口</string>
+    <string name="usage_summary_title">统计概要</string>
+    <string name="usage_records_title">明细</string>
+    <!-- 明细行：右侧请求次数（等宽字体，单独一行短文案，不写整句） -->
+    <string name="usage_row_requests_format">请求 %d 次</string>
+    <!-- 概要卡底部一行：请求次数 + 记录条数（都在当前筛选条件下） -->
+    <string name="usage_counts_format">请求 %1$s 次 · %2$d 条记录</string>
     <string name="usage_tokens_format">总 %1$s · 输入 %2$s · 输出 %3$s</string>
     <string name="usage_cached_format">缓存命中 %1$s ⚡%2$s</string>
     <string name="usage_empty">暂无统计数据</string>
-    <string name="usage_summary_format">%1$s · %2$d 项 · 请求 %3$s · Token %4$s · 输入 %5$s · 输出 %6$s · 缓存 %7$s</string>
-    <string name="usage_summary_format_no_cache">%1$s · %2$d 项 · 请求 %3$s · Token %4$s · 输入 %5$s · 输出 %6$s</string>
-    <string name="usage_summary_empty">%s · 暂无统计数据</string>
     <string name="usage_clear_title">清空用量统计</string>
     <string name="usage_clear_message">确定要清空服务端的所有用量统计吗？此操作不可恢复。</string>
     <string name="usage_cleared">用量统计已清空</string>
