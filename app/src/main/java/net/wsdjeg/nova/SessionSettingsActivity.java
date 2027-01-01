@@ -433,6 +433,10 @@ public class SessionSettingsActivity extends AppCompatActivity {
             new ArrayList<>(Arrays.asList(AVAILABLE_PLATFORMS)));
         bridgePlatformAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinnerBridgePlatform.setAdapter(bridgePlatformAdapter);
+
+        // 下拉箭头：点击等同点击 Spinner（与 Provider / Model 同款写法）
+        ImageView ivBridgePlatformArrow = findViewById(R.id.iv_bridge_platform_arrow);
+        ivBridgePlatformArrow.setOnClickListener(v -> spinnerBridgePlatform.performClick());
         
         btnBridgeAdd.setOnClickListener(v -> {
             int pos = spinnerBridgePlatform.getSelectedItemPosition();

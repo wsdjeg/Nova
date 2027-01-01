@@ -228,6 +228,11 @@ public class ServerLogActivity extends AppCompatActivity implements ServerLogAda
                 R.layout.item_selector_spinner, accountLabels);
         accountAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spAccount.setAdapter(accountAdapter);
+
+        // 下拉箭头：点击等同点击 Spinner（与设置页 / 会话设置页一致）
+        findViewById(R.id.iv_server_log_account_arrow)
+                .setOnClickListener(v -> spAccount.performClick());
+
         spAccount.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {

@@ -35,7 +35,7 @@
             <!-- ==== 内层与内容参数（与卡片外观无关，仍逐页保持一致）====
                    内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
                    卡片头部: 20dp 图标 + 15sp 粗体标题 (+ 右侧徽标)
-                   其它页面的选择器: 48dp 高, 背景 @drawable/ai_selector_bg, item 用
+                   选择器: 40dp 高, 背景 @drawable/ai_selector_bg, item 用
                            @layout/item_selector_spinner / item_selector_dropdown
                  卡片 1（统计范围）是四个"只选一下"的筛选条件，用「标签一行 +
                  选择器一行」纵向堆叠会占满一屏，因此采用紧凑写法：
@@ -43,12 +43,8 @@
                      独占行 12sp 字段标签：同行时标签要跟 14sp 的选中项并排读，
                      12sp 会显得比选项小一号）, 四个选择器左边缘对齐
                    - 卡片上下内边距 10dp / 12dp，行间距 8dp（不再有标签独占的行）
-                   - 选择器用 40dp（@layout/item_selector_spinner_compact）而不是标准
-                     的 48dp：四个 48dp 的框 + 同行标签会把卡片撑成半屏，而且 48dp
-                     的框旁边一行 13sp 文字看着框偏大。字号 / 内边距仍与标准 item 一致，
-                     选中项文字不会被裁。弹层仍是 item_selector_dropdown（行高不收）。
-                     不要把这个 40dp 提到 item_selector_spinner 里：其它页面的选择器
-                     统一 48dp，两者是各自的 token。
+                   - 选择器 40dp（@layout/item_selector_spinner，全应用统一 40dp），
+                     右侧叠加箭头 ImageView。弹层仍是 item_selector_dropdown（行高不收）。
                  明细卡是行列表（行自身带 10dp 上下内边距），底部内边距收成 8dp，
                  避免最后一行与卡片边缘叠出两倍留白。 -->
 
@@ -140,8 +136,8 @@
                                 android:layout_marginEnd="2dp"
                                 android:paddingStart="8dp"
                                 android:paddingEnd="12dp"
-                                android:paddingTop="12dp"
-                                android:paddingBottom="12dp"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="10dp"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_selector_arrow"
                                 android:contentDescription="@null"
@@ -188,8 +184,8 @@
                                 android:layout_marginEnd="2dp"
                                 android:paddingStart="8dp"
                                 android:paddingEnd="12dp"
-                                android:paddingTop="12dp"
-                                android:paddingBottom="12dp"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="10dp"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_selector_arrow"
                                 android:contentDescription="@null"
@@ -235,8 +231,8 @@
                                 android:layout_marginEnd="2dp"
                                 android:paddingStart="8dp"
                                 android:paddingEnd="12dp"
-                                android:paddingTop="12dp"
-                                android:paddingBottom="12dp"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="10dp"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_selector_arrow"
                                 android:contentDescription="@null"
@@ -283,8 +279,8 @@
                                 android:layout_marginEnd="2dp"
                                 android:paddingStart="8dp"
                                 android:paddingEnd="12dp"
-                                android:paddingTop="12dp"
-                                android:paddingBottom="12dp"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="10dp"
                                 android:scaleType="fitCenter"
                                 android:src="@drawable/ic_selector_arrow"
                                 android:contentDescription="@null"

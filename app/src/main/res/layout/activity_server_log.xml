@@ -69,7 +69,9 @@
         </com.google.android.material.chip.ChipGroup>
     </HorizontalScrollView>
 
-    <!-- 账号筛选：切换服务器（每台服务器各自暴露 /logs，日志互不相同） -->
+    <!-- 账号筛选：切换服务器（每台服务器各自暴露 /logs，日志互不相同）
+         选择器 40dp + @drawable/ai_selector_bg，右侧叠加箭头 ImageView，
+         与设置页 / 会话设置页 / 用量统计页的选择器同一套写法。 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -78,11 +80,34 @@
         android:paddingEnd="12dp"
         android:paddingTop="2dp">
 
-        <Spinner
-            android:id="@+id/sp_server_log_account"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:contentDescription="@string/server_log_account" />
+            android:layout_height="40dp">
+
+            <Spinner
+                android:id="@+id/sp_server_log_account"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:background="@drawable/ai_selector_bg"
+                android:contentDescription="@string/server_log_account"
+                android:spinnerMode="dropdown" />
+
+            <!-- 下拉箭头：点击等同点击 Spinner，命中区域比图标大 -->
+            <ImageView
+                android:id="@+id/iv_server_log_account_arrow"
+                android:layout_width="34dp"
+                android:layout_height="40dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="2dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_selector_arrow"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
     </LinearLayout>
 
     <!-- 统计栏 -->

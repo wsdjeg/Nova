@@ -35,7 +35,7 @@
                    内层 LinearLayout: padding 14dp / 12dp / 14dp / 14dp
                    卡片头部: 20dp 图标 + 15sp 粗体标题 (+ 右侧徽标)
                    字段标签: 12sp 次要色, marginTop 14dp, marginBottom 6dp
-                   选择器: 48dp 高, 背景 @drawable/ai_selector_bg, item 用
+                   选择器: 40dp 高, 背景 @drawable/ai_selector_bg, item 用
                            @layout/item_selector_spinner / item_selector_dropdown
                  微信集成的入口已移到账号编辑页（微信凭证保存在账号对应的服务端上，
                  不同账号彼此独立），本页不再提供全局微信入口。
@@ -115,25 +115,25 @@
 
                     <FrameLayout
                         android:layout_width="match_parent"
-                        android:layout_height="48dp">
+                        android:layout_height="40dp">
 
                         <Spinner
                             android:id="@+id/spinner_provider"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="40dp"
                             android:background="@drawable/ai_selector_bg"
                             android:spinnerMode="dropdown" />
 
                         <!-- 下拉箭头：点击等同点击 Spinner -->
                         <ImageView
                             android:id="@+id/iv_provider_arrow"
-                            android:layout_width="36dp"
-                            android:layout_height="48dp"
+                            android:layout_width="34dp"
+                            android:layout_height="40dp"
                             android:layout_gravity="end|center_vertical"
                             android:paddingStart="8dp"
                             android:paddingEnd="12dp"
-                            android:paddingTop="14dp"
-                            android:paddingBottom="14dp"
+                            android:paddingTop="10dp"
+                            android:paddingBottom="10dp"
                             android:layout_marginEnd="2dp"
                             android:scaleType="fitCenter"
                             android:src="@drawable/ic_selector_arrow"
@@ -154,24 +154,24 @@
 
                     <FrameLayout
                         android:layout_width="match_parent"
-                        android:layout_height="48dp">
+                        android:layout_height="40dp">
 
                         <Spinner
                             android:id="@+id/spinner_model"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="40dp"
                             android:background="@drawable/ai_selector_bg"
                             android:spinnerMode="dropdown" />
 
                         <ImageView
                             android:id="@+id/iv_model_arrow"
-                            android:layout_width="36dp"
-                            android:layout_height="48dp"
+                            android:layout_width="34dp"
+                            android:layout_height="40dp"
                             android:layout_gravity="end|center_vertical"
                             android:paddingStart="8dp"
                             android:paddingEnd="12dp"
-                            android:paddingTop="14dp"
-                            android:paddingBottom="14dp"
+                            android:paddingTop="10dp"
+                            android:paddingBottom="10dp"
                             android:layout_marginEnd="2dp"
                             android:scaleType="fitCenter"
                             android:src="@drawable/ic_selector_arrow"
@@ -211,7 +211,7 @@
             </com.google.android.material.card.MaterialCardView>
 
             <!-- ==== 卡片 2：外观（主题模式 / 语言）====
-                 两项都是少数固定选项，与「思考强度」一样用 48dp 下拉选择器呈现，
+                 两项都是少数固定选项，与「思考强度」一样用 40dp 下拉选择器呈现，
                  比一列 RadioButton 更省纵向空间，也与其它卡片的字段样式统一。 -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_appearance"
@@ -268,24 +268,24 @@
 
                     <FrameLayout
                         android:layout_width="match_parent"
-                        android:layout_height="48dp">
+                        android:layout_height="40dp">
 
                         <Spinner
                             android:id="@+id/spinner_theme"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="40dp"
                             android:background="@drawable/ai_selector_bg"
                             android:spinnerMode="dropdown" />
 
                         <ImageView
                             android:id="@+id/iv_theme_arrow"
-                            android:layout_width="36dp"
-                            android:layout_height="48dp"
+                            android:layout_width="34dp"
+                            android:layout_height="40dp"
                             android:layout_gravity="end|center_vertical"
                             android:paddingStart="8dp"
                             android:paddingEnd="12dp"
-                            android:paddingTop="14dp"
-                            android:paddingBottom="14dp"
+                            android:paddingTop="10dp"
+                            android:paddingBottom="10dp"
                             android:layout_marginEnd="2dp"
                             android:scaleType="fitCenter"
                             android:src="@drawable/ic_selector_arrow"
@@ -306,24 +306,24 @@
 
                     <FrameLayout
                         android:layout_width="match_parent"
-                        android:layout_height="48dp">
+                        android:layout_height="40dp">
 
                         <Spinner
                             android:id="@+id/spinner_language"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="40dp"
                             android:background="@drawable/ai_selector_bg"
                             android:spinnerMode="dropdown" />
 
                         <ImageView
                             android:id="@+id/iv_language_arrow"
-                            android:layout_width="36dp"
-                            android:layout_height="48dp"
+                            android:layout_width="34dp"
+                            android:layout_height="40dp"
                             android:layout_gravity="end|center_vertical"
                             android:paddingStart="8dp"
                             android:paddingEnd="12dp"
-                            android:paddingTop="14dp"
-                            android:paddingBottom="14dp"
+                            android:paddingTop="10dp"
+                            android:paddingBottom="10dp"
                             android:layout_marginEnd="2dp"
                             android:scaleType="fitCenter"
                             android:src="@drawable/ic_selector_arrow"
@@ -392,24 +392,24 @@
 
                     <FrameLayout
                         android:layout_width="match_parent"
-                        android:layout_height="48dp">
+                        android:layout_height="40dp">
 
                         <Spinner
                             android:id="@+id/spinner_voice_mode"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="40dp"
                             android:background="@drawable/ai_selector_bg"
                             android:spinnerMode="dropdown" />
 
                         <ImageView
                             android:id="@+id/iv_voice_mode_arrow"
-                            android:layout_width="36dp"
-                            android:layout_height="48dp"
+                            android:layout_width="34dp"
+                            android:layout_height="40dp"
                             android:layout_gravity="end|center_vertical"
                             android:paddingStart="8dp"
                             android:paddingEnd="12dp"
-                            android:paddingTop="14dp"
-                            android:paddingBottom="14dp"
+                            android:paddingTop="10dp"
+                            android:paddingBottom="10dp"
                             android:layout_marginEnd="2dp"
                             android:scaleType="fitCenter"
                             android:src="@drawable/ic_selector_arrow"

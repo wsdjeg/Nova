@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Provider / Model 下拉选择器的“选中项”视图。
-     与 item_selector_dropdown 一同使用，保证两个选择器的高度、字号、内边距一致。
-     paddingEnd 预留 38dp 给右侧叠加的下拉箭头，因此较长的模型名会在箭头左侧
-     以省略号截断，不会钻到箭头下面，也不会把卡片横向撑开。 -->
+<!-- 下拉选择器的“选中项”视图（所有页面的 Spinner 共用这一份）。
+
+     高度统一 40dp：应用设置页 / 会话设置页 / 用量统计页的选择器都用这个高度，
+     不再区分「标准 48dp」与「紧凑 40dp」两份 item 布局（compact 版已删除）。
+     右侧的下拉箭头是布局上叠加的 ImageView，paddingEnd 预留 38dp 给它，
+     长文案会在箭头左侧以省略号截断，不会钻到箭头下面。
+
+     弹层仍用 item_selector_dropdown（行高不跟着收，保证触控目标大小）。 -->
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="48dp"
+    android:layout_height="40dp"
     android:gravity="center_vertical"
     android:paddingStart="14dp"
     android:paddingEnd="38dp"

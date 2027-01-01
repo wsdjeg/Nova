@@ -33,7 +33,7 @@ import java.util.Map;
  * 版式与 SessionSettingsActivity 一致：三张 MaterialCardView 卡片
  * （新建会话默认设置 / 外观 / 会话列表），卡片头部为
  * "20dp 图标 + 15sp 粗体标题（+ 右侧徽标）"，字段标签 12sp 次要色，
- * 选择器统一 48dp 高 + @drawable/ai_selector_bg，item 用 item_selector_spinner
+ * 选择器统一 40dp 高 + @drawable/ai_selector_bg，item 用 item_selector_spinner
  * 与 item_selector_dropdown，因此本页与会话设置页的选择器视觉完全一致。
  *
  * 主题模式 / 语言都是少数固定选项，用下拉选择器代替原来的一列 RadioButton，

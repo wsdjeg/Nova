@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -213,6 +214,11 @@ public class ShareActivity extends AppCompatActivity {
         root.addView(tvSessionTitle);
 
         // ---- 会话选择 Spinner ----
+        // 与其它页面的选择器同一套写法：40dp 高 + ai_selector_bg + 叠加箭头 ImageView
+        FrameLayout spinnerBox = new FrameLayout(this);
+        spinnerBox.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
+
         Spinner spinner = new Spinner(this);
         List<String> sessionLabels = new ArrayList<>();
         for (Session s : sessionList) {
@@ -223,11 +229,29 @@ public class ShareActivity extends AppCompatActivity {
             sessionLabels.add(label);
         }
         // item 布局与设置页共用 item_selector_spinner / item_selector_dropdown
+        spinner.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(40)));
+        spinner.setBackgroundResource(R.drawable.ai_selector_bg);
         ArrayAdapter<String> spinnerAdapter = new ArrayAdapter<>(this,
                 R.layout.item_selector_spinner, sessionLabels);
         spinnerAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spinner.setAdapter(spinnerAdapter);
-        root.addView(spinner);
+        spinnerBox.addView(spinner);
+
+        ImageView arrow = new ImageView(this);
+        FrameLayout.LayoutParams arrowParams = new FrameLayout.LayoutParams(
+                dp(34), dp(40), Gravity.END | Gravity.CENTER_VERTICAL);
+        arrowParams.rightMargin = dp(2);
+        arrow.setLayoutParams(arrowParams);
+        arrow.setPaddingRelative(dp(8), dp(10), dp(12), dp(10));
+        arrow.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        arrow.setImageResource(R.drawable.ic_selector_arrow);
+        arrow.setContentDescription(null);
+        arrow.setImportantForAccessibility(ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        arrow.setOnClickListener(v -> spinner.performClick());
+        spinnerBox.addView(arrow);
+
+        root.addView(spinnerBox);
 
         // ---- 对话框 ----
         AlertDialog dialog = new AlertDialog.Builder(this)
