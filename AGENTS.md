@@ -1697,6 +1697,7 @@ When starting a new development cycle:
 - item_skill.xml, item_skill_status.xml, item_log_entry.xml, item_server_log.xml
 - item_trash.xml, item_usage_record.xml
 - item_quota_meter.xml, item_quota_balance.xml, item_selector_spinner.xml, item_selector_dropdown.xml
+- item_selector_spinner_compact.xml (40dp, 用量统计页「统计范围」紧凑选择器专用)
 - dialog_account.xml, dialog_download_progress.xml, dialog_update_info.xml
 - dialog_voice_input.xml
 

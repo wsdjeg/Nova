@@ -31,8 +31,10 @@ import java.util.Map;
  * - DELETE /usage-stats: 清空全部统计
  *
  * 页面结构与会话设置页（activity_session_settings.xml）同一套卡片：
- * - 卡片 1 统计范围：账号 / Provider / Model / 时间窗口 四个 48dp 下拉选择器
- *   （数据是模块名，渲染走 ProviderLabelAdapter 的 display_name）
+ * - 卡片 1 统计范围：账号 / Provider / Model / 时间窗口 四个紧凑下拉选择器
+ *   （40dp，item 用 item_selector_spinner_compact：本页把标签与选择器压在同一行，
+ *   48dp 的框会让卡片撑满半屏；弹层仍是 item_selector_dropdown。数据是模块名，
+ *   渲染走 ProviderLabelAdapter 的 display_name）
  * - 卡片 2 统计概要：当前筛选后的汇总（总 / 输入 / 输出 Token、缓存命中率徽标
  *   与进度条、请求次数与记录条数）；没有记录时整卡隐藏
  * - 卡片 3 明细：provider / model 各一行，行由 item_usage_record 动态 inflate 到
@@ -193,19 +195,21 @@ public class UsageStatsActivity extends AppCompatActivity {
 
         allFilterLabel = getString(R.string.usage_filter_all);
 
-        // 四个选择器共用 item_selector_spinner / item_selector_dropdown 与
-        // @drawable/ai_selector_bg，因此高度 / 圆角 / 背景 / 字号 / 内边距天然一致
-        // （与会话设置页的 Provider / Model / 思考强度选择器完全相同）
+        // 四个选择器共用 item_selector_spinner_compact（40dp）+ item_selector_dropdown
+        // 与 @drawable/ai_selector_bg，因此高度 / 圆角 / 背景 / 字号 / 内边距天然一致。
+        // 选中项用紧凑版 40dp 而不是标准的 48dp：本页把标签与选择器压在同行，
+        // 48dp 的框会让这张卡撑成半屏、也比同行的标签显得过大；弹层行高不变。
+        // 不要把它换成 item_selector_spinner —— 那一份是其它页面的 48dp token。
 
         accountAdapter = new ArrayAdapter<>(this,
-                R.layout.item_selector_spinner, accountLabels);
+                R.layout.item_selector_spinner_compact, accountLabels);
         accountAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spAccount.setAdapter(accountAdapter);
 
         // Provider 只把"画出来的文字"换成 display_name，列表里的数据仍是模块名
         // （currentProvider 与 stats 的 key 都是模块名）
         providerAdapter = new ProviderLabelAdapter(this,
-                R.layout.item_selector_spinner, providerNames,
+                R.layout.item_selector_spinner_compact, providerNames,
                 name -> {
                     if (name == null || name.equals(allFilterLabel)) {
                         return name;
@@ -218,7 +222,7 @@ public class UsageStatsActivity extends AppCompatActivity {
         spProvider.setAdapter(providerAdapter);
 
         modelAdapter = new ArrayAdapter<>(this,
-                R.layout.item_selector_spinner, modelNames);
+                R.layout.item_selector_spinner_compact, modelNames);
         modelAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spModel.setAdapter(modelAdapter);
 
@@ -228,7 +232,7 @@ public class UsageStatsActivity extends AppCompatActivity {
         windowLabels.add(getString(R.string.usage_window_7d));
         windowLabels.add(getString(R.string.usage_window_30d));
         windowAdapter = new ArrayAdapter<>(this,
-                R.layout.item_selector_spinner, windowLabels);
+                R.layout.item_selector_spinner_compact, windowLabels);
         windowAdapter.setDropDownViewResource(R.layout.item_selector_dropdown);
         spWindow.setAdapter(windowAdapter);
         suppressWindowListener = true;
