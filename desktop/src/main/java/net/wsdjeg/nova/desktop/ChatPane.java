@@ -289,12 +289,15 @@ final class ChatPane extends BorderPane {
     private Session currentSession;
 
     // ── 可折叠的会话信息（对应 Android 聊天页 Toolbar 里的标题 + 详情块）──
-    // 折叠态只显示标题一行；详情块（provider·model / cwd / token 用量）默认隐藏，
-    // 点标题行展开，点别处收起。展开状态不持久化（每个界面一个字段）。
+    // 折叠态：标题 + 一行「model · 思考强度」摘要；详情块（provider·model / cwd /
+    // token 用量）默认隐藏，点标题行展开，点别处收起。展开后摘要行隐藏（详情块
+    // 第 2 行已经负载 model，不能显示两遍）。展开状态不持久化（每个界面一个字段）。
 
-    /** 标题行（唯一始终可见的一行，只承载标题，不允许塞别的东西） */
-    private final HBox sessionTitleRow = new HBox(6);
+    /** 标题行（始终可见）：标题 + 折叠态的 model · 思考强度摘要行 */
+    private final VBox sessionTitleRow = new VBox(2);
     private final Label tvSessionTitle = new Label();
+    /** 折叠态附加行（model · 思考强度）；展开态隐藏，避免与详情块重复 */
+    private final Label tvSessionSummaryMeta = new Label();
     /** 详情块（GONE by default） */
     private final VBox llSessionDetail = new VBox(2);
     private final HBox llSessionMeta = new HBox(4);
@@ -772,23 +775,27 @@ final class ChatPane extends BorderPane {
      * 与 Android 聊天页的 Toolbar 结构一一对应（见 AGENTS.md 的
      * "Chat Toolbar Session Info (collapsible)"）：
      *
-     *   ll_session_summary_row   标题（唯一始终可见的行，只放标题）
+     *   ll_session_summary_row   标题 + 折叠态摘要行（model · 思考强度）
      *   ll_session_detail        默认折叠：
      *     ll_session_meta        provider · model
      *     tv_session_path        cwd
      *     ll_session_usage       token 用量 + ⚡缓存命中率
      *
      * 点标题行展开；点别处收起。没有展开箭头 —— 唯一反馈是详情块本身
-     * 与标题字号（展开时 16sp 加粗）。
+     * 与标题字号（展开时 16sp 加粗）。展开后摘要行隐藏：详情块第 2 行
+     * 已经负载 model，同一个值不该同时出现在两处。
      */
     private Node buildHeader() {
         tvSessionTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 16px;"
                 + " -fx-text-fill: #222222;");
         tvSessionTitle.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(tvSessionTitle, Priority.ALWAYS);
 
-        // 标题行只承载标题：不允许把用量 / 按钮 / 箭头塞进这一行
-        sessionTitleRow.getChildren().add(tvSessionTitle);
+        // 折叠态附加行：model · 思考强度（内容由 updateSessionMetaDisplay 拼装）
+        tvSessionSummaryMeta.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+        tvSessionSummaryMeta.setMaxWidth(Double.MAX_VALUE);
+
+        // 标题行 = 标题 + 摘要行；不允许把用量 / 按钮 / 箭头塞进这一行
+        sessionTitleRow.getChildren().addAll(tvSessionTitle, tvSessionSummaryMeta);
         sessionTitleRow.setAlignment(Pos.CENTER_LEFT);
         sessionTitleRow.setStyle("-fx-cursor: hand;");
         sessionTitleRow.setOnMouseClicked(e -> toggleSessionInfoExpanded());
@@ -889,6 +896,13 @@ final class ChatPane extends BorderPane {
     private void applySessionInfoExpanded() {
         llSessionDetail.setVisible(sessionInfoExpanded);
         llSessionDetail.setManaged(sessionInfoExpanded);
+        // 折叠态附加行（model · 思考强度）只在折叠态显示：展开后详情块第 2 行
+        // 已经负载 model，同一个值显示两遍就是重复。
+        boolean showSummary = !sessionInfoExpanded
+                && tvSessionSummaryMeta.getText() != null
+                && !tvSessionSummaryMeta.getText().isEmpty();
+        tvSessionSummaryMeta.setVisible(showSummary);
+        tvSessionSummaryMeta.setManaged(showSummary);
         applySessionTitleAppearance();
     }
 
@@ -912,12 +926,15 @@ final class ChatPane extends BorderPane {
      * 刷新详情块内容（与展开状态无关，始终最新）
      *
      * provider 走 SettingsStore 的展示名缓存 —— 模块名仍是所有接口的主键，
-     * 这里只改渲染文字。
+     * 这里只改渲染文字。折叠态的摘要行（model · 思考强度）同样在这里填，
+     * 因为它读的是同一份 Session。
      */
     private void updateSessionMetaDisplay() {
         Session s = currentSession;
         if (s == null) {
             tvSessionTitle.setText("");
+            tvSessionSummaryMeta.setText("");
+            hide(tvSessionSummaryMeta);
             hide(llSessionMeta);
             hide(tvSessionPath);
             hide(llSessionUsage);
@@ -942,6 +959,20 @@ final class ChatPane extends BorderPane {
         llSessionMeta.setVisible(hasMeta);
         llSessionMeta.setManaged(hasMeta);
 
+        // 折叠态附加行：model · 思考强度
+        // model 为空（新会话 / 服务端还没选模型）时整行隐藏 —— 只挂着一个「默认」
+        // 毫无信息量；有 model 时思考强度一定有一项（空值本身就是「默认」）。
+        if (model.isEmpty()) {
+            tvSessionSummaryMeta.setText("");
+            hide(tvSessionSummaryMeta);
+        } else {
+            tvSessionSummaryMeta.setText(
+                    model + " · " + formatReasoningEffortLabel(s.getReasoningEffort()));
+            boolean showSummary = !sessionInfoExpanded;
+            tvSessionSummaryMeta.setVisible(showSummary);
+            tvSessionSummaryMeta.setManaged(showSummary);
+        }
+
         String cwd = s.getCwd() != null ? s.getCwd() : "";
         tvSessionPath.setText(cwd);
         tvSessionPath.setVisible(!cwd.isEmpty());
@@ -959,6 +990,26 @@ final class ChatPane extends BorderPane {
             int hit = s.getUsageCacheHitPercent();
             tvSessionCacheHit.setText(hit + "%");
             hbSessionCacheHit.setVisible(hit > 0);
+        }
+    }
+
+    /**
+     * 思考强度（reasoning_effort）的界面文案
+     *
+     * 空串（含未知取值）=「默认」（清除该会话设置，回落 provider 自身默认深度）。
+     * 与 Android 的 formatReasoningEffortLabel 同一套映射，文案走 DesktopStrings。
+     */
+    private String formatReasoningEffortLabel(String effort) {
+        String normalized = effort != null ? effort.trim().toLowerCase() : "";
+        switch (normalized) {
+            case "low":
+                return t("低");
+            case "medium":
+                return t("中");
+            case "high":
+                return t("高");
+            default:
+                return t("默认");
         }
     }
 
@@ -1040,6 +1091,12 @@ final class ChatPane extends BorderPane {
         }
         if (!equal(cached.getCwd(), fresh.getCwd())) {
             cached.setCwd(fresh.getCwd());
+            changed = true;
+        }
+        // 思考强度可能被 /reasoning 等命令从别的客户端改掉：
+        // 折叠态摘要行（model · 思考强度）读的是这份值，不写回就一直显示旧值
+        if (!equal(cached.getReasoningEffort(), fresh.getReasoningEffort())) {
+            cached.setReasoningEffort(fresh.getReasoningEffort());
             changed = true;
         }
         if (cached.getMessageCount() != fresh.getMessageCount()) {

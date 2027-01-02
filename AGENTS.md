@@ -942,13 +942,15 @@ Rules to keep when touching this code path:
 
 ### Chat Toolbar Session Info (collapsible)
 
-`activity_chat.xml` embeds the session info inside the Toolbar, but only **one row**
-is visible by default, and that row carries **only the title**. Everything else
-(provider · model, cwd, token usage) lives in a detail block behind a tap:
+`activity_chat.xml` embeds the session info inside the Toolbar, but only the two
+collapsed rows are visible by default: the title plus a **model · reasoning effort**
+summary line. Everything else (provider · model, cwd, token usage) lives in a detail
+block behind a tap:
 
 | Part | Id | Content | Visibility |
 |------|----|---------|------------|
-| Title row | `ll_session_summary_row` | `tv_session_title` (title only, no arrow) | always visible |
+| Title row (collapsed) | `ll_session_summary_row` | `tv_session_title` (title, no arrow) | always visible |
+| Collapsed summary | `tv_session_summary_meta` | `model · 思考强度` | visible while collapsed, `GONE` when expanded |
 | Detail block, row 2 | `ll_session_meta` | `tv_session_provider` · `tv_session_meta_sep` · `tv_session_info` (model) | `GONE` by default |
 | Detail block, row 3 | `tv_session_path` | cwd path | `GONE` by default |
 | Detail block, row 4 | `ll_session_usage` | `tv_session_usage_tokens`, `tv_session_cache_hit` | `GONE` by default |
@@ -964,6 +966,8 @@ tap anywhere OUTSIDE the title row       ──► ChatActivity#dispatchTouchEve
                                              setSessionInfoExpanded(false)
         ChatActivity#setSessionInfoExpanded(boolean) -> applySessionInfoExpanded()
           ll_session_detail        -> VISIBLE / GONE
+          tv_session_summary_meta  -> GONE when expanded (the same model value
+                                      already lives in ll_session_meta row 2)
           applySessionTitleAppearance()
             collapsed -> theme toolbar titleTextAppearance (same as other pages)
             expanded  -> 16sp bold (this page's original title style)
@@ -971,10 +975,25 @@ tap anywhere OUTSIDE the title row       ──► ChatActivity#dispatchTouchEve
 
 Rules to keep when touching this code path:
 
-- The title row owns **exactly one** kind of information: the title. Nothing else
-  is allowed back into `ll_session_summary_row` - the token usage summary
-  (`ll_session_usage`) used to sit there inline and has moved into the detail block,
-  so the collapsed toolbar now shows the title text only.
+- The collapsed title row owns the title **plus exactly one summary line**
+  (`tv_session_summary_meta` = `model · 思考强度`, built in
+  `ChatActivity#updateSessionMetaDisplay()` / `formatReasoningEffortLabel`). Nothing
+  else is allowed back into `ll_session_summary_row` - the token usage summary
+  (`ll_session_usage`) used to sit there inline and has moved into the detail block.
+- `tv_session_summary_meta` is **hidden while expanded**: row 2 of the detail block
+  already renders the model, so showing the summary line again would print the same
+  value twice. `applySessionInfoExpanded()` is the only place that flips it, and the
+  expand state must keep driving it (never make it unconditionally visible).
+- The reasoning-effort label maps `low` / `medium` / `high` to
+  `R.string.reasoning_effort_low` / `_medium` / `_high` and falls back to
+  `_default` (empty string = clear the session override, follow the provider
+  default). Same vocabulary as the `SessionSettingsActivity` spinner - do not invent
+  a second wording, and do not translate the protocol tokens.
+- `currentReasoningEffort` is seeded from the local `Session` at open time and
+  re-synced from `GET /session/:id` (`refreshSessionStatus`,
+  `refreshSessionStatusForIncrementalRefresh`) and from the session settings result
+  (`updateSessionInfoFromResult`). It is only a display value - the send path never
+  reads it.
 - Detail block row order is fixed: `ll_session_meta` (provider · model) ->
   `tv_session_path` (cwd) -> `ll_session_usage` (tokens + ⚡ cache-hit ratio). Each
   row carries one kind of information, so `ll_session_meta` / `tv_session_meta_sep`
@@ -986,6 +1005,8 @@ Rules to keep when touching this code path:
   (`tv_session_meta_sep`) so neither text has to be prefixed with "·".
 - `ll_session_title_row` still does not exist - the title lives directly in
   `ll_session_summary_row` and spans the full row (no arrow, no direction glyph).
+  `ll_session_summary_row` is a vertical `LinearLayout` (title above the summary
+  line); do not make it horizontal again.
 - There is **no expand/collapse arrow** on the title row: `iv_session_info_toggle`
   was removed together with `R.string.session_info_expand` / `_collapse`. Expanding
   is "tap the title row anywhere", collapsing is "tap anywhere else" (message list,
@@ -1934,12 +1955,14 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   (`findPendingMessageIndex`). Scroll handling is programmatic-safe: every
   `setVvalue` goes through `applyVvalue` so the "user scrolled to top" listener
   cannot fire a paging request.
-- **Session info block.** Collapsed by default, title row carries the title
-  only, detail block holds provider·model → cwd → token usage in that fixed
-  order. Expanding is "tap the title row", collapsing is "tap anything else"
-  (`MOUSE_PRESSED` filter, the event is never consumed). Nothing in the detail
-  block triggers a request; `refreshSessionDetail()` runs only when history
-  gained a message.
+- **Session info block.** Collapsed by default: the title row carries the title
+  plus one summary line (`model · 思考强度`), detail block holds
+  provider·model → cwd → token usage in that fixed order. The summary line is
+  hidden while expanded (row 2 of the detail block already renders the model,
+  so leaving it visible would print the same value twice). Expanding is "tap
+  the title row", collapsing is "tap anything else" (`MOUSE_PRESSED` filter,
+  the event is never consumed). Nothing in the detail block triggers a
+  request; `refreshSessionDetail()` runs only when history gained a message.
 - **Images.** Same rule as Android: upload first, send the returned path in
   `images`, thumbnail from `GET /session/:id/file` with the file-name chip as
   placeholder / fallback. The attachment bar is its own row above the input

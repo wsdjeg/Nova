@@ -447,6 +447,9 @@ final class DesktopStrings {
         EN.put("例如：images/", "e.g. images/");
         EN.put("思考强度", "Reasoning effort");
         EN.put("默认", "Default");
+        EN.put("低", "Low");
+        EN.put("中", "Medium");
+        EN.put("高", "High");
         EN.put("ASR 引擎", "ASR engine");
         EN.put("跟随服务端默认", "Follow server default");
         EN.put("（不可用）", " (unavailable)");

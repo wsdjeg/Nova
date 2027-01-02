@@ -152,6 +152,8 @@ public class ChatActivity extends AppCompatActivity {
     
     private Toolbar toolbar;
     private TextView tvSessionTitle;
+    /** 收起态附加行（model · 思考强度）；展开态隐藏，避免与详情块第 2 行重复 */
+    private TextView tvSessionSummaryMeta;
     private TextView tvSessionInfo;
     private TextView tvSessionProvider;
     private TextView tvSessionPath;
@@ -182,6 +184,8 @@ public class ChatActivity extends AppCompatActivity {
     private String currentSessionTitle;
     private String currentProvider;
     private String currentModel;
+    /** 思考强度（reasoning effort）：low / medium / high，空串表示 provider 默认 */
+    private String currentReasoningEffort = "";
     private long usageTotalTokens = 0;   // 会话累计 token 用量（工具栏显示，来自 GET /sessions/{id}）
     private long usagePromptTokens = 0;  // 累计输入 tokens（缓存命中率计算）
     private long usageCachedTokens = 0;  // 累计缓存命中 tokens（缓存命中率计算）
@@ -355,6 +359,7 @@ public class ChatActivity extends AppCompatActivity {
         }
         
         tvSessionTitle = findViewById(R.id.tv_session_title);
+        tvSessionSummaryMeta = findViewById(R.id.tv_session_summary_meta);
         tvSessionInfo = findViewById(R.id.tv_session_info);
         tvSessionProvider = findViewById(R.id.tv_session_provider);
         tvSessionPath = findViewById(R.id.tv_session_path);
@@ -1243,6 +1248,8 @@ public class ChatActivity extends AppCompatActivity {
             usageTotalTokens = localSession.getUsageTotalTokens();
             usagePromptTokens = localSession.getUsagePromptTokens();
             usageCachedTokens = localSession.getUsageCachedTokens();
+            // 思考强度同样先取本地缓存，服务器详情回来后再覆盖
+            currentReasoningEffort = localSession.getReasoningEffort();
         }
         
         if (intentProvider != null && !intentProvider.isEmpty() && 
@@ -1266,14 +1273,15 @@ public class ChatActivity extends AppCompatActivity {
     /**
      * 刷新工具栏会话信息
      *
-     * 收起态（默认）只占一行，且这一行只有标题：
-     *   标题行 = 标题（weight=1，尾部省略）+ 箭头
-     * 展开态（点标题行任意位置）追加详情块：
+     * 收起态（默认）两行：标题 + 「model · 思考强度」摘要行（`tv_session_summary_meta`）
+     * 展开态（点标题行任意位置）：摘要行隐藏，追加详情块：
      *   provider · model → cwd 路径（裸路径，不带前缀）→ 用量摘要（tokens ⚡ 82%）
      *
-     * 标题是顶栏最重要的信息，任何状态下都常显；provider / model / 路径 / 用量
-     * 都属于"展开才需要看"的部分，因此全部收进详情块。每行只放一类信息，
-     * 互不争抢宽度；用量摘要也不再常驻顶栏（默认态只有标题一段文字）。
+     * 标题是顶栏最重要的信息，任何状态下都常显；provider / 路径 / 用量
+     * 都属于"展开才需要看"的部分，因此收进详情块。model 与思考强度两项
+     * 收起态也常显（最常看的两个值），展开后详情块第 2 行已经负载 model，
+     * 所以摘要行在展开态隐藏，避免同一个值出现两遍。每行只放一类信息，
+     * 互不争抢宽度。
      *
      * 数据全部来自当前会话的真实累计统计，本方法只负责呈现，不做任何计算。
      * 缺失数据时逐项隐藏：总量为 0（新会话）隐藏整个用量容器；缓存命中率为 0
@@ -1294,6 +1302,20 @@ public class ChatActivity extends AppCompatActivity {
         // 摘要行只承载 model 一段，不再拼 provider 与分隔符
         if (tvSessionInfo != null) {
             tvSessionInfo.setText(model);
+        }
+        // 收起态附加行：model · 思考强度
+        // model 为空（新会话 / 服务端还没选模型）时整行隐藏 —— 只挂着一个"默认"
+        // 毫无信息量；有 model 时思考强度一定有一项（空值本身就是"默认"）。
+        if (tvSessionSummaryMeta != null) {
+            if (model.isEmpty()) {
+                tvSessionSummaryMeta.setText("");
+                tvSessionSummaryMeta.setVisibility(View.GONE);
+            } else {
+                tvSessionSummaryMeta.setText(
+                        model + " · " + formatReasoningEffortLabel(currentReasoningEffort));
+                tvSessionSummaryMeta.setVisibility(
+                        sessionInfoExpanded ? View.GONE : View.VISIBLE);
+            }
         }
         
         if (llSessionUsage == null || tvSessionUsageTokens == null || tvSessionCacheHit == null) {
@@ -1317,6 +1339,27 @@ public class ChatActivity extends AppCompatActivity {
             tvSessionCacheHit.setText("");
             tvSessionCacheHit.setContentDescription("");
             tvSessionCacheHit.setVisibility(View.INVISIBLE);
+        }
+    }
+    
+    /**
+     * 思考强度（reasoning_effort）的界面文案
+     *
+     * 空串（含未知取值）= "默认"（清除该会话的设置，回落 provider 自身默认深度）。
+     * 文案与 SessionSettingsActivity 的下拉框一致，两边共用
+     * R.string.reasoning_effort_* 这一组字符串。
+     */
+    private String formatReasoningEffortLabel(String effort) {
+        String normalized = effort != null ? effort.trim().toLowerCase() : "";
+        switch (normalized) {
+            case "low":
+                return getString(R.string.reasoning_effort_low);
+            case "medium":
+                return getString(R.string.reasoning_effort_medium);
+            case "high":
+                return getString(R.string.reasoning_effort_high);
+            default:
+                return getString(R.string.reasoning_effort_default);
         }
     }
     
@@ -1355,6 +1398,14 @@ public class ChatActivity extends AppCompatActivity {
     private void applySessionInfoExpanded() {
         if (llSessionDetail != null) {
             llSessionDetail.setVisibility(sessionInfoExpanded ? View.VISIBLE : View.GONE);
+        }
+        // 收起态附加行（model · 思考强度）只在收起态显示：
+        // 展开后详情块第 2 行已经负载 model，两处同时显示同一个值就是重复。
+        if (tvSessionSummaryMeta != null) {
+            boolean hasContent = tvSessionSummaryMeta.getText() != null
+                    && tvSessionSummaryMeta.getText().length() > 0;
+            tvSessionSummaryMeta.setVisibility(
+                    (!sessionInfoExpanded && hasContent) ? View.VISIBLE : View.GONE);
         }
         applySessionTitleAppearance();
     }
@@ -1463,6 +1514,7 @@ public class ChatActivity extends AppCompatActivity {
             if (session != null) {
                 currentProvider = session.getProvider();
                 currentModel = session.getModel();
+                currentReasoningEffort = session.getReasoningEffort();
                 usageTotalTokens = session.getUsageTotalTokens();
                 usagePromptTokens = session.getUsagePromptTokens();
                 usageCachedTokens = session.getUsageCachedTokens();
@@ -1489,7 +1541,11 @@ public class ChatActivity extends AppCompatActivity {
             currentSessionTitle = title;
             tvSessionTitle.setText(title);
         }
-        
+        // 思考强度：空串是合法取值（表示回落 provider 默认），仅 null 视为未修改
+        if (effort != null) {
+            currentReasoningEffort = effort;
+        }
+
         if (currentProvider != null && currentModel != null) {
             updateSessionMetaDisplay();
         }
@@ -1753,6 +1809,14 @@ public class ChatActivity extends AppCompatActivity {
                             && !serverModel.equals(localSession.getModel())) {
                             localSession.setModel(serverModel);
                             currentModel = serverModel;
+                            sessionInfoUpdated = true;
+                        }
+                        // 思考强度可能被 /reasoning 之类的命令从别的客户端改掉
+                        String serverEffort = session.getReasoningEffort();
+                        if (serverEffort != null
+                            && !serverEffort.equals(localSession.getReasoningEffort())) {
+                            localSession.setReasoningEffort(serverEffort);
+                            currentReasoningEffort = serverEffort;
                             sessionInfoUpdated = true;
                         }
                         // 同步累计 token 用量（工具栏徽标 + 本地缓存持久化）
@@ -2898,6 +2962,14 @@ public class ChatActivity extends AppCompatActivity {
                                 localSession.setTitle(serverTitle);
                                 currentSessionTitle = serverTitle;
                                 tvSessionTitle.setText(serverTitle);
+                                updated = true;
+                            }
+                            // 思考强度可能被 /reasoning 等命令从别的客户端改掉
+                            String serverEffort = serverSession.getReasoningEffort();
+                            if (serverEffort != null
+                                && !serverEffort.equals(localSession.getReasoningEffort())) {
+                                localSession.setReasoningEffort(serverEffort);
+                                currentReasoningEffort = serverEffort;
                                 updated = true;
                             }
                             

@@ -19,15 +19,18 @@
 
         <!-- Session Info embedded in Toolbar (hidden while searching)
 
-             标题是顶栏唯一常显的信息，任何状态下都必须可见，绝不放进默认隐藏的块：
+             标题是顶栏最重要的信息，任何状态下都必须可见，绝不放进默认隐藏的块：
 
-               行 1（常显，可点击）= 标题（没有箭头 / 没有任何指示符号）
+               行 1（常显，可点击）=
+                   标题
+                   收起态附加行：model · 思考强度（展开态该行隐藏，避免与详情块重复）
                详情块（默认隐藏，点标题展开）=
                    行 2 provider · model
                    行 3 cwd 路径
                    行 4 用量摘要（tokens / 缓存命中率）
 
-             收起时 Toolbar 只有一行高（仅标题），消息列表因而多出一行左右的可视空间。 -->
+             展开后的详情块内容与之前完全一致，收起态新增的那一行只补
+             「model + 思考强度」两项最常看的信息。 -->
         <LinearLayout
             android:id="@+id/session_info_container"
             android:layout_width="match_parent"
@@ -35,9 +38,9 @@
             android:orientation="vertical"
             android:layout_marginEnd="16dp">
 
-            <!-- Row 1：标题行（常显）= 只有标题，没有任何箭头 / 指示符号
-                 标题占满整行并只在尾部省略；本行不再承载任何其他信息，
-                 默认态下顶栏就只有标题一段文字。
+            <!-- Row 1：标题行（常显，整行可点击）
+                 竖排：上面是标题，下面是收起态附加行（model · 思考强度）。
+                 本行不再承载箭头 / 指示符号。
                  整行可点击（含标题中间位置）：点这一行展开详情块，
                  点这一行以外的任何地方（消息列表 / 输入框……）收回。
                  展开 / 收起的反馈只体现在详情块本身，不再有方向箭头。 -->
@@ -45,14 +48,13 @@
                 android:id="@+id/ll_session_summary_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
+                android:orientation="vertical"
                 android:minHeight="24dp"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true">
 
-                <!-- 会话标题：顶栏唯一常显的文字信息
+                <!-- 会话标题：常显的第一行
                      收起态（默认）字体与其它页面的 Toolbar 标题一致 —— 由
                      ChatActivity#applySessionTitleAppearance() 在运行时套用
                      Toolbar 的 titleTextAppearance（M3 下为 22sp 非粗体），
@@ -60,14 +62,29 @@
                      展开态保持本页原有的 16sp 粗体（同样由该方法切换）。 -->
                 <TextView
                     android:id="@+id/tv_session_title"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:text="@string/new_session"
                     android:textColor="@android:color/white"
                     android:textSize="22sp"
                     android:maxLines="1"
                     android:ellipsize="end" />
+
+                <!-- 收起态附加行：model · 思考强度
+                     收起态下把这两项直接摆在标题下方，不必展开详情块；
+                     展开后详情块第 2 行已经负载 provider · model，本行随之隐藏
+                     （不重复显示两遍 model）。
+                     文案由 ChatActivity#updateSessionMetaDisplay() 拼装，
+                     model 取不到时整行 GONE（只挂着一个"默认"没有信息量）。 -->
+                <TextView
+                    android:id="@+id/tv_session_summary_meta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#CCCCCC"
+                    android:textSize="11sp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 详情块：默认隐藏，点标题行展开
