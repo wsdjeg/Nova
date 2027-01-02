@@ -644,10 +644,40 @@ final class ChatPane extends BorderPane {
             }
 
             @Override
-            public void onListeningChanged(boolean listening) {
-                voiceButton.setText(listening ? t("停止录音") : t("语音"));
+            public void onVoiceStateChanged(int state) {
+                applyVoiceButtonState(state);
             }
         }, app.settings());
+        applyVoiceButtonState(DesktopVoiceHelper.STATE_IDLE);
+    }
+
+    /**
+     * 语音按钮的三态外观（空闲 / 录音中 / 识别中）
+     *
+     * 状态机在 {@link DesktopVoiceHelper} 里，这里只负责把 state 画到按钮上：
+     * - IDLE        -> 「语音」，可点
+     * - RECORDING   -> 「停止录音」，可点（再点一次 = 结束并上传）
+     * - RECOGNIZING -> 「识别中…」，**禁用**（这一段点下去什么都不该发生）
+     *
+     * 以前只有一个 boolean（listening），识别中也是「停止录音」且仍可点；
+     * 再加上 helper 在成功后没回调，按钮就永远停在「停止录音」上 ——
+     * 用户看到的现象正是「按了没反应 + 界面一直显示停止录音」。
+     */
+    private void applyVoiceButtonState(int state) {
+        switch (state) {
+            case DesktopVoiceHelper.STATE_RECORDING:
+                voiceButton.setText(t("停止录音"));
+                voiceButton.setDisable(false);
+                break;
+            case DesktopVoiceHelper.STATE_RECOGNIZING:
+                voiceButton.setText(t("识别中…"));
+                voiceButton.setDisable(true);
+                break;
+            default:
+                voiceButton.setText(t("语音"));
+                voiceButton.setDisable(false);
+                break;
+        }
     }
 
     // ==================== 自适应宽度 ====================

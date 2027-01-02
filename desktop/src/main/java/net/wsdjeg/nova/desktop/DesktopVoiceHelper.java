@@ -26,15 +26,23 @@ import net.wsdjeg.nova.core.SettingsStore;
  * 识别方式（{@link SettingsStore#getVoiceInputMode()}，客户端偏好，与账号无关）：
  * - VOICE_LOCAL：不录音、不上传（桌面端没有离线模型，直接提示）
  * - VOICE_SERVER：只用服务端；404 时提示改设置而**不**静默降级
- * - VOICE_AUTO（默认）：服务端优先；404 记住该 baseUrl 并静默提示用户
+ * - VOICE_AUTO（默认）：服务端优先；404 记住该 baseUrl 并跳过
  *
  * 状态码语义：
  * - 404 不是错误：旧版服务端没有 /asr -> 记 memo（进程内），本次与后续都跳过
  * - 503 引擎 / 模型不可用 -> 服务端 error 文案原样提示，绝不静默降级
- * - 400 unknown engine -> 会话引擎失效，保持 listening 状态用默认引擎重试一次
+ * - 400 unknown engine -> 会话引擎失效，保持识别中状态用默认引擎重试一次
  *
- * 录音**和**等待回复都算 {@link #isListening()}：这样按钮状态在整个
- * 「说话 + 等待识别」窗口里保持一致，重复点击是 no-op（一次录音不会上传两遍）。
+ * 三态（{@link #STATE_IDLE} / {@link #STATE_RECORDING} / {@link #STATE_RECOGNIZING}）：
+ * 「录音中」与「等待识别结果」都不算空闲，所以重复点击是 no-op（一次录音不会上传
+ * 两遍）；但两者要分开 —— 前者点一下是「结束并上传」，后者点一下什么都不该发生，
+ * 按钮文案也必须是「识别中…」而不是还在催用户再点一次「停止录音」。
+ *
+ * **每个终态都必须回调 {@link Callback#onVoiceStateChanged(int)}**
+ * （对应 Android 的 restoreButtonState）：把内部标志归零却不通知，按钮就会永远停在
+ * 「停止录音」，而此时内部已经是空闲态 —— 下一次点击直接开始一轮新录音，
+ * 用户看到的现象正是「按了没反应 / 界面一直显示停止录音」。
+ * 识别成功但结果为空（没有识别到内容）、recording error、404 都属于终态。
  *
  * 界面文案走 {@link DesktopStrings}（中文原文当 key）；服务端返回的 error 文案
  * 与引擎名是数据，原样透传不翻译。
@@ -42,6 +50,13 @@ import net.wsdjeg.nova.core.SettingsStore;
 final class DesktopVoiceHelper {
 
     private static final String TAG = "DesktopVoiceHelper";
+
+    /** 空闲：既没在录音也没在等识别结果 */
+    static final int STATE_IDLE = 0;
+    /** 录音中：再点一次 = 结束录音并上传 */
+    static final int STATE_RECORDING = 1;
+    /** 等待服务端识别结果：再点是 no-op，按钮应禁用 */
+    static final int STATE_RECOGNIZING = 2;
 
     /** 会话 ASR 引擎失效（400 unknown engine）时只用默认引擎重试一次 */
     private static final int HTTP_UNKNOWN_ENGINE = AsrApi.HTTP_UNKNOWN_ENGINE;
@@ -63,8 +78,8 @@ final class DesktopVoiceHelper {
         /** 给用户的一句话反馈（错误 / 回退提示等） */
         void onStatus(String message);
 
-        /** 录音 / 识别状态变化（用于按钮文案与禁用状态） */
-        void onListeningChanged(boolean listening);
+        /** 语音输入状态变化：{@link #STATE_IDLE} / {@link #STATE_RECORDING} / {@link #STATE_RECOGNIZING} */
+        void onVoiceStateChanged(int state);
     }
 
     private final Callback callback;
@@ -76,8 +91,8 @@ final class DesktopVoiceHelper {
     private Session session;
 
     private DesktopVoiceRecorder recorder;
-    private volatile boolean listening;
-    private volatile boolean uploading;
+    /** 当前状态，三态之一（volatile：采集线程 / 后台回调也可能读） */
+    private volatile int state = STATE_IDLE;
     /** 取消 / 新一轮时自增，回调里比对，过期结果直接丢弃 */
     private int seq;
 
@@ -95,9 +110,24 @@ final class DesktopVoiceHelper {
         this.sessionId = session != null ? session.getSessionId() : null;
     }
 
-    /** 是否正在听 / 等待识别结果（两者都算，避免重复点击上传两遍） */
+    /** 当前状态（{@link #STATE_IDLE} / {@link #STATE_RECORDING} / {@link #STATE_RECOGNIZING}） */
+    int getState() {
+        return state;
+    }
+
+    /** 是否正在录音（不含等待识别结果） */
+    boolean isRecording() {
+        return getState() == STATE_RECORDING;
+    }
+
+    /** 是否正在等待服务端识别结果 */
+    boolean isRecognizing() {
+        return getState() == STATE_RECOGNIZING;
+    }
+
+    /** 是否正在语音输入流程中（录音中 或 等待识别结果，与 Android 的 isListening 同一个判据） */
     boolean isListening() {
-        return listening || uploading;
+        return getState() != STATE_IDLE;
     }
 
     /**
@@ -109,11 +139,11 @@ final class DesktopVoiceHelper {
     void startVoiceInput() {
         // 录音中再点一次 = 结束并上传（对应 Android 的 stopListening）；
         // 等待识别结果期间再点则忽略 —— 同一段录音绝不重复上传
-        if (listening) {
+        if (getState() == STATE_RECORDING) {
             finishRecording();
             return;
         }
-        if (uploading) {
+        if (getState() == STATE_RECOGNIZING) {
             return;
         }
         if (apiClient == null || sessionId == null || sessionId.isEmpty()) {
@@ -166,7 +196,7 @@ final class DesktopVoiceHelper {
     // ==================== 录音 ====================
 
     private void startRecording() {
-        if (listening || uploading) {
+        if (getState() != STATE_IDLE) {
             return;
         }
         final int mySeq = ++seq;
@@ -189,7 +219,7 @@ final class DesktopVoiceHelper {
                     }
                     Log.e(TAG, "recording failed: " + error);
                     recorder = null;
-                    setListening(false);
+                    setState(STATE_IDLE);
                     callback.onStatus(t("录音失败：{0}", error));
                 });
             }
@@ -197,10 +227,11 @@ final class DesktopVoiceHelper {
 
         if (!started) {
             recorder = null;
+            setState(STATE_IDLE);
             callback.onStatus(t("无法启动录音：未找到可用的麦克风"));
             return;
         }
-        setListening(true);
+        setState(STATE_RECORDING);
         callback.onStatus(t("正在录音…再点一次结束"));
     }
 
@@ -210,25 +241,24 @@ final class DesktopVoiceHelper {
      * 空录音（只有 44 字节 WAV 头）不上传，直接提示并复位。
      */
     private void finishRecording() {
-        if (!listening || recorder == null) {
+        if (getState() != STATE_RECORDING || recorder == null) {
             return;
         }
-        listening = false;
-
         byte[] wav = recorder.stop();
         recorder = null;
 
         if (wav == null || wav.length <= WavEncoder.WAV_HEADER_SIZE) {
             // 空录音永远不上传
-            callback.onListeningChanged(isListening());
+            Log.w(TAG, "recorded nothing, skipping upload");
+            setState(STATE_IDLE);
             callback.onStatus(t("没有听到声音，请再说一次"));
             return;
         }
+        Log.i(TAG, "recorded " + (wav.length - WavEncoder.WAV_HEADER_SIZE) + " bytes of PCM");
 
-        // uploading 先置位再通知状态：等待识别结果同样算「正在听」，
+        // 先切到 RECOGNIZING 再上传：等待识别结果同样算忙碌，
         // 按钮不能在识别途中回到空闲态（否则再点一次就会重复录音 / 上传）
-        uploading = true;
-        callback.onListeningChanged(isListening());
+        setState(STATE_RECOGNIZING);
         callback.onStatus(t("正在识别…"));
         sendAsr(wav, resolveSessionAsrEngine(), seq, true);
     }
@@ -252,16 +282,25 @@ final class DesktopVoiceHelper {
      */
     private void sendAsr(final byte[] wav, final String engine,
                          final int mySeq, final boolean allowFallback) {
-        apiClient.transcribe(wav, null, engine, new ApiClient.AsrCallback() {
+        final ApiClient client = apiClient;
+        if (client == null) {
+            setState(STATE_IDLE);
+            callback.onStatus(t("请先配置账号（服务器地址 + API Key）"));
+            return;
+        }
+        client.transcribe(wav, null, engine, new ApiClient.AsrCallback() {
             @Override
             public void onSuccess(AsrResult result) {
                 Platform.runLater(() -> {
                     if (mySeq != seq) {
                         return;
                     }
-                    uploading = false;
                     String text = VoiceTextNormalizer.normalizeFinal(
                             result != null ? result.getText() : "");
+                    Log.i(TAG, "asr ok: " + text.length() + " chars");
+                    // 终态必须先复位状态，再决定要不要插文本：
+                    // 漏了这一步按钮就会永远停在「停止录音」，而内部早已空闲
+                    setState(STATE_IDLE);
                     if (text.isEmpty()) {
                         callback.onStatus(t("没有识别到内容，请再说一次"));
                         return;
@@ -278,7 +317,7 @@ final class DesktopVoiceHelper {
                         return;
                     }
 
-                    // 会话固定的引擎服务端已不认识：保持 listening，
+                    // 会话固定的引擎服务端已不认识：保持 RECOGNIZING，
                     // 用服务端默认引擎把同一段录音重试一次
                     if (allowFallback && engine != null && httpCode == HTTP_UNKNOWN_ENGINE) {
                         Log.w(TAG, "session ASR engine rejected: " + engine);
@@ -287,11 +326,11 @@ final class DesktopVoiceHelper {
                         return;
                     }
 
-                    uploading = false;
+                    setState(STATE_IDLE);
 
                     if (httpCode == HTTP_NOT_IMPLEMENTED) {
                         // 404 = 旧版服务端没有 POST /asr：不是错误，记下它
-                        String baseUrl = apiClient != null ? apiClient.getBaseUrl() : null;
+                        String baseUrl = client.getBaseUrl();
                         if (baseUrl != null && !baseUrl.isEmpty()) {
                             UNSUPPORTED_ASR_SERVERS.add(baseUrl);
                         }
@@ -326,13 +365,13 @@ final class DesktopVoiceHelper {
             recorder.cancel();
             recorder = null;
         }
-        uploading = false;
-        setListening(false);
+        setState(STATE_IDLE);
     }
 
-    private void setListening(boolean value) {
-        listening = value;
-        callback.onListeningChanged(isListening());
+    /** 状态切换的唯一入口：内部字段与界面通知必须一起走这里 */
+    private void setState(int newState) {
+        state = newState;
+        callback.onVoiceStateChanged(getState());
     }
 }
 

@@ -185,6 +185,7 @@ final class DesktopStrings {
         EN.put("正在录音…再点一次结束", "Recording… click again to finish");
         EN.put("没有听到声音，请再说一次", "No speech detected, please try again");
         EN.put("正在识别…", "Recognizing…");
+        EN.put("识别中…", "Recognizing…");
         EN.put("没有识别到内容，请再说一次", "Nothing recognized, please try again");
         EN.put("识别完成", "Recognition done");
         EN.put("识别失败：{0}", "Recognition failed: {0}");

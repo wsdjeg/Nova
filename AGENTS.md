@@ -1950,6 +1950,31 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `VOICE_SERVER`), surfaces 503 verbatim, and retries once with the server
   default on 400 unknown engine. Recording *and* waiting for the reply both
   count as "listening", so a second tap during the wait is a no-op.
+- **Voice state machine (three states, one notification entry).**
+  `DesktopVoiceHelper` exposes `STATE_IDLE` / `STATE_RECORDING` /
+  `STATE_RECOGNIZING` and every transition goes through `setState(int)` ->
+  `Callback#onVoiceStateChanged(int)`; `ChatPane#applyVoiceButtonState` is the
+  only place that paints the button (`语音` / `停止录音` / `识别中…` + disabled
+  while recognizing). The old single boolean was the bug: the success path set
+  `uploading = false` and **never notified**, so the button stayed on
+  「停止录音」 forever while the helper was actually idle — the next tap started
+  a brand-new recording instead of finishing the old one, and the user saw
+  "按了没反应 / 界面一直显示停止录音". Every terminal path (empty result, empty
+  capture, recording error, 404, cancel) must go through `setState`, exactly
+  like Android's `restoreButtonState`.
+- **Voice capture format (don't ask for 16k/mono only).**
+  `DesktopVoiceRecorder` tries a candidate list (16k mono first, then 48k /
+  44.1k / 32k / 22.05k, then stereo) and opens each with `getLine()` +
+  `open(format, bufferBytes)` — it must **not** pre-filter with
+  `AudioSystem.isLineSupported` (it returns false in plenty of ALSA / exclusive
+  mode setups where `open()` actually works). Windows shared-mode devices often
+  only hand out 44.1k / 48k, so asking for 16k/mono alone read as
+  "no microphone / no recording". `captureFormat` comes from
+  `line.getFormat()` (the driver may change it), and `stop()` downmixes to mono
+  by averaging channels and resamples linearly to 16k before
+  `WavEncoder.toWav` — the server parses the WAV header, but Vosk / whisper
+  need 16k. A failed `open()` must `closeQuietly(newLine)` (the field is not
+  assigned yet), otherwise each attempt leaks a line and the device stays busy.
 - **Accounts.** Row structure follows Android's "Account Card Layout" (4 dp color
   bar, name + badge group, URL, last-used, plus the enable toggle). Deleting asks
   for confirmation first (`AccountManagerPane#delete` -> `Alert(CONFIRMATION)`)
