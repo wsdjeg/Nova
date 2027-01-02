@@ -141,6 +141,9 @@ final class ChatPane extends BorderPane {
     private static final String TEXT_SECONDARY = "#757575";
     private static final String TIME_TEXT_COLOR = "#999999";
 
+    /** 会话忙碌标志（「生成中…」）：强调色，与工具名的蓝同色系 */
+    private static final String BUSY_COLOR = "#2196F3";
+
     // ── 消息卡片阴影（用户气泡 / 思考卡片 / Content 卡片三种共用这一组参数）──
     // 对应 Android 侧的 message_shadow_color + elevation 3dp。
     // JavaFX 的 DropShadow 没有平台那层折扣，这里的 0.10 就是最终不透明度；
@@ -233,6 +236,39 @@ final class ChatPane extends BorderPane {
     private final Button stopButton = new Button(t("停止"));
     private final Button attachButton = new Button(t("图片"));
     private final Button voiceButton = new Button(t("语音"));
+
+    /**
+     * 会话忙碌标志（「生成中…」）
+     *
+     * 会话忙 = 「服务端 in_progress」或「SSE 尾部项还在」，两个来源都汇到
+     * {@link #refreshBusyState()}。它是停止按钮能用与否的唯一来源 —— 以前
+     * stopButton 只在 send() 的 HTTP 回调之间那几毫秒里 enable（POST / 一返回
+     * 就 disable），用户根本按不到停止按钮，界面也看不出当前会话在生成。
+     * 标题行只承载标题（见 AGENTS.md 的 "Chat toolbar session info"），
+     * 所以这个标志放在动作栏左侧，绝不塞回 sessionTitleRow。
+     */
+    private final Label busyLabel = new Label(t("生成中…"));
+
+    /** 会话是否正在生成（stopButton / sendButton / busyLabel 的开关状态） */
+    private boolean sessionBusy;
+
+    /**
+     * 服务端会话的 in_progress（GET /sessions/:id 的权威值）
+     *
+     * 与 {@link #streamingActive} 一起决定 {@link #sessionBusy}：两个来源都要，
+     * - 只看 SSE 尾部项：刚发出去还没收到 delta 的那几秒是空的；
+     * - 只看轮询 in_progress：轮询 3 秒一次，停止 / 结束后按钮会晚 3 秒才复位。
+     */
+    private boolean serverInProgress;
+
+    /**
+     * 发送请求还在飞（POST / 还没回）
+     *
+     * 与 Android send() 里的 `isInProgress = true` 同一个作用：请求在飞的那段
+     * 时间发送按钮必须禁用、停止按钮可用（此时服务端会话通常还没标 in_progress），
+     * 否则用户在这几百毫秒里能看到一个「什么都没发生」的按钮状态。
+     */
+    private boolean sendInFlight;
 
     /** 附件条：先于输入行单独一行，空时 GONE，保证输入区高度不变 */
     private final FlowPane attachmentsBox = new FlowPane(6, 6);
@@ -570,7 +606,9 @@ final class ChatPane extends BorderPane {
 
         sendButton.setOnAction(e -> send());
         stopButton.setOnAction(e -> stop());
-        stopButton.setDisable(true);
+        // 初始状态：没有会话在生成，停止按钮禁用 / 发送按钮可用 / 标志隐藏。
+        // 三者的开关只有一个入口 refreshBusyState()，不再在别处各拨一次。
+        refreshBusyState();
 
         attachButton.setOnAction(e -> pickImages());
         voiceButton.setOnAction(e -> voiceHelper.startVoiceInput());
@@ -790,8 +828,16 @@ final class ChatPane extends BorderPane {
             }
         });
 
-        HBox bar = new HBox(6, retry, clear, preview, settings);
-        bar.setAlignment(Pos.CENTER_RIGHT);
+        busyLabel.setStyle("-fx-text-fill: " + BUSY_COLOR + "; -fx-font-size: 11px;");
+        busyLabel.setVisible(false);
+        busyLabel.setManaged(false);
+        HBox.setMargin(busyLabel, new Insets(0, 0, 0, 2));
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        HBox bar = new HBox(6, busyLabel, spacer, retry, clear, preview, settings);
+        bar.setAlignment(Pos.CENTER_LEFT);
         // 动作按钮的点击不应该顺带展开/收起详情块
         bar.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
                 javafx.event.Event::consume);
@@ -935,6 +981,12 @@ final class ChatPane extends BorderPane {
         // message_count 是分页的起点：每次拿到会话详情都同步一次游标基准
         // （与 Android refreshSessionStatus 里 totalMessageCount = serverSession.getMessageCount() 一致）
         totalMessageCount = fresh.getMessageCount();
+        // 服务端的 in_progress 是「会话在生成」的权威值：3 秒轮询就会回来一次，
+        // 停止按钮 / 生成中标志都由它跟着变（只靠 SSE 尾部项看不到刚发出的那几秒）
+        if (serverInProgress != fresh.isInProgress()) {
+            serverInProgress = fresh.isInProgress();
+            refreshBusyState();
+        }
         updateSessionMetaDisplay();
         if (app.sessionStore() == null) {
             return;
@@ -985,6 +1037,30 @@ final class ChatPane extends BorderPane {
         }
     }
 
+    /**
+     * 会话忙碌状态：{@link #serverInProgress} || {@link #sendInFlight} || 还在生成的 SSE 尾部项
+     *
+     * 与 Android 的 isInProgress 同一个语义（那边它同时驱动「发送按钮变停止按钮」
+     * 这一件事，桌面端是两颗按钮 + 一个状态标签，但判据必须一致）：
+     *
+     * - 停止按钮只在忙碌时可点（以前它在 POST / 的回调之间才短暂 enable，
+     *   用户根本按不到）
+     * - 生成中禁止发送（Android 里那颗按钮已经被换成停止了，效果相同）
+     * - 动作栏左侧显示「生成中…」，让用户看得出当前会话在跑
+     *
+     * 冻结中的尾部项（streamSettled=true）**不算**忙碌：服务端已经落库，
+     * 只差两次往返把正式消息拉进历史，这时停止没有意义。
+     */
+    private void refreshBusyState() {
+        boolean streaming = streamingMessage != null && !streamingMessage.isStreamSettled();
+        boolean busy = serverInProgress || sendInFlight || streaming;
+        sessionBusy = busy;
+        stopButton.setDisable(!busy);
+        sendButton.setDisable(busy);
+        busyLabel.setVisible(busy);
+        busyLabel.setManaged(busy);
+    }
+
     private static boolean equal(String a, String b) {
         return a == null ? b == null : a.equals(b);
     }
@@ -1023,6 +1099,11 @@ final class ChatPane extends BorderPane {
         this.pendingImages.clear();
         this.streamingMessage = null;
         this.streamingActive = false;
+        // 换会话：忙碌状态按新会话重置（服务端 in_progress 取列表里带的那一份，
+        // 详情回来后会再校正一次；上一会话的在途发送 / 停止都不该带过来）
+        this.serverInProgress = session.isInProgress();
+        this.sendInFlight = false;
+        refreshBusyState();
 
         // 换会话：分页状态全部重置（串到上一个会话的游标会让增量拉错区间）
         this.loadedServerIndices.clear();
@@ -1861,6 +1942,8 @@ final class ChatPane extends BorderPane {
             public void onStreamingMessage(Message message) {
                 streamingMessage = message;
                 streamingActive = message != null;
+                // 流式内容出现 / 消失都改忙碌状态（停止按钮 + 生成中标志）
+                refreshBusyState();
                 // 用户停在底部时流式跟随（与 Android applyStreamingMessage 的
                 // `userAtBottom && !isUserScrolling` 同一判据）：续一次贴底锁定，
                 // 内容每长高一次都补滚，不会挤在视口下面看不见。
@@ -1895,6 +1978,7 @@ final class ChatPane extends BorderPane {
         }
         streamingMessage = null;
         streamingActive = false;
+        refreshBusyState();
     }
 
     /** 丢弃本地流式缓冲（历史已带回新消息时调用） */
@@ -2032,21 +2116,23 @@ final class ChatPane extends BorderPane {
         }
         renderMessages();
 
-        sendButton.setDisable(true);
-        stopButton.setDisable(false);
+        // 请求在飞这段时间也算忙碌（发送按钮禁用 / 停止按钮可用），
+        // 而不是像以前那样在 POST / 的回调里来回拨一次 disable
+        sendInFlight = true;
+        refreshBusyState();
         apiClient.sendMessage(sessionId, content, images.isEmpty() ? null : images,
                 new ApiClient.MessageCallback() {
                     @Override
                     public void onSuccess() {
-                        sendButton.setDisable(false);
-                        stopButton.setDisable(true);
+                        sendInFlight = false;
+                        refreshBusyState();
                         app.setStatus(t("已发送"));
                     }
 
                     @Override
                     public void onError(String error) {
-                        sendButton.setDisable(false);
-                        stopButton.setDisable(true);
+                        sendInFlight = false;
+                        refreshBusyState();
                         // 同一条规则：只在本来就在底部时跟随
                         boolean errorAtBottom = isAtBottom();
                         messages.add(new Message(error, System.currentTimeMillis() / 1000));
@@ -2062,11 +2148,15 @@ final class ChatPane extends BorderPane {
         if (apiClient == null || sessionId == null) {
             return;
         }
+        // 停止局部立即生效：不再等 POST 的回复（否则点下去要等一次往返才见变化）
+        clearStreamBuffer();
+        serverInProgress = false;
+        sendInFlight = false;
+        refreshBusyState();
         apiClient.stopSession(sessionId, new ApiClient.StopCallback() {
             @Override
             public void onSuccess() {
-                stopButton.setDisable(true);
-                sendButton.setDisable(false);
+                refreshBusyState();
                 app.setStatus(t("已停止"));
             }
 

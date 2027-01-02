@@ -2305,6 +2305,55 @@ Rules to keep when touching this code path:
 - This touches layout only: no content, span, theme or `TableTheme` value changes,
   and the fold rules (`COLLAPSED_*` / `EXPANDED_*`) stay as they are.
 
+### Desktop Busy State & Stop Button (`ChatPane`)
+
+The desktop chat page used to switch `stopButton` inside the `send()` callbacks only:
+
+```
+send()                      stopButton.setDisable(false)
+  -> POST / returns         stopButton.setDisable(true)      <- a few ms later
+```
+
+So the stop button was effectively never clickable, and nothing on screen said the
+session was generating. Now one helper owns all three widgets:
+
+```
+private void refreshBusyState() {
+    busy = serverInProgress || sendInFlight || (streamingMessage != null
+                                                && !streamingMessage.isStreamSettled());
+    stopButton.setDisable(!busy);
+    sendButton.setDisable(busy);
+    busyLabel.setVisible(busy);  busyLabel.setManaged(busy);
+}
+```
+
+| Source | Set by | Cleared by |
+|--------|--------|------------|
+| `serverInProgress` | `applySessionDetail()` (`GET /session/:id` 的 `in_progress`, 3 s 轮询每轮都回), `openSession()` (列表里的 `session.isInProgress()`) | 同上一句的 `false`；`stop()` 里立即置 false |
+| `sendInFlight` | `send()` 发出 `POST /` 之前 | `sendMessage` 的 `onSuccess` / `onError`，`stop()` |
+| `streamingMessage` | `ChatStreamHelper.Callback#onStreamingMessage` | 同一回调传 `null`，`stopStreamHelper()` |
+
+Rules to keep when touching this code path:
+
+- **三个控件只有一个开关入口**（`refreshBusyState()`）。不要再在 `send()` /
+  `onSuccess` / `stop()` 里各写一次 `setDisable(...)` —— 那正是原来停止按钮
+  永远按不下去的原因。
+- **判据必须和 Android 的 `isInProgress` 对齐**（那边它驱动「发送按钮变停止
+  按钮」）：SSE 尾部项 + 服务端 `in_progress` + 发送请求在飞，三者缺一不可。
+  只看 SSE 会漏掉「刚发出、还没收到第一个 delta」那几秒；只看轮询 `in_progress`
+  会让停止后的复位晚 3 秒。
+- **冻结中的尾部项（`isStreamSettled()`）不算忙碌**：`done(complete=true)` 之后
+  服务端已经落库，只差两次往返把正式消息拉进历史，这时按「停止」只会在本就
+  结束的会话上打一发 `POST /stop`（409）。
+- **换会话要把两个字段一起重置**（`serverInProgress` 取新会话列表带的那份，
+  `sendInFlight` 置 false），否则上个会话的可点击停止按钮会带到新会话上。
+- `stop()` 的局部状态立即生效（`clearStreamBuffer()` + 清两个标志 + 刷新），
+  不再等 `POST /session/:id/stop` 的回复——否则点下去要一次往返才见到变化。
+  `409 Session is not in progress` 走 `onError` 分支只写状态栏，不改按钮状态。
+- 状态标签「生成中…」放在动作栏**左侧**（`busyLabel` + spacer + 右侧按钮组），
+  **绝不塞进 `sessionTitleRow`**——那行只承载标题，见 "Chat Toolbar Session
+  Info (collapsible)"。标签文案走 `DesktopStrings`（`生成中…` -> `Generating…`）。
+
 ### Desktop Session Switch Caching (`ChatPane`)
 
 Switching sessions used to cost two serial round trips plus a full re-render.

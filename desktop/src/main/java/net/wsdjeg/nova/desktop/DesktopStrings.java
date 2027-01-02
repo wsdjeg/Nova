@@ -494,6 +494,7 @@ final class DesktopStrings {
         EN.put("图片还在上传，请稍候…", "Images are still uploading, please wait…");
         EN.put("已发送", "Sent");
         EN.put("已停止", "Stopped");
+        EN.put("生成中…", "Generating…");
         EN.put("停止失败：{0}", "Stop failed: {0}");
         EN.put("重试中…", "Retrying…");
         EN.put("已重试", "Retried");
