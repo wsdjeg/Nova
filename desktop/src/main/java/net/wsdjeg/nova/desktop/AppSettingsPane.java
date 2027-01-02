@@ -25,12 +25,18 @@ import net.wsdjeg.nova.core.SettingsStore;
  * - 语言：system / english / chinese（文案表见 {@link DesktopStrings}；
  *   保存后提示「重启后生效」—— 已建好的 JavaFX 控件文本是创建时的快照）
  * - 语音识别方式：auto / server / local（客户端偏好，与账号无关）
+ * - 麦克风：本机输入设备（桌面端独有；Android 的 AudioRecord 由系统选路由）
  * - 账号标签颜色：自动 + 5 色（AUTO_COLOR_INDEX = -1）
  * - 默认 provider / model：新建会话时带上，留空表示由服务端决定
  *
- * 三项偏好都**写穿**（改了立即落盘）：语音识别方式这一项尤其重要 ——
- * DesktopVoiceHelper 每次开始语音输入都现读它，所以改完不用重启就生效
+ * 偏好都**写穿**（改了立即落盘）：语音识别方式与麦克风这两项尤其重要 ——
+ * DesktopVoiceHelper 每次开始语音输入都现读它们，所以改完不用重启就生效
  * （见 AGENTS.md 的 "Server-Side Speech Recognition"）。
+ *
+ * **麦克风这一行只影响桌面端录音链路，与识别方式无关**：识别方式决定「音频发到
+ * 服务端还是走本地」，麦克风决定「音频从哪条输入线采集」。前者是「要不要上传」，
+ * 后者是「上传什么」，互不替代 —— 上传了一条静音的音轨，服务端照样回空文本。
+ * 设备名按 mixer 名存进 SettingsStore（不是序号：序号会随设备插拔变化）。
  *
  * 本页**没有**微信 / 飞书入口：那两个凭证存在服务端、跟账号走，入口在
  * 账号编辑页（见 AGENTS.md 的 "WeChat Login Entry (per account)"）。
@@ -59,12 +65,15 @@ final class AppSettingsPane extends VBox {
 
     /** 下拉框里的「服务端默认」占位项（对应存储里的空字符串） */
     private final String serverDefault = t("（服务端默认）");
+    /** 麦克风下拉框的「系统默认设备」占位项（对应存储里的空字符串） */
+    private final String systemDefaultDevice = t("系统默认设备");
 
     private final DesktopApp app;
 
     private final ComboBox<String> themeBox = new ComboBox<>();
     private final ComboBox<String> languageBox = new ComboBox<>();
     private final ComboBox<String> voiceBox = new ComboBox<>();
+    private final ComboBox<String> micBox = new ComboBox<>();
     private final ComboBox<String> providerBox = new ComboBox<>();
     private final ComboBox<String> modelBox = new ComboBox<>();
 
@@ -139,6 +148,21 @@ final class AppSettingsPane extends VBox {
             statusLabel.setText(t("语音识别方式已保存，立即生效"));
         });
 
+        micBox.setMaxWidth(Double.MAX_VALUE);
+        micBox.setOnAction(e -> {
+            if (initializing) {
+                return;
+            }
+            String device = micBox.getValue();
+            if (device == null || systemDefaultDevice.equals(device)) {
+                // 「系统默认设备」= 存空字符串，交给系统决定输入线
+                device = "";
+            }
+            // 立即落盘：录音前现读，换设备不用重启客户端
+            settings().setVoiceInputDevice(device);
+            statusLabel.setText(t("麦克风已保存，立即生效"));
+        });
+
         providerBox.setMaxWidth(Double.MAX_VALUE);
         providerBox.setOnAction(e -> {
             if (initializing) {
@@ -186,6 +210,9 @@ final class AppSettingsPane extends VBox {
         grid.add(new Label(t("语音识别方式")), 0, row);
         grid.add(voiceBox, 1, row++);
 
+        grid.add(new Label(t("麦克风")), 0, row);
+        grid.add(micBox, 1, row++);
+
         grid.add(new Label(t("账号标签颜色")), 0, row);
         grid.add(buildColorRow(), 1, row++);
 
@@ -198,6 +225,7 @@ final class AppSettingsPane extends VBox {
         GridPane.setHgrow(themeBox, Priority.ALWAYS);
         GridPane.setHgrow(languageBox, Priority.ALWAYS);
         GridPane.setHgrow(voiceBox, Priority.ALWAYS);
+        GridPane.setHgrow(micBox, Priority.ALWAYS);
         GridPane.setHgrow(providerBox, Priority.ALWAYS);
         GridPane.setHgrow(modelBox, Priority.ALWAYS);
 
@@ -205,7 +233,11 @@ final class AppSettingsPane extends VBox {
         hint.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;");
         hint.setWrapText(true);
 
-        VBox box = new VBox(10, grid, hint);
+        Label micHint = new Label(t("麦克风决定桌面端录音从哪条输入线采集；选错设备会录到一片静音。"));
+        micHint.setStyle("-fx-text-fill: #999999; -fx-font-size: 10px;");
+        micHint.setWrapText(true);
+
+        VBox box = new VBox(10, grid, hint, micHint);
         return box;
     }
 
@@ -255,7 +287,34 @@ final class AppSettingsPane extends VBox {
 
         initializing = false;
 
+        loadMicrophones();
         loadProviders();
+    }
+
+    /**
+     * 填充麦克风下拉框
+     *
+     * 第一项恒为「系统默认设备」（存空字符串），后面是本机真正提供采集线的 mixer。
+     * 已保存的设备名不在当前机器上（换了机器 / 拔了 USB 麦）时仍然显示出来并选中它，
+     * 不静默改成默认值 —— 与 provider 下拉框同一个约定：用户看到的值就是他存的值。
+     * 列表本身为空时保留「系统默认设备」一项，不显示错误弹窗。
+     */
+    private void loadMicrophones() {
+        String saved = settings().getVoiceInputDevice();
+        java.util.List<String> devices = DesktopVoiceRecorder.listInputDevices();
+
+        initializing = true;
+        micBox.getItems().setAll(systemDefaultDevice);
+        micBox.getItems().addAll(devices);
+        if (saved != null && !saved.isEmpty()) {
+            if (!micBox.getItems().contains(saved)) {
+                micBox.getItems().add(saved);
+            }
+            micBox.setValue(saved);
+        } else {
+            micBox.setValue(systemDefaultDevice);
+        }
+        initializing = false;
     }
 
     private static int indexOf(int[] values, int value) {

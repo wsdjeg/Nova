@@ -28,10 +28,22 @@ import net.wsdjeg.nova.core.SettingsStore;
  * - VOICE_SERVER：只用服务端；404 时提示改设置而**不**静默降级
  * - VOICE_AUTO（默认）：服务端优先；404 记住该 baseUrl 并跳过
  *
+ * 录音设备（{@link SettingsStore#getVoiceInputDevice()}，同样是客户端偏好）：
+ * 空字符串 = 系统默认输入设备（与桌面端旧行为一致）；非空则按 mixer 名打开
+ * （设置页的下拉框列的是本机真正有采集线的 mixer）。每次开始录音现读，
+ * 换设备不需要重启 —— 与识别方式同一个「写穿」的约定。
+ *
  * 状态码语义：
  * - 404 不是错误：旧版服务端没有 /asr -> 记 memo（进程内），本次与后续都跳过
  * - 503 引擎 / 模型不可用 -> 服务端 error 文案原样提示，绝不静默降级
  * - 400 unknown engine -> 会话引擎失效，保持识别中状态用默认引擎重试一次
+ *
+ * 「静音」与「没听出来」是两件事（{@link #silentCapture}）：
+ * {@link DesktopVoiceRecorder#stop()} 会量出这趟录音的峰值 / RMS。峰值低于
+ * {@link DesktopVoiceRecorder#SILENCE_PEAK_PERCENT} 时**仍然上传**（服务端偶尔
+ * 也能从极安静的音频里认出内容），但结果为空时提示的是「音量过低，请检查麦克风 /
+ * 换设备」而不是「没有识别到内容，请再说一次」—— 后者会让用户反复重说，而真正
+ * 的原因是选错了输入设备（默认设备常是「立体声混音」或虚拟声卡）。
  *
  * 三态（{@link #STATE_IDLE} / {@link #STATE_RECORDING} / {@link #STATE_RECOGNIZING}）：
  * 「录音中」与「等待识别结果」都不算空闲，所以重复点击是 no-op（一次录音不会上传
@@ -91,6 +103,8 @@ final class DesktopVoiceHelper {
     private Session session;
 
     private DesktopVoiceRecorder recorder;
+    /** 本次录音是否是「近乎静音」（由 recorder 的峰值判定），结果为空时据此换提示 */
+    private boolean silentCapture;
     /** 当前状态，三态之一（volatile：采集线程 / 后台回调也可能读） */
     private volatile int state = STATE_IDLE;
     /** 取消 / 新一轮时自增，回调里比对，过期结果直接丢弃 */
@@ -200,7 +214,10 @@ final class DesktopVoiceHelper {
             return;
         }
         final int mySeq = ++seq;
+        silentCapture = false;
         recorder = new DesktopVoiceRecorder();
+        // 每次现读设备：设置页换一个麦克风后不需要重建聊天页
+        final String device = settings != null ? settings.getVoiceInputDevice() : "";
         boolean started = recorder.start(new DesktopVoiceRecorder.Listener() {
             @Override
             public void onRecordingCapReached() {
@@ -223,7 +240,7 @@ final class DesktopVoiceHelper {
                     callback.onStatus(t("录音失败：{0}", error));
                 });
             }
-        });
+        }, device);
 
         if (!started) {
             recorder = null;
@@ -239,12 +256,15 @@ final class DesktopVoiceHelper {
      * 结束录音 -> WAV -> POST /asr
      *
      * 空录音（只有 44 字节 WAV 头）不上传，直接提示并复位。
+     * 非空但近乎静音（选错设备 / 麦克风被静音）仍然上传，只记下
+     * {@link #silentCapture} 以便结果为空时给出对得上的提示。
      */
     private void finishRecording() {
         if (getState() != STATE_RECORDING || recorder == null) {
             return;
         }
         byte[] wav = recorder.stop();
+        int peak = recorder.getLastPeakPercent();
         recorder = null;
 
         if (wav == null || wav.length <= WavEncoder.WAV_HEADER_SIZE) {
@@ -254,12 +274,14 @@ final class DesktopVoiceHelper {
             callback.onStatus(t("没有听到声音，请再说一次"));
             return;
         }
-        Log.i(TAG, "recorded " + (wav.length - WavEncoder.WAV_HEADER_SIZE) + " bytes of PCM");
+        silentCapture = peak < DesktopVoiceRecorder.SILENCE_PEAK_PERCENT;
+        Log.i(TAG, "recorded " + (wav.length - WavEncoder.WAV_HEADER_SIZE) + " bytes of PCM"
+                + ", peak " + peak + "%" + (silentCapture ? " (nearly silent)" : ""));
 
         // 先切到 RECOGNIZING 再上传：等待识别结果同样算忙碌，
         // 按钮不能在识别途中回到空闲态（否则再点一次就会重复录音 / 上传）
         setState(STATE_RECOGNIZING);
-        callback.onStatus(t("正在识别…"));
+        callback.onStatus(silentCapture ? t("录到的音量过低，请检查麦克风") : t("正在识别…"));
         sendAsr(wav, resolveSessionAsrEngine(), seq, true);
     }
 
@@ -302,7 +324,11 @@ final class DesktopVoiceHelper {
                     // 漏了这一步按钮就会永远停在「停止录音」，而内部早已空闲
                     setState(STATE_IDLE);
                     if (text.isEmpty()) {
-                        callback.onStatus(t("没有识别到内容，请再说一次"));
+                        // 静音录音的失败原因和「模型没听出来」不是一回事：
+                        // 前者让用户反复重说没有意义，得指引他去检查 / 更换输入设备
+                        callback.onStatus(silentCapture
+                                ? t("录到的音量过低，请检查麦克风或在设置里换个输入设备")
+                                : t("没有识别到内容，请再说一次"));
                         return;
                     }
                     callback.onTextRecognized(text);
@@ -365,6 +391,7 @@ final class DesktopVoiceHelper {
             recorder.cancel();
             recorder = null;
         }
+        silentCapture = false;
         setState(STATE_IDLE);
     }
 

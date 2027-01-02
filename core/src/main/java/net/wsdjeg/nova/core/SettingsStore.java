@@ -38,6 +38,8 @@ public class SettingsStore implements ApiSettings {
     private static final String KEY_DEFAULT_MODEL = "default_model";
     private static final String KEY_UPLOAD_PATH_PREFIX = "upload_path_";
     private static final String KEY_VOICE_INPUT_MODE = "voice_input_mode";
+    // 桌面端录音设备（Mixer 名）；空字符串 = 系统默认设备
+    private static final String KEY_VOICE_INPUT_DEVICE = "voice_input_device";
     // provider 展示名缓存：provider_labels_<accountId> 存 JSON（模块名 -> 展示名），
     // provider_labels_ts_<accountId> 存最近一次拉取时间戳
     private static final String KEY_PROVIDER_LABELS_PREFIX = "provider_labels_";
@@ -103,6 +105,34 @@ public class SettingsStore implements ApiSettings {
      */
     public int getVoiceInputMode() {
         return store.getInt(KEY_VOICE_INPUT_MODE, VOICE_AUTO);
+    }
+
+    // ==================== 录音设备（桌面端）====================
+
+    /**
+     * 设置录音设备（桌面端的 Mixer 名）
+     *
+     * 客户端偏好，与账号无关：麦克风是本机硬件，换服务器地址不会换麦克风。
+     * Android 端没有这一项（AudioRecord 由系统选路由），留空即为「系统默认」。
+     *
+     * @param deviceName Mixer 名；null 或空字符串表示系统默认设备
+     */
+    public void setVoiceInputDevice(String deviceName) {
+        if (deviceName == null || deviceName.isEmpty()) {
+            store.remove(KEY_VOICE_INPUT_DEVICE);
+        } else {
+            store.putString(KEY_VOICE_INPUT_DEVICE, deviceName);
+        }
+    }
+
+    /**
+     * 获取录音设备（Mixer 名）
+     *
+     * @return 设备名；未设置（或设备已被删除）时返回空字符串，由系统决定输入设备
+     */
+    public String getVoiceInputDevice() {
+        String name = store.getString(KEY_VOICE_INPUT_DEVICE, "");
+        return name != null ? name : "";
     }
 
     // ==================== Provider 展示名（display_name）====================

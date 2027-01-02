@@ -97,6 +97,12 @@ final class DesktopStrings {
         EN.put("主题", "Theme");
         EN.put("语言", "Language");
         EN.put("语音识别方式", "Voice input");
+        EN.put("麦克风", "Microphone");
+        EN.put("系统默认设备", "System default device");
+        EN.put("麦克风已保存，立即生效", "Microphone saved (applies immediately)");
+        EN.put("麦克风决定桌面端录音从哪条输入线采集；选错设备会录到一片静音。",
+                "The microphone picks which input line desktop recording captures from; "
+                        + "a wrong device records plain silence.");
         EN.put("账号标签颜色", "Account tag color");
         EN.put("默认 Provider", "Default provider");
         EN.put("默认 Model", "Default model");
@@ -191,6 +197,10 @@ final class DesktopStrings {
         EN.put("识别失败：{0}", "Recognition failed: {0}");
         EN.put("引擎 {0} 不可用，改用服务端默认引擎重试",
                 "Engine {0} is unavailable, retrying with the server default");
+        EN.put("录到的音量过低，请检查麦克风",
+                "Recorded volume is too low; check your microphone");
+        EN.put("录到的音量过低，请检查麦克风或在设置里换个输入设备",
+                "Recorded volume is too low; check the microphone or pick another input device in Settings");
 
         // ── 会话回收站（TrashPane）────────────────────────────
         EN.put("没有配置账号", "No account configured");

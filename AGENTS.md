@@ -1975,6 +1975,35 @@ desktop/src/main/java/net/wsdjeg/nova/desktop/
   `WavEncoder.toWav` — the server parses the WAV header, but Vosk / whisper
   need 16k. A failed `open()` must `closeQuietly(newLine)` (the field is not
   assigned yet), otherwise each attempt leaks a line and the device stays busy.
+- **Input device selection (desktop only).** `AudioSystem.getLine()` grabs the
+  first openable line on the **system default** mixer, which on Windows is often
+  「立体声混音」or a virtual / camera device: the capture is non-empty (bytes grow
+  normally) but nearly all zeros, so it passes the "non-empty" check and
+  `/asr` answers 200 with `text: ""` — the user sees 「没有识别到内容，请再说一次」
+  and re-speaks forever while the real cause is the wrong device.
+  `SettingsStore#getVoiceInputDevice()` (empty string = system default) stores a
+  **mixer name** (not an index — indices shift when a USB mic is plugged in) and
+  is read fresh on every `startRecording()`, same write-through rule as
+  `getVoiceInputMode()`. `DesktopVoiceRecorder#start(listener, deviceName)`
+  resolves the name to a `Mixer.Info` and must use
+  `AudioSystem.getMixer(info).getLine(DataLine.Info)` — `AudioSystem.getLine()`
+  only ever touches the default mixer, which would make the picker a no-op.
+  A saved name that is missing on this machine (other box / unplugged USB mic)
+  logs and falls back to the system default instead of failing the recording.
+  `listInputDevices()` filters by **line class** (`getTargetLineInfo()` provides
+  a `TargetDataLine`), never by `isLineSupported(someFormat)` — same ALSA /
+  exclusive-mode trap as the format probe above: "Port Mixer" entries have no
+  capture line at all and must stay out of the dropdown.
+- **Silence is measured, not guessed.** `stop()` computes peak / RMS percentages
+  (full-scale, one O(n) pass over the 16k mono samples) and logs them together
+  with the mixer name; `lastPeakPercent < SILENCE_PEAK_PERCENT` (2% ≈ -34 dBFS)
+  additionally logs a warning. The audio is **still uploaded** — the server may
+  recognise something from a very quiet clip — but `DesktopVoiceHelper` keeps
+  `silentCapture` and answers an empty result with 「录到的音量过低，请检查
+  麦克风或在设置里换个输入设备」 instead of 「没有识别到内容，请再说一次」.
+  Never turn this into a client-side refusal, and never hardcode the threshold
+  outside `DesktopVoiceRecorder.SILENCE_PEAK_PERCENT`: it is the only thing that
+  tells "wrong device / muted mic" apart from "the model did not hear it".
 - **Accounts.** Row structure follows Android's "Account Card Layout" (4 dp color
   bar, name + badge group, URL, last-used, plus the enable toggle). Deleting asks
   for confirmation first (`AccountManagerPane#delete` -> `Alert(CONFIRMATION)`)

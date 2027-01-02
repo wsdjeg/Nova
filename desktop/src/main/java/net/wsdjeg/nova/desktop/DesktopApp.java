@@ -379,7 +379,7 @@ public final class DesktopApp extends Application {
         }
         AppSettingsPane pane = new AppSettingsPane(this);
         appSettingsWindow = newOwnedWindow(t("设置"));
-        appSettingsWindow.setScene(new Scene(pane, 560, 460));
+        appSettingsWindow.setScene(new Scene(pane, 560, 520));
         appSettingsWindow.setOnCloseRequest(e -> appSettingsWindow = null);
         appSettingsWindow.show();
     }

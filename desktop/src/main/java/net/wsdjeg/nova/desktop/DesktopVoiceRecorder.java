@@ -7,6 +7,8 @@ import java.util.List;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.DataLine;
+import javax.sound.sampled.Line;
+import javax.sound.sampled.Mixer;
 import javax.sound.sampled.TargetDataLine;
 
 import net.wsdjeg.nova.WavEncoder;
@@ -27,6 +29,19 @@ import net.wsdjeg.nova.core.Log;
  * （16k mono 优先，其次 48k / 44.1k，再退到立体声），实际拿到的格式记在
  * {@link #captureFormat} 里，{@link #stop()} 时统一降混 + 重采样到 16k 单声道
  * —— 服务端按 WAV 头解析格式，但 Vosk / whisper 都要 16k。
+ *
+ * **输入设备可以指定。** 默认打开的是「系统默认 mixer 上第一条能开的输入线」，
+ * 但 Windows 上它可能是「立体声混音」/ 虚拟设备 / 摄像头麦 —— 采到的 PCM 字节数
+ * 照常增长（通过「非空」检查），内容却近乎全零，最后被服务端判成空文本。所以
+ * {@link #start(Listener, String)} 接受一个 mixer 名（来自
+ * {@link AppSettingsPane} 里那个「麦克风」下拉框，存在 {@code SettingsStore}），
+ * 空字符串表示沿用系统默认行为；设备名在当前机器上找不到时打日志并退回系统默认，
+ * 绝不因为「换了个 USB 麦」就整个录不了音。
+ *
+ * **音量会被量出来。** {@link #stop()} 在 16k 单声道样本上算 peak / RMS 百分比
+ * 并打进日志，上层（{@link DesktopVoiceHelper}）据此把「一片静音」从服务端的
+ * 「没有识别到内容」里区分出来 —— 光看旧日志（只有采样率和字节数）分不清
+ * 「录到了正常语音但服务端没听出来」和「根本没录到声音」。
  *
  * 另一个坑：**不要先用 {@code AudioSystem.isLineSupported} 把格式筛掉**。
  * 它在不少 ALSA / 独占模式的环境下返回 false，而 {@code getLine()} + {@code open()}
@@ -53,6 +68,19 @@ final class DesktopVoiceRecorder {
 
     /** 单条语音最长时长：超过就自动停止并交给上层上传 */
     private static final long MAX_DURATION_MS = 60_000L;
+
+    /** 空设备名 = 系统默认输入设备（不指定 mixer） */
+    static final String DEFAULT_DEVICE = "";
+
+    /**
+     * 判定「没录到声音」的峰值阈值（满量程的百分比）
+     *
+     * 16bit 满量程是 32768，2% 约等于 -34 dBFS：正常说话即使把麦克风增益调到很低
+     * 也会明显超过它；低于它的录音就是一片静音（选错设备 / 麦克风被静音 /
+     * 系统没给麦克风权限时拿到的正是这种数据）。只用于**提示**，不会跳过上传 ——
+     * 服务端仍可能从极安静的音频里认出内容。
+     */
+    static final int SILENCE_PEAK_PERCENT = 2;
 
     /**
      * 候选采集格式（按优先级）
@@ -93,6 +121,11 @@ final class DesktopVoiceRecorder {
     private long startedAtMs;
     /** 实际打开的采集格式（stop() 据此降混 / 重采样到 16k 单声道） */
     private AudioFormat captureFormat;
+    /** 实际使用的 mixer 名（日志用；系统默认时为 "system default"） */
+    private String activeDevice = "system default";
+    /** 最近一次 stop() 的峰值 / RMS（满量程百分比，0..100） */
+    private int lastPeakPercent;
+    private int lastRmsPercent;
 
     /** 是否正在录音 */
     boolean isRecording() {
@@ -105,24 +138,103 @@ final class DesktopVoiceRecorder {
         return f != null ? (int) f.getSampleRate() : 0;
     }
 
+    /** 最近一次录音的峰值幅度（满量程百分比，0..100；没录过为 0） */
+    int getLastPeakPercent() {
+        return lastPeakPercent;
+    }
+
+    /** 最近一次录音的 RMS 幅度（满量程百分比，0..100；没录过为 0） */
+    int getLastRmsPercent() {
+        return lastRmsPercent;
+    }
+
     /**
-     * 开始录音
+     * 本机可选的输入设备名（mixer 名，已去重、保持系统返回顺序）
+     *
+     * 只列出真正提供 {@link TargetDataLine} 的 mixer：系统里还挂着不少「Port Mixer」
+     * （只暴露音量控件，没有采集线），把它们放进下拉框只会让用户选到一个打不开的设备。
+     *
+     * 判定用 line class 而不是 {@code isLineSupported(某个格式)}：后者在不少 ALSA /
+     * 独占模式环境里给出否定答案，而 open() 其实能成功（反过来也有），拿它筛设备
+     * 会把真正可用的麦克风藏掉。
+     */
+    static List<String> listInputDevices() {
+        List<String> names = new ArrayList<>();
+        try {
+            for (Mixer.Info info : AudioSystem.getMixerInfo()) {
+                if (info == null || info.getName() == null || info.getName().isEmpty()) {
+                    continue;
+                }
+                if (!supportsCapture(info)) {
+                    continue;
+                }
+                if (!names.contains(info.getName())) {
+                    names.add(info.getName());
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "cannot enumerate mixers", t);
+        }
+        return names;
+    }
+
+    /** 该 mixer 是否提供采集线（TargetDataLine） */
+    private static boolean supportsCapture(Mixer.Info info) {
+        try {
+            Line.Info[] lines = AudioSystem.getMixer(info).getTargetLineInfo();
+            if (lines == null) {
+                return false;
+            }
+            for (Line.Info li : lines) {
+                if (li != null && TargetDataLine.class.isAssignableFrom(li.getLineClass())) {
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "cannot inspect mixer " + info.getName() + ": " + t);
+        }
+        return false;
+    }
+
+    /**
+     * 开始录音（使用系统默认输入设备）
      *
      * @param listener 时长上限 / 错误回调，可为 null
      * @return true 已开始；false 没有任何可用麦克风（原因已打日志）
      */
     boolean start(Listener listener) {
+        return start(listener, DEFAULT_DEVICE);
+    }
+
+    /**
+     * 开始录音
+     *
+     * @param listener   时长上限 / 错误回调，可为 null
+     * @param deviceName mixer 名（来自设置页的下拉框）；null 或空字符串 = 系统默认
+     * @return true 已开始；false 没有任何可用麦克风（原因已打日志）
+     */
+    boolean start(Listener listener, String deviceName) {
         if (recording) {
             return true;
         }
         this.listener = listener;
+        this.lastPeakPercent = 0;
+        this.lastRmsPercent = 0;
+
+        Mixer.Info mixerInfo = resolveMixer(deviceName);
+        if (deviceName != null && !deviceName.isEmpty() && mixerInfo == null) {
+            // 设置里存的是上一台机器的麦克风（或设备被拔了）：退回系统默认，
+            // 否则用户只看到一句「没有麦克风」，却不知道该去哪里改
+            Log.w(TAG, "configured device not found: " + deviceName
+                    + ", falling back to system default");
+        }
 
         List<String> failures = new ArrayList<>();
         for (AudioFormat candidate : CANDIDATE_FORMATS) {
             DataLine.Info info = new DataLine.Info(TargetDataLine.class, candidate);
             TargetDataLine newLine = null;
             try {
-                newLine = (TargetDataLine) AudioSystem.getLine(info);
+                newLine = openTargetLine(info, mixerInfo);
                 // 显式给缓冲区大小：open(format) 的默认缓冲在 48k / 立体声下太小，
                 // 采集线程来不及取就会丢帧（听起来像「录到的是静音」）
                 newLine.open(candidate, bufferBytesFor(candidate));
@@ -131,19 +243,20 @@ final class DesktopVoiceRecorder {
                 // 以 line 回报的格式为准：open() 允许驱动改采样率 / 声道数
                 AudioFormat actual = newLine.getFormat();
                 captureFormat = actual != null ? actual : candidate;
+                activeDevice = mixerInfo != null ? mixerInfo.getName() : "system default";
                 pcmBuffer = new ByteArrayOutputStream();
                 startedAtMs = System.currentTimeMillis();
                 recording = true;
                 readThread = new Thread(this::readLoop, "DesktopVoiceRecorder");
                 readThread.setDaemon(true);
                 readThread.start();
-                Log.i(TAG, "recording started at "
+                Log.i(TAG, "recording started on '" + activeDevice + "' at "
                         + captureFormat.getSampleRate() + "Hz "
                         + captureFormat.getChannels() + "ch "
                         + captureFormat.getSampleSizeInBits() + "bit");
                 return true;
             } catch (Exception e) {
-                // 该格式拿不到 line 或打不开：记下原因，继续试下一个
+                // 该格式 / 该设备拿不到 line 或打不开：记下原因，继续试下一个
                 failures.add((int) candidate.getSampleRate() + "Hz/"
                         + candidate.getChannels() + "ch: " + e.getMessage());
                 Log.w(TAG, "cannot open " + candidate.getSampleRate() + "Hz/"
@@ -155,9 +268,49 @@ final class DesktopVoiceRecorder {
             }
         }
         // 一个格式都开不了：把每个格式的失败原因打出来（排查麦克风问题靠它）
-        Log.e(TAG, "no usable microphone. tried: " + failures);
+        Log.e(TAG, "no usable microphone (device='"
+                + (deviceName == null ? "" : deviceName) + "'). tried: " + failures);
         captureFormat = null;
+        activeDevice = "system default";
         return false;
+    }
+
+    /**
+     * 把设置的设备名解析成 Mixer.Info；空 / 找不到时返回 null（= 系统默认）
+     *
+     * 找不到就返回 null 而不是报错：设备名是按机器存的，换机器、拔掉 USB 麦之后
+     * 旧的设置还在，此时必须能继续用系统默认的设备录音。
+     */
+    private static Mixer.Info resolveMixer(String deviceName) {
+        if (deviceName == null || deviceName.isEmpty()) {
+            return null;
+        }
+        try {
+            for (Mixer.Info info : AudioSystem.getMixerInfo()) {
+                if (info != null && deviceName.equals(info.getName())) {
+                    return info;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "cannot resolve mixer " + deviceName + ": " + t);
+        }
+        return null;
+    }
+
+    /**
+     * 打开一条采集线
+     *
+     * 指定了 mixer 就必须走 {@code AudioSystem.getMixer(info).getLine()}：
+     * {@code AudioSystem.getLine()} 只会拿系统默认 mixer 上的线，那样设置里的
+     * 麦克风选择等于没生效。
+     */
+    private static TargetDataLine openTargetLine(DataLine.Info info, Mixer.Info mixerInfo)
+            throws Exception {
+        if (mixerInfo != null) {
+            Mixer mixer = AudioSystem.getMixer(mixerInfo);
+            return (TargetDataLine) mixer.getLine(info);
+        }
+        return (TargetDataLine) AudioSystem.getLine(info);
     }
 
     /**
@@ -176,7 +329,8 @@ final class DesktopVoiceRecorder {
      * 停止录音并返回 WAV（44 字节 RIFF 头 + 16bit PCM，16k 单声道）
      *
      * 先让读线程退出再关 line，最后把缓冲区的原始 PCM 降混 + 重采样到 16k；
-     * 没录到样本时返回只含头的数据。
+     * 没录到样本时返回只含头的数据。样本上顺便量一遍 peak / RMS：日志里有了
+     * 音量，才分得清「录到一片静音」和「服务端没听出来」（上层也据此换提示）。
      */
     byte[] stop() {
         recording = false;
@@ -199,8 +353,16 @@ final class DesktopVoiceRecorder {
         captureFormat = null;
         listener = null;
         byte[] pcm = toMono16k(raw, fmt);
+        measureVolume(pcm);
         Log.i(TAG, "recorded " + raw.length + " raw bytes -> " + pcm.length
-                + " bytes at 16k mono");
+                + " bytes at 16k mono (device='" + activeDevice
+                + "', peak " + lastPeakPercent + "%, rms " + lastRmsPercent + "%)");
+        if (pcm.length > 0 && lastPeakPercent < SILENCE_PEAK_PERCENT) {
+            // 不拦下上传（服务端可能仍能认出来），但日志里必须显眼：
+            // 这一行是「选错设备 / 麦克风被静音」与「模型没听出来」的分界线
+            Log.w(TAG, "recorded audio is nearly silent (peak " + lastPeakPercent
+                    + "% on '" + activeDevice + "'); check the input device or system mute");
+        }
         return WavEncoder.toWav(pcm);
     }
 
@@ -291,6 +453,41 @@ final class DesktopVoiceRecorder {
         } catch (Exception e) {
             Log.w(TAG, "line.close failed", e);
         }
+    }
+
+    // ==================== 音量 ====================
+
+    /**
+     * 量出 16bit LE 单声道 PCM 的 peak / RMS（满量程百分比，0..100）
+     *
+     * 一次录音只在 stop() 跑一次（与降混 / 重采样同一时机），是 O(n) 的一趟扫描。
+     * 空数据（空录音 / 位深不支持）时两个值都归零 —— 上层据此也不会误报「音量过低」。
+     */
+    private void measureVolume(byte[] pcm16k) {
+        lastPeakPercent = 0;
+        lastRmsPercent = 0;
+        if (pcm16k == null) {
+            return;
+        }
+        int samples = pcm16k.length / 2;
+        if (samples <= 0) {
+            return;
+        }
+        int peak = 0;
+        double sumSquares = 0;
+        for (int i = 0; i < samples; i++) {
+            int lo = pcm16k[i * 2] & 0xFF;
+            int hi = pcm16k[i * 2 + 1];
+            int sample = (short) ((hi << 8) | lo);
+            int magnitude = Math.abs(sample);
+            if (magnitude > peak) {
+                peak = magnitude;
+            }
+            sumSquares += (double) sample * sample;
+        }
+        double rms = Math.sqrt(sumSquares / samples);
+        lastPeakPercent = (int) Math.round(peak * 100.0 / 32768.0);
+        lastRmsPercent = (int) Math.round(rms * 100.0 / 32768.0);
     }
 
     // ==================== 降混 + 重采样 ====================
